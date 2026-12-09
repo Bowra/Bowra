@@ -121,7 +121,9 @@ async def test_lead_restart_resets_the_attempt_and_withdraws_its_output() -> Non
     closes = [event for event in bus.emitted if event.event_type == "step_done"]
     assert [(event.payload["step_id"], event.payload["state"]) for event in closes] == [("writing_call_old", "success")]
     order = [(event.event_type, event.payload.get("step_id")) for event in bus.emitted if event.event_type != "step_progress"]
+    # The first attempt's reasoning closed at its Tool arguments; the restart event tells views to drop it.
     assert order == [
+        ("thinking.delta", None),
         ("step_started", "writing_call_old"),
         ("step_done", "writing_call_old"),
         ("llm.stream_restarted", None),

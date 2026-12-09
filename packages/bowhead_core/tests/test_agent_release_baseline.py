@@ -219,6 +219,53 @@ def test_ensure_release_baseline_is_automatic_and_idempotent(db_path) -> None:
     assert second.state == "completed" and second.run_id == first.run_id
 
 
+def test_startup_resumes_baseline_after_a_committed_batch(db_path, monkeypatch) -> None:
+    _seed_agent(db_path)
+    _seed_agent(db_path, agent_id="osa_second", name="second-agent", display_name="Second Agent")
+    now = datetime(2026, 9, 3, 1, tzinfo=UTC)
+    clock = SimpleNamespace(now=lambda: now)
+    store = AgentReleaseBaselineStore(db_path, clock=clock)
+    original = store._import_one_conn
+
+    async def interrupt_second(db, *, run_id, compiled, applied_at) -> None:
+        await original(db, run_id=run_id, compiled=compiled, applied_at=applied_at)
+        if compiled.agent_id == "osa_second":
+            raise RuntimeError("interrupted baseline")
+
+    async def leave_lease_after_interruption(**_kwargs) -> None:
+        pass
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_import_one_conn", interrupt_second)
+        patch.setattr(store, "_release_lease", leave_lease_after_interruption)
+        with pytest.raises(RuntimeError, match="interrupted baseline"):
+            _run(store.ensure_release_baseline(batch_size=1))
+
+    with sqlite3.connect(db_path) as connection:
+        run_id, state = connection.execute("SELECT id,state FROM agent_release_baseline_run").fetchone()
+        assert state == "importing"
+        assert connection.execute("SELECT subagent_id FROM team_subagent_release").fetchall() == [("osa_baseline",)]
+        assert connection.execute("SELECT resource_ref FROM resource_dependency_edge WHERE subject_kind='agent_revision'").fetchall() == [
+            ("query_data",)
+        ]
+
+    restarted = AgentReleaseBaselineStore(db_path, clock=clock)
+    with pytest.raises(AgentReleaseBaselineError, match="leased by another operation"):
+        _run(restarted.ensure_release_baseline(batch_size=1))
+    now += timedelta(minutes=5)
+    result = _run(restarted.ensure_release_baseline(batch_size=1))
+    assert (result.state, result.run_id, result.imported) == ("completed", run_id, 2)
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute(
+            """
+            SELECT release.subagent_id, edge.resource_ref
+            FROM team_subagent_release release
+            JOIN resource_dependency_edge edge ON edge.subject_ref=release.revision_id
+            ORDER BY release.subagent_id
+            """
+        ).fetchall() == [("osa_baseline", "query_data"), ("osa_second", "query_data")]
+
+
 def test_ensure_quarantines_unsafe_agents_and_migrates_the_rest(db_path) -> None:
     """An unsafe definition must not be grandfathered, and must not block the rest."""
     _seed_agent(db_path)

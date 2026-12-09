@@ -246,7 +246,7 @@ async def test_only_original_recipient_can_answer_and_only_owner_can_waive(colla
 
 
 async def test_deadline_closes_the_dependency_as_a_limitation_never_as_satisfied(collab):
-    """116 t_649dfe4abb48: an expired required question kept the requester's dependency open,
+    """the observed deployment an observed task: an expired required question kept the requester's dependency open,
     nobody was prompted to close it, and the requester could never complete."""
     question = await collab.ask()
     collab.clock[0] += 61
@@ -380,7 +380,7 @@ def _iso(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, UTC).isoformat()
 
 
-async def _lead_question_card(collab, *, created_at: float, status: str = "pending", ordinary: bool = True) -> str:
+async def _lead_question_card(collab, *, created_at: float, status: str = "pending", ordinary: bool = True, question_round=None) -> str:
     # Real v4 cards are admitted only through Lead's capture triggers; the
     # continuation lookup also recognizes the ordinary-Lead marker, which lets
     # this storage test control the card's timestamps directly.
@@ -397,7 +397,13 @@ async def _lead_question_card(collab, *, created_at: float, status: str = "pendi
                 status,
                 _iso(created_at),
                 collab.worker.session_id,
-                json.dumps({"__schema_version": 2, **({"continuation": {"kind": "ordinary_lead"}} if ordinary else {})}),
+                json.dumps(
+                    {
+                        "__schema_version": 2,
+                        **({"continuation": {"kind": "ordinary_lead"}} if ordinary else {}),
+                        **({"question_round": question_round} if question_round else {}),
+                    }
+                ),
             ),
         )
         await db.commit()
@@ -421,7 +427,7 @@ async def _reauthorize_retained_exchange(collab) -> dict:
 
 
 async def test_waiting_for_the_users_answer_does_not_spend_the_task_deadline(collab):
-    # 116 t_5449b0d64780: an answer given 47 minutes after Lead asked could
+    # the observed deployment an observed task: an answer given 47 minutes after Lead asked could
     # never continue, because the 900 s task deadline kept running while the
     # Turn waited for its user.
     start = collab.clock[0]
@@ -437,6 +443,35 @@ async def test_waiting_for_the_users_answer_does_not_spend_the_task_deadline(col
     collab.clock[0] += 2
     with pytest.raises(CollaborationUnavailable, match="task_unavailable"):
         await _reserve_model_attempt(collab, "after-limit")
+
+
+async def test_two_effect_free_questions_pause_the_same_deadline(collab):
+    from bowhead_core.clarification_rounds import CONTRACT, question_hashes
+
+    start = collab.clock[0]
+    previous = None
+    for number, (ask, answer) in enumerate(((30, 850), (870, 1040)), 1):
+        collab.clock[0] = start + ask
+        marker = {
+            "contract": CONTRACT,
+            "round": number,
+            "generation": number,
+            "prior_request_id": previous,
+            "question_hashes": question_hashes([], f"Question {number}"),
+        }
+        previous = await _lead_question_card(collab, created_at=collab.clock[0], ordinary=False, question_round=marker)
+        collab.clock[0] = start + answer
+        async with open_shared_ctx(collab.path) as db:
+            await db.execute("UPDATE clarification_requests SET status='resolved',chosen_at=? WHERE request_id=?", (_iso(collab.clock[0]), previous))
+            await db.commit()
+    await _reserve_model_attempt(collab, "after-second-answer")
+    assert await collab.store.next_deadline(collab.worker, execution_id=collab.lead) == pytest.approx(start + 900 + 820 + 170)
+    # A resolution committed during the read can be newer than the sampled clock.
+    collab.clock[0] = start + 1039
+    assert await collab.store.next_deadline(collab.worker, execution_id=collab.lead) == pytest.approx(start + 900 + 820 + 169)
+    collab.clock[0] = start + 1891
+    with pytest.raises(CollaborationUnavailable, match="task_unavailable"):
+        await _reserve_model_attempt(collab, "after-work-limit")
 
 
 @pytest.mark.parametrize("card", ["dismissed", "asked_after_deadline", "other_card"])
@@ -560,7 +595,7 @@ async def _attempt_counters(collab) -> tuple[str, int, int]:
 
 @pytest.mark.parametrize("collab", [CollaborationPolicy.for_run_limits(AgentRunLimits(turn_time_limit_s=3600))], indirect=True)
 async def test_a_turn_under_team_run_limits_keeps_holds_as_receipts_without_counting(collab):
-    # 116 t_6b624c829346: a long analysis failed when a helper hit the fixed 100
+    # the observed deployment an observed task: a long analysis failed when a helper hit the fixed 100
     # model attempts. New Turns leave call counting to the Team run limits, and
     # the counter columns keep their original CHECK bounds untouched.
     start = collab.clock[0]

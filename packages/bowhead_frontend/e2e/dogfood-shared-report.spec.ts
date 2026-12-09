@@ -182,7 +182,7 @@ test("shared report opens from URL when session detail is forbidden", async ({ p
   await page.addInitScript(() => {
     window.localStorage.setItem("bowhead.feature.results_workspace", "1");
   });
-  await page.goto("/?session=s_shared");
+  await page.goto("/s/s_shared/");
   await expect(page.getByRole("heading", { name: "Shared H1 Report", level: 1 })).toBeVisible();
   await expect(page.getByText("Dogfood shared report body is visible.")).toBeVisible();
   await expect(page.getByRole("tablist", { name: "报告视图" })).toHaveCount(0);

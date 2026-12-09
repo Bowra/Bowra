@@ -53,7 +53,6 @@ import { useEntitlement } from "@/lib/entitlement-store";
 import { toast } from "@/lib/use-toast";
 import { AppLink, ButtonLink } from "@/components/ui/button-link";
 import { EmptyState } from "@/components/ui/state-block";
-import { appPath } from "@/lib/base-path";
 import type { ExportFmt } from "@/lib/use-canvas-export";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
@@ -319,7 +318,7 @@ export default function ReportsPage() {
   // so route to the already-rendering workbench rather than build another rendering stack here.
   const exportReport = (item: ReportListItem, fmt: ExportFmt) => {
     track("bowhead_canvas_export_total", { action: "start", fmt });
-    window.location.href = appPath(reportExportHrefForSession(item.session_id, fmt));
+    window.location.href = reportExportHrefForSession(item.session_id, fmt);
   };
 
   return (
@@ -613,7 +612,7 @@ export default function ReportsPage() {
               const owner = items.find((entry) => entry.id === drawerCanvasId)
                 ?? shared.find((entry) => entry.id === drawerCanvasId);
               if (!owner) return;
-              window.location.href = appPath(reportExportHrefForSession(owner.session_id, fmt));
+              window.location.href = reportExportHrefForSession(owner.session_id, fmt);
             }
           : undefined}
       />

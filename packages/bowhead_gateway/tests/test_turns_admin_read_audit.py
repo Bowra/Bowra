@@ -18,7 +18,9 @@ from types import SimpleNamespace
 
 import pytest
 from bowhead_core.user_store import User
+from bowhead_gateway.routes import turns as turns_routes
 from bowhead_gateway.routes.turns import _require_turn_access
+from fastapi import Response
 
 from bowhead_core import SessionStore
 
@@ -35,6 +37,7 @@ class _US:
         self.db_path = "unused.db"
         self.audits: list[dict] = []
         self.audit_raises = False
+        self.workspace_reads = 0
 
     async def is_team_admin(self, uid):
         return uid in self._admins
@@ -51,9 +54,13 @@ class _US:
         return team_id == "team_a" and workspace_id == "w1"
 
     async def get_workspace(self, workspace_id):
+        self.workspace_reads += 1
         if workspace_id != "w1":
             return None
         return {"id": workspace_id, "team_id": "team_a", "status": "active"}
+
+    async def list_active_workspace_ids(self, team_id):
+        return ["w1"] if team_id == "team_a" else []
 
     async def get_member_role(self, workspace_id, user_id):
         return None if workspace_id != "w1" else "member"
@@ -143,3 +150,42 @@ async def test_store_without_log_audit_still_serves(tmp_path, monkeypatch) -> No
     assert not hasattr(store, "log_audit"), "前置不成立：方法没删掉，这条测试证明不了任何事"
 
     assert (await _require_turn_access("t1", req, _u("u_admin_a", "team_a"))).id == "u_admin_a"
+
+
+@pytest.mark.parametrize(
+    ("caller", "expected"),
+    [
+        ("u_admin_a", ["t_admin", "t5", "t4", "t3", "t2", "t1"]),
+        ("u_alice", ["t5", "t4", "t3", "t2", "t1"]),
+        ("u_bob", []),
+    ],
+)
+async def test_listing_turns_checks_each_space_once_and_audits_nothing(tmp_path, monkeypatch, caller, expected) -> None:
+    """The replay list names Turns without reading them.
+
+    It writes no `admin.turn.viewed` (on 116, 3,885 of 10,714 audit rows were list loads, about 200 per page
+    open) and reads the Space once per list instead of once per Turn (200 Turns took about 10 s). Opening a
+    Turn still records the admin read, as the tests above show.
+    """
+    monkeypatch.setenv("BOWHEAD_DEV_USER_FALLBACK", "0")
+    req, store = await _ctx(tmp_path)
+    sess = req.app.state.session_store
+    for index in range(2, 6):
+        await sess.ensure_session(session_id=f"s{index}", workspace_id="w1", user_id="u_alice")
+        await sess.record_turn(turn_id=f"t{index}", session_id=f"s{index}", user_text=f"alice's turn {index}")
+    await sess.ensure_session(session_id="s_admin", workspace_id="w1", user_id="u_admin_a")
+    await sess.record_turn(turn_id="t_admin", session_id="s_admin", user_text="admin's turn")
+    user = _u(caller, "team_a")
+
+    async def current_user(_request):
+        return user
+
+    monkeypatch.setattr(turns_routes, "_current_user", current_user)
+
+    result = await turns_routes.list_turns(req, Response(), None, 100, None)
+
+    assert sorted(result.turn_ids) == sorted(expected)
+    assert all(item.session_id == ("s_admin" if item.turn_id == "t_admin" else f"s{item.turn_id[1:]}") for item in result.items)
+    assert store.audits == []
+    # Two reads per list (the Turn check and the lifecycle gate inside the access context), not two per Turn.
+    assert store.workspace_reads == (2 if expected else 0)

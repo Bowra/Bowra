@@ -838,6 +838,23 @@ def _refusal(error: str, message: str) -> dict[str, Any]:
     return {"ok": False, "error": error, "message": message}
 
 
+async def _internal_output_name(ctx: Any, artifact_id: str) -> str | None:
+    """The file name when ``artifact_id`` is the caller's own internal run output in this Space, else None.
+
+    Results never list internal dependencies such as sandbox stdout, so the reader refuses them; saying
+    so keeps a correct ID from being reported as unknown. Files of other users or Spaces stay unknown.
+    """
+    from bowhead_core.results_artifact_policy import is_results_internal_artifact
+
+    try:
+        artifact = await ctx.artifact_store.get(artifact_id, check_created_by=ctx.user_id, reject_null_owner=True)
+    except Exception:  # noqa: BLE001 - an optional, more specific refusal; the generic one still applies
+        return None
+    if artifact is None or artifact.status != "ready" or artifact.workspace_id != ctx.workspace_id or not is_results_internal_artifact(artifact):
+        return None
+    return str(artifact.filename or artifact_id)
+
+
 async def view_file(arguments: dict[str, Any], ctx: Any) -> dict[str, Any]:
     """Render one readable file for the next request (FR20). Never fails the run."""
     found = run_for(ctx)
@@ -874,6 +891,11 @@ async def view_file(arguments: dict[str, Any], ctx: Any) -> dict[str, Any]:
 
         if cleaned := (await cleaned_for_ctx(ctx, [artifact_id])).get(artifact_id):
             return _refusal("file_cleaned_up", cleaned_sentence(cleaned) + ".")
+        if internal_name := await _internal_output_name(ctx, artifact_id):
+            return _refusal(
+                "file_internal_output",
+                f"'{artifact_id}' ({internal_name}) is internal run output, not a result file; {VIEW_FILE_TOOL} cannot open it.",
+            )
         return _refusal("file_unavailable", "No readable file has this artifact_id in this Space. Copy the ID from a Tool result.")
     kind = deliverable_kind(artifact.mime, artifact.filename)
     if kind is None:

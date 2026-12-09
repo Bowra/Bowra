@@ -55,10 +55,56 @@ async function hydrate(page: Page) {
 
 async function openReport(page: Page, width: number, split: Split) {
   await prepare(page, width, split);
-  await page.goto(`/?session=${SESSION}`);
+  await page.goto(`/s/${SESSION}/`);
   await expect(page.locator("textarea").first()).toBeEditable({ timeout: 15_000 });
   await hydrate(page);
 }
+
+test("kept-in-context attachments align with the composer in wide, narrow and split layouts", async ({ page }) => {
+  await prepare(page, 1440, "default");
+  await page.route(`**/api/v1/sessions/${SESSION}/attachments`, (route) => route.fulfill(json({
+    items: Array.from({ length: 12 }, (_, index) => ({
+      id: `art_${index}`,
+      filename: `Long spreadsheet name for retained attachment ${index}.xlsx`,
+      mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      size: 4096,
+    })),
+  })));
+  await page.goto(`/s/${SESSION}/`);
+
+  const strip = page.locator(".v2-pinned-strip");
+  const toggle = strip.getByRole("button", { name: /(?:带入后续对话|Kept in context) · \d+/ });
+  const composer = page.locator('[data-composer-surface="workbench"]');
+  const expectAligned = async () => {
+    await expect(strip).toBeVisible();
+    await expect(composer).toBeVisible();
+    await expect.poll(async () => {
+      const [attachments, input, label] = await Promise.all([
+        strip.boundingBox(), composer.boundingBox(), toggle.boundingBox(),
+      ]);
+      if (!attachments || !input || !label) return Infinity;
+      return Math.max(
+        Math.abs(label.x - input.x),
+        Math.abs(attachments.width - input.width),
+      );
+    }).toBeLessThan(1);
+  };
+
+  await expectAligned();
+  await expect(strip).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expectAligned();
+  expect(await strip.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth === el.clientWidth)).toBe(true);
+  await toggle.click();
+  await expect(strip.locator(".v2-chip")).toHaveCount(0);
+  await expectAligned();
+  await toggle.click();
+  await expect(strip.locator(".v2-chip")).toHaveCount(12);
+
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await hydrate(page);
+  await expectAligned();
+});
 
 /** Live writing: keep the mock turn running and stream one section into the report. */
 async function openWriting(page: Page, width: number, split: Split) {
@@ -281,7 +327,7 @@ for (const locale of Object.keys(LOCALES) as Locale[]) {
         })));
         await page.route("**/api/v1/files/art_nd_deck/representations/pptx-pdf", (route) =>
           route.fulfill({ contentType: "application/pdf", body: onePagePdf() }));
-        await page.goto("/?session=s_nd_deck&result=art_nd_deck&mode=preview");
+        await page.goto("/s/s_nd_deck/?result=art_nd_deck&mode=preview");
         const head = page.locator(".result-file-viewer .artifact-viewer-head").first();
         await expect(head).toBeVisible({ timeout: 15_000 });
         const reopen = page.getByRole("button", { name: LOCALES[locale].split_pane.reopen.replace("{label}", "").trim() });

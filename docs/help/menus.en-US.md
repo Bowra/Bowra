@@ -2,6 +2,8 @@
 
 Drop-down menus across Bowra (the account menu next to your avatar, the model and plan mode in the composer, the space switcher, export, the “⋯” at the end of a row, and so on) work in a consistent way.
 
+In the space switcher, **Current Space Settings** stays above the space list. When you have more than eight spaces, use **Search spaces…** at the top. The search box and settings stay visible as you scroll the list.
+
 ## Read release notes
 
 Open **Release notes** in the account menu, between **Help Center** and **Language**. The independent page lists the latest three published versions, newest first. Help Center → About also links to that page.

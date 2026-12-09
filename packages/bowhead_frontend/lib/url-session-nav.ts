@@ -1,5 +1,7 @@
+import { sessionIdFromPath } from "./session-path";
+
 /**
- * feedback-0713 #13 / F5: guard decisions for URL ?session= soft navigation (two app/page.tsx
+ * feedback-0713 #13 / F5: guard decisions for session path soft navigation (two app/page.tsx
  * effects share this decision core, extracted as pure function for regression coverage; final review P1's repeated
  * dead clicks on the same notification came from an incorrect guard here).
  *
@@ -25,7 +27,7 @@ export function resolveUrlSessionNav(args: {
   activeReportIntent: boolean;
   lastRequestedTarget: string | null;
   /**
-   * **Actual current** `?session=` in `window.location` (not React snapshot).
+   * **Actual current** session path in `window.location` (not React snapshot).
    *
    * Page maintains URL through `window.history.replaceState`; Next syncs these writes into
    * `useSearchParams` asynchronously (transition), so this tick's `sid` may still hold **previous** URL.
@@ -51,7 +53,7 @@ export function resolveUrlSessionNav(args: {
   if (args.sid === args.activeSessionId) {
     if (args.reportIntent === args.activeReportIntent) return "mark-handled";
     // URL target still equals last hydrated target ⇒ **view state** changed this tick, URL did not:
-    // Shared-report read-only session hydration forces `?session=X` into report view; URL sync writes
+    // Shared-report read-only session hydration forces the conversation URL into report view; URL sync writes
     // `report=1` later. Syncing as URL requesting chat view triggers another report-forcing hydration,
     // looping forever (Results stuck on “正在加载成果…”). Actual back/forward changes target, unaffected.
     if (urlSessionTargetKey(args.sid, args.reportIntent) === args.lastRequestedTarget) return "ignore";
@@ -81,10 +83,11 @@ export function urlHasPendingForeignSession(args: {
 }
 
 /**
- * Page guard effect entry: URL target comes from Next snapshot (`useSearchParams`), staleness from browser's
- * live URL. Read `session` and `report=1` from both URLs, preventing caller passing snapshot as live.
+ * Page guard effect entry: URL target comes from Next pathname and query snapshots, staleness from browser's
+ * live URL. Read the session path and `report=1` from both URLs, preventing caller passing snapshot as live.
  */
 export function resolveUrlSessionNavAgainstLocation(args: {
+  snapshotPath: string;
   snapshot: Pick<URLSearchParams, "get">;
   location: string;
   activeSessionId: string | null;
@@ -92,15 +95,15 @@ export function resolveUrlSessionNavAgainstLocation(args: {
   lastRequestedTarget: string | null;
   resetInFlight: boolean;
 }): UrlSessionNavAction {
-  const live = new URL(args.location).searchParams;
+  const live = new URL(args.location);
   return resolveUrlSessionNav({
-    sid: args.snapshot.get("session"),
+    sid: sessionIdFromPath(args.snapshotPath),
     reportIntent: args.snapshot.get("report") === "1",
     activeSessionId: args.activeSessionId,
     activeReportIntent: args.activeReportIntent,
     lastRequestedTarget: args.lastRequestedTarget,
-    liveSid: live.get("session"),
-    liveReportIntent: live.get("report") === "1",
+    liveSid: sessionIdFromPath(live.pathname),
+    liveReportIntent: live.searchParams.get("report") === "1",
     resetInFlight: args.resetInFlight,
   });
 }
@@ -152,15 +155,14 @@ export function syncActiveSessionSearchParams(args: {
   clearSessionScopedResults: boolean;
 }): URLSearchParams {
   const next = new URLSearchParams(args.current);
+  next.delete("session");
   if (args.activeSessionId) {
-    next.set("session", args.activeSessionId);
     if (args.reportLinkSessionId === args.activeSessionId) {
       next.set("report", "1");
     } else {
       next.delete("report");
     }
   } else {
-    next.delete("session");
     next.delete("report");
   }
   if (args.clearSessionScopedResults) {

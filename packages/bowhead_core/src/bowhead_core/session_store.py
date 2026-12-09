@@ -1578,6 +1578,16 @@ class TurnSummaryRow:
 
 
 @dataclass(frozen=True, slots=True)
+class RecentTurnRef:
+    """One listed Turn with the Session facts its read access is decided from."""
+
+    turn_id: str
+    session_id: str
+    user_id: str
+    workspace_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class FirstTurnReadinessFacts:
     has_any_normal_turn: bool
     has_completed_turn: bool
@@ -3028,7 +3038,7 @@ class SessionStore:
     # ─── Turn ───────────────────────────────────────────────
     async def session_ids_for_turns(self, turn_ids: list[str]) -> dict[str, str]:
         """Map turn_id → session_id for the given turns. Used to deep-link scheduled-run results
-        (the run records turn_id; the result page opens by session via /?session=)."""
+        (the run records turn_id; the result page opens at /s/<session-id>/)."""
         ids = list(dict.fromkeys(t for t in turn_ids if t))
         out: dict[str, str] = {}
         for start in range(0, len(ids), 500):  # Well below SQLite's bound-parameter limit; artifact ownership may require thousands of turns.
@@ -8397,15 +8407,19 @@ class SessionStore:
             is_previous_turn=(cur_seq is not None and int(hit["seq"]) == cur_seq - 1),
         )
 
-    async def list_recent_turn_ids(
+    async def list_recent_turns(
         self,
         *,
         workspace_ids: list[str],
         user_id: str | None,
         limit: int,
         offset: int = 0,
-    ) -> list[str]:
-        """List recent canonical Turns within an already-authorized scope."""
+        session_id: str | None = None,
+    ) -> list[RecentTurnRef]:
+        """List recent canonical Turns within an already-authorized scope, optionally of one Session.
+
+        Each Turn carries its Session's owner and Space, so callers decide read access without a lookup per Turn.
+        """
 
         scoped_workspace_ids = list(dict.fromkeys(item for item in workspace_ids if item))
         if not scoped_workspace_ids or limit <= 0:
@@ -8416,11 +8430,14 @@ class SessionStore:
         if user_id is not None:
             where.append("s.user_id=?")
             params.append(user_id)
+        if session_id is not None:
+            where.append("s.id=?")
+            params.append(session_id)
         params.extend((limit, offset))
         async with (
             open_shared_ctx(self._db_path) as db,
             db.execute(
-                "SELECT t.id FROM turns t "
+                "SELECT t.id,s.id,s.user_id,s.workspace_id FROM turns t "
                 "JOIN sessions s ON s.id=t.session_id "
                 f"WHERE {' AND '.join(where)} "
                 "ORDER BY julianday(t.started_at) DESC,t.rowid DESC LIMIT ? OFFSET ?",
@@ -8428,7 +8445,7 @@ class SessionStore:
             ) as cur,
         ):
             rows = await cur.fetchall()
-        return [str(row[0]) for row in rows]
+        return [RecentTurnRef(turn_id=str(row[0]), session_id=str(row[1]), user_id=str(row[2] or ""), workspace_id=str(row[3] or "")) for row in rows]
 
     async def get_turn(self, turn_id: str) -> Turn | None:
         async with open_shared_ctx(self._db_path) as db:

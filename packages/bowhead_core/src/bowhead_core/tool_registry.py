@@ -32,7 +32,7 @@ from bowhead_router.types import ToolSchema
 from bowhead_skill.runtime_scope import ExactSkillRuntimeScope, reference_skill_active
 from bowhead_skill.sandbox_call_shape import sandbox_inputs_hint
 
-from bowhead_bi_bridge import BIAsyncTaskTimeout, BIConnectionError, DatarcClient, DatarcError
+from bowhead_bi_bridge import BIAsyncTaskTimeout, BIConnectionError, BIQueryFailedError, DatarcClient, DatarcError
 from bowhead_core.datarc_selection import (
     DatarcConnectionBinding,
     DatarcExecutionScope,
@@ -864,6 +864,37 @@ _PERCENTAGE_FORMAT_NOTE = (
 )
 
 
+#: How many measures without a time series a failed query names.
+_UNTIMED_MEASURE_NAME_LIMIT = 10
+
+
+async def _untimed_measures_note(ctx: Any, workspace: str) -> str:
+    """The sentence a failed Datarc query gets when the workspace has measures without a time series, else "".
+
+    It names the measures and the mechanism; the model judges from its own query whether one of them caused the
+    failure. The schema comes from the shared cache; when it cannot be read, nothing is added.
+    """
+    from bowhead_core.datarc_schema_cache import get_schema_with_cache
+
+    try:
+        schema = await get_schema_with_cache(datarc_client=ctx.datarc, datarc_workspace_id=workspace, schema_cache=getattr(ctx, "schema_cache", None))
+    except Exception as e:  # noqa: BLE001 - an optional fact on an existing failure
+        logger.debug("bi_query.untimed_measures_unavailable ws=%s err=%s", workspace, e)
+        return ""
+    names: list[str] = []
+    for measure in getattr(schema, "measures", None) or []:
+        primary = (getattr(measure, "names", None) or [""])[0]
+        if getattr(measure, "time_series", None) is False and primary and primary not in names:
+            names.append(primary)
+    if not names:
+        return ""
+    return (
+        f" These measures exist only in data models without a time series: {', '.join(names[:_UNTIMED_MEASURE_NAME_LIMIT])}."
+        " They return one value for any period, without a monthly split or comparison, and a query that names one of them"
+        " together with another measure and a comparison (同比 or 环比) fails as a whole."
+    )
+
+
 def _measure_public(m: Any, locale: str = "en-US") -> dict[str, Any]:
     """measure 的模型面投影。
 
@@ -882,6 +913,9 @@ def _measure_public(m: Any, locale: str = "en-US") -> dict[str, Any]:
     fmt = getattr(m, "value_format", "")
     if fmt:
         out["format"] = fmt
+    # Only the known negative: a measure found only in data models without a time series.
+    if getattr(m, "time_series", None) is False:
+        out["time_series"] = False
     # Display label (datarc displayName, selected by this turn's output language). Omit if equal to names[0],
     # saving tokens and preventing the model from treating it as a second queryable name.
     label = _display_label(m, locale)
@@ -1313,6 +1347,7 @@ class ToolExecutionContext:
     # other entry point. ``routine_notify`` refuses without it.
     scheduled_run: Any | None = field(default=None, repr=False, compare=False)
     configuration_settings_target: Any | None = field(default=None, repr=False, compare=False)
+    membership_import_resume: dict[str, Any] | None = field(default=None, repr=False, compare=False)
     coach_canvas_target: Any | None = field(default=None, repr=False, compare=False)
     # Batch 1/c12: deduplicate resolve_datarc_project invalid-state warnings once per ctx (internal state; do not inject).
     _warned_non_canonical: bool = field(default=False, repr=False, compare=False)
@@ -2783,10 +2818,18 @@ def build_default_registry() -> ToolRegistry:
         if _csv_count > 1 or _dl_errors:
             _partial_parts: list[str] = []
             if _csv_count > 1:
-                _partial_parts.append(f"datarc 把结果拆成了 {_csv_count} 个数据文件，这里只读了第一个")
+                _partial_parts.append(f"Datarc wrote it to {_csv_count} data files and only the first was read")
             if _dl_errors:
-                _partial_parts.append(f"有 {len(_dl_errors)} 个数据项下载失败（下标 {_dl_errors}）")
-            preflight_notes.append("⚠ 本次数据不完整：" + "；".join(_partial_parts) + "。结论里要说明这一点，或把问题拆成多条 query 分别取。")
+                _partial_parts.append(f"{len(_dl_errors)} data items failed to download (indices {_dl_errors})")
+            preflight_notes.append(
+                "⚠ This result is incomplete: "
+                + "; ".join(_partial_parts)
+                + ". State this in your answer. Without a grouping such as 各省, Datarc writes each separate period "
+                "(2025年和2026年, 去年同期) to its own file, and without a time breakdown either, each set of measures "
+                "it keeps apart. A continuous range with a breakdown (2025年1月至2026年11月 每月), 同比 or 环比 returns "
+                "its periods in one table, and a grouping or breakdown returns all measures in one table; separate "
+                "queries also fetch the missing items."
+            )
             out["_partial_data"] = True
         if truncated_for_llm:
             from bowhead_core.tool_result_budget import PREVIEW_NOTE
@@ -3353,7 +3396,14 @@ def build_default_registry() -> ToolRegistry:
                 }
             single_args = {**args, "text": queries[0]}
             single_args.pop("queries", None)
-            _single = await _query_single(single_args, ctx)
+            try:
+                _single = await _query_single(single_args, ctx)
+            except BIQueryFailedError as e:
+                # A failed single query raises through the executor; it carries the same measure fact a
+                # failed batch item gets. The error keeps its type, so the failure is classified as before.
+                if not e.throttled and not _is_datarc_throttled(str(e)) and e.args and (note := await _untimed_measures_note(ctx, _ws(ctx))):
+                    e.args = (f"{e.args[0]}{note}", *e.args[1:])
+                raise
             # Review batch 1-R4: flat shape previously only had artifact_id, while batch shape used _ref_artifact_id;
             # prompt instructions to read _ref_artifact_id therefore failed on the common N=1 case. Add a mirror key
             # for identical access in both shapes; purely additive, no existing field changes.
@@ -3438,6 +3488,7 @@ def build_default_registry() -> ToolRegistry:
             _throttled = _is_datarc_throttled(_msg)
             if _throttled:
                 logger.warning("bi_query.datarc_throttled_giving_up attempts=%d q=%r", attempts, q[:60])
+            _error_message = _msg[:200] if _throttled else _msg[:200] + await _untimed_measures_note(ctx, _ws(ctx))
             return {
                 "ok": False,
                 "artifact_id": None,
@@ -3446,7 +3497,7 @@ def build_default_registry() -> ToolRegistry:
                 # Separate error kind for rate limiting: backend is busy, not this query is wrong. Agent should adjust timing
                 # and retry rather than rewrite; datarc_error conflates the two.
                 "error_kind": "datarc_rate_limited" if _throttled else "datarc_error",
-                "error_message": _msg[:200],  # ④f: batch result dict → LLM (not via execute except)
+                "error_message": _error_message,  # ④f: batch result dict → LLM (not via execute except)
                 "sample_rows": [],
                 "_preflight_warnings": [],
             }
@@ -3495,13 +3546,21 @@ def build_default_registry() -> ToolRegistry:
                             "minItems": 1,
                             "maxItems": 20,
                             "description": (
-                                "NL query 列表. 每个独立 metric/dim 组合一个 query string. "
-                                '**支持单查询 = `queries=["..."]`**。批查询: 3-5+ 独立 metric × 同 timeframe, '
-                                "datarc 并发执行 (BI_BATCH=1 启用 gather). "
-                                '例: queries=["今年 库存周转率 同比", "今年 主营业务成本 同比", "今年 平均存货余额 同比"]。'
-                                "时间语法原生支持, 1 条 query 直接问: 同比/环比 (自带 delta%)、"
-                                '每月/每季度/每周/趋势 (返完整时间序列)。❌ 禁逐期拆 (如 queries=["1月 X","2月 X",...]) '
-                                "或查两期自己算同比。\n"
+                                "Natural-language queries, run in parallel. Write one string per grouping and filter set, and "
+                                "name in it every measure, the time range with its breakdown and every comparison, e.g. "
+                                '`queries=["2025年 各门店 营业额 退款额 会员客流", "2026年11月 营业额 客流量 同比 环比"]`. '
+                                "One string returns one table with a column per measure. A comparison adds, for each measure, "
+                                "the comparison period's value (`同比营业额`, `环比营业额`) and the change rate "
+                                "(`营业额同比变化率`, `营业额环比变化率`) as columns of the same table, so the comparison "
+                                "period is already in that table. Each result's `query_explain.models` names the data models "
+                                "the engine read; it picks them for the whole set of measures in that string.\n"
+                                "Time is native in one string: 同比 and 环比, alone or together; 每日/每周/每月/每季度/每年 "
+                                "breakdowns, which return the whole series and may span years "
+                                "(`2025年1月至2026年11月 每月`); separate periods with a grouping such as 各省 "
+                                "(`2026年11月和2025年11月 各省 营业额` returns one table with a column per period). "
+                                'Never split a range into one string per interval (`["1月 X", "2月 X", ...]`) or a '
+                                'comparison into one string per period (`["2026年 X", "2025年 X"]`), and never pull two '
+                                "periods to compute 同比 yourself.\n"
                                 "❌ **别写「明细/逐笔/原始记录」** —— datarc 认作行级取数, 拉百万行量级 "
                                 "(116 实测 133 秒 / 100 万行)。用户说「明细表」「一个 X 一行」「全部, 不要只给 Top N」时, "
                                 "要的是**按 X 分组的聚合**: 写 `2026年各品牌营业额` 即可 "

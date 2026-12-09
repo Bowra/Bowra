@@ -20,7 +20,7 @@ If earlier questions cannot be checked, select **Retry** to refresh their status
 
 ## Compact a long conversation
 
-Open the conversation title’s **⋯** menu and choose **Compact context** when the conversation is idle. Bowra summarizes eligible older material for the next message and keeps the original conversation visible. A quiet activity line shows progress and the result; the existing Stop control cancels this operation. Your unsent draft stays in the composer.
+Open the conversation title’s **⋯** menu and choose **Compact context** when the conversation is idle. Bowra summarizes eligible older material for the next message and keeps the original conversation visible. A quiet activity line shows progress and the result; the existing Stop control cancels this operation. Your unsent draft stays in the composer. While compaction runs you can keep typing your next message and send it once compaction finishes.
 
 Manual compaction works even when the model’s **Auto-compact** setting is off and does not change that setting. It may use model credits. If there is nothing useful to reduce, no summary call is made. Wait for active work or pending decisions to finish; dedicated recovery flows may be unavailable.
 

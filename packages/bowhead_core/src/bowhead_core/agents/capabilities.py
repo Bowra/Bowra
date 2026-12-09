@@ -102,12 +102,13 @@ def capabilities_by_agent(
     不让整张能力表塌成空 —— 空表会让 `select_capable_agent` 一个都挑不出来，
     把「注册表抖了一下」错报成「这活没人能干」。
     """
+    from bowhead_core.system_plugins import manifest_tool_names
+
     out: dict[str, frozenset[str]] = {}
     for name in names:
         try:
             manifest = registry.get(name, workspace_id=workspace_id)
-            allow = getattr(getattr(manifest, "tools", None), "allow", None)
-            out[name] = derive_capabilities(allow)
+            out[name] = derive_capabilities(manifest_tool_names(manifest))
         except Exception:  # noqa: BLE001,S112 — One broken manifest must not break the whole table.
             continue
     return out

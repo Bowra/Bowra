@@ -5,7 +5,7 @@ import { cleanup, fireEvent } from "@testing-library/react";
 import { renderIntl } from "@/__tests__/intl-render";
 import type { TurnBeat } from "@/lib/turn-store";
 
-import { FoldedNoteRow, foldNarrative, type FoldAnswer } from "./folded-notes";
+import { FoldedNoteRow, foldNarrative, NOTE_AT_RUN_END, type FoldAnswer } from "./folded-notes";
 import type { StepView } from "./types";
 
 afterEach(() => cleanup());
@@ -94,5 +94,69 @@ describe("foldNarrative while the Turn runs", () => {
     expect(note).toMatchObject({ draft: true, replaced: true });
     // Positive control: before the rewrite starts, the draft is not replaced yet.
     expect(foldNarrative(beats.slice(0, 2), [view("review", "review_delivery")], noAnswer).notes[0].replaced).toBe(false);
+  });
+});
+
+describe("foldNarrative with Lead's reasoning (in-Turn output spike §3)", () => {
+  const thought = (call: string, text: string, elapsedMs = 3000): TurnBeat =>
+    ({ kind: "thinking", key: `think:${call}`, callId: call, text, elapsedMs, done: true });
+  const beats = [
+    thought("c1", "Dispatch compute."), narrative("a", "我先查一下数据。"), stepBeat("q"),
+    thought("c2", "Check the draft."), stepBeat("review"),
+    thought("c3", "Write the answer."), narrative("e", "结论如下……"),
+  ];
+  const steps = [view("q", "bi_query"), view("review", "review_delivery")];
+  const placed = (answer: FoldAnswer, list = beats, stepList = steps) =>
+    foldNarrative(list, stepList, answer).notes.map((note) => [note.text, note.beforeStepId, note.thinking?.leadsTo?.kind ?? null]);
+
+  it("keeps reasoning in the flow with Lead's words while the Turn runs; the delivery check's folds at once", () => {
+    const { folded } = foldNarrative(beats, steps, noAnswer);
+    expect(placed(noAnswer)).toEqual([["Check the draft.", "review", "step"]]);
+    expect(folded.has(beats[0]) || folded.has(beats[5])).toBe(false);
+  });
+
+  it("folds each reasoning before what it led to once the Turn settled", () => {
+    expect(placed(settledAnswer)).toEqual([
+      ["Dispatch compute.", "q", null],
+      ["我先查一下数据。", "q", null],
+      ["Check the draft.", "review", "step"],
+      ["Write the answer.", NOTE_AT_RUN_END, "answer"],
+    ]);
+  });
+
+  it("keeps the answer's reasoning above a direct answer that has no card", () => {
+    const direct = [thought("c1", "Easy question."), narrative("a", "答案是 42。")];
+    const { notes, folded } = foldNarrative(direct, [], settledAnswer);
+    expect(notes).toEqual([]);
+    expect(folded.size).toBe(0);
+  });
+
+  it("keeps reasoning in the conversation when the Turn ended without an answer", () => {
+    const failed: FoldAnswer = { ...settledAnswer, hasAnswer: false, settled: false };
+    expect(placed(failed, beats.slice(0, 3))).toEqual([]);
+  });
+});
+
+describe("FoldedNoteRow for reasoning", () => {
+  it("reads 已思考 N 秒 with what it led to and opens the raw text", () => {
+    const note = {
+      key: "3:think:c2", text: "Check the draft.\nThen review_delivery.", beforeStepId: "review", draft: false, replaced: false,
+      thinking: { elapsedMs: 6200, leadsTo: { kind: "step" as const, label: "核对交付" } },
+    };
+    const { container, getByRole } = renderIntl(<FoldedNoteRow note={note} />);
+    expect(container.querySelector('[data-row-kind="thinking"]')).toBeTruthy();
+    expect(container.textContent).toContain("已思考 6 秒 · 核对交付");
+    expect(container.textContent).not.toContain("Check the draft.");
+    fireEvent.click(getByRole("button"));
+    expect(container.querySelector('[data-testid="thinking-text"]')?.textContent).toBe("Check the draft.\nThen review_delivery.");
+  });
+
+  it("names the answer it led to", () => {
+    const note = {
+      key: "5:think:c3", text: "Write it.", beforeStepId: NOTE_AT_RUN_END, draft: false, replaced: false,
+      thinking: { elapsedMs: 400, leadsTo: { kind: "answer" as const } },
+    };
+    const { container } = renderIntl(<FoldedNoteRow note={note} />);
+    expect(container.textContent).toContain("已思考 1 秒 · 写回答");
   });
 });

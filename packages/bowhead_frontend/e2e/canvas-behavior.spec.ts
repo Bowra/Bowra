@@ -60,7 +60,7 @@ async function open(page: Page, width: number, restoreSavedReport = false) {
   // The Results toolbar belongs to the Results workspace (deployment flag); the e2e mock reports it on.
   await enableResultsWorkspace(page);
   await rememberResultsOpen(page, [SESSION]);
-  await page.goto(`/?session=${SESSION}`);
+  await page.goto(`/s/${SESSION}/`);
   await expect(page.locator("textarea").first()).toBeEditable({ timeout: 15_000 });
 }
 
@@ -152,10 +152,10 @@ for (const width of [1440, 412]) {
       // Screen reader: persistent polite region in status group announces first writing progress; visible text hidden from screen readers.
       const announcer = toolbar(page).getByTestId("report-toolbar-announcer");
       await expect(announcer).toHaveText(/./);
-      // “复制轮次 ID” in “更多” (writing only), then shows “已复制” in place.
+      // “复制对话轮次 ID” in “更多” (writing only), then shows “已复制” in place.
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
       await toolbar(page).getByRole("button", { name: "更多操作" }).click();
-      const copyTurn = page.getByRole("menuitem", { name: "复制轮次 ID" });
+      const copyTurn = page.getByRole("menuitem", { name: "复制对话轮次 ID" });
       await expect(copyTurn).toBeVisible();
       expect(await hitsItself(copyTurn)).toBe(true);
       await copyTurn.click();
@@ -434,7 +434,7 @@ for (const width of [1440, 412]) {
     await page.setViewportSize({ width, height: 900 });
     await mockSharedReport(page);
     await enableResultsWorkspace(page);
-    await page.goto("/?session=s_shared");
+    await page.goto("/s/s_shared/");
     await expect(page.getByText("Dogfood shared report body is visible.")).toBeVisible({ timeout: 15_000 });
     await showResults(page, width);
     const bar = toolbar(page);

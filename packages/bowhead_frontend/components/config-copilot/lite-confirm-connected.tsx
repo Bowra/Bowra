@@ -7,7 +7,7 @@
  * server-terminal hydration, and apply/undo/ignore POST forwarding. busy/fail are transient component states.
  */
 
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { ChatCard } from "@/components/ui/card";
@@ -30,6 +30,7 @@ import {
   ignoreLiteProposal,
   isLiteBaselineConflict,
   isLiteFormUnavailable,
+  isLiteWorkspaceArchived,
   liteVersion,
   performLiteAction,
   subscribeLite,
@@ -46,6 +47,8 @@ function spaceReviewIssues(note: string): { space: string; code: string }[] {
 
 export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
   const t = useTranslations("settings.config_copilot_lite");
+  const tSpaces = useTranslations("settings.workspaces");
+  const format = useFormatter();
   const router = useAppRouter();
   const bridge = useWorkspaceSettingsCanvasBridge();
   useSyncExternalStore(bridge?.subscribe ?? (() => () => {}), bridge?.getSnapshot ?? (() => 0), () => 0);
@@ -55,6 +58,11 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
   const serverState = getLiteServerState(proposalId) ?? (proposal?.status === "applied" ? "applied" : null);
   const batchNote = proposal?.form_id === "team_membership" ? proposal.notes.membership_review : undefined;
   const archiveNote = proposal?.form_id === "team_membership" ? proposal.notes.space_archive_review : undefined;
+  const deletingSpace = proposal?.notes.space_delete_review === "true";
+  const result = getMembershipResult(proposalId);
+  const deletionQueued = deletingSpace && result?.rows.some((row) =>
+    ["space_deletion_queued", "space_deletion_running", "space_deletion_retrying", "space_deletion_needs_admin"].includes(row.status)
+  );
   const creationNote = proposal?.form_id === "team_membership" ? proposal.notes.space_create_review : undefined;
   const spaceAddNote = proposal?.form_id === "team_membership" ? proposal.notes.space_member_add_review : undefined;
   const [busy, setBusy] = useState(false);
@@ -62,6 +70,7 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
   const [baselineConflict, setBaselineConflict] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const [archived, setArchived] = useState(false);
 
   useEffect(() => {
     // Terminal hydration (library handles memory-cache hits/in-flight deduplication; network errors leave propose retryable).
@@ -69,14 +78,14 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
   }, [proposalId]);
 
   useEffect(() => {
-    if ((!batchNote && !archiveNote && !creationNote && !spaceAddNote) || serverState !== "applying") return;
+    if (!deletionQueued && ((!batchNote && !archiveNote && !creationNote && !spaceAddNote) || serverState !== "applying")) return;
     let ticks = 0;
     const timer = window.setInterval(() => {
-      if (!spaceAddNote && ++ticks >= 60) window.clearInterval(timer);
+      if (!spaceAddNote && !deletionQueued && ++ticks >= 60) window.clearInterval(timer);
       void refreshLiteState(proposalId);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [archiveNote, batchNote, creationNote, proposalId, serverState, spaceAddNote]);
+  }, [archiveNote, batchNote, creationNote, deletionQueued, proposalId, serverState, spaceAddNote]);
 
   const run = useCallback(
     (op: "apply" | "undo") => {
@@ -87,12 +96,14 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
       setBaselineConflict(false);
       setForbidden(false);
       setUnavailable(false);
+      setArchived(false);
       void performLiteAction(current, op)
         .catch((error: unknown) => {
           setFailedOp(op);
           setBaselineConflict(isLiteBaselineConflict(error));
           setForbidden(error instanceof ApiError && error.status === 403);
           setUnavailable(isLiteFormUnavailable(error));
+          setArchived(isLiteWorkspaceArchived(error));
         })
         .finally(() => setBusy(false));
     },
@@ -105,11 +116,10 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
     return <WorkspaceSettingsSuggestion proposal={proposal} />;
 
   if (proposal.form_id === "team_membership") {
-    const result = getMembershipResult(proposalId);
     const review = membershipBatchPreview(batchNote);
     const batchPreview = review ?? membershipBatchPreview(spaceAddNote);
     const batchDetails = batchPreview && <MembershipBatchReview review={batchPreview} rows={proposal.rows} result={result} />;
-    const creatingSpace = creationNote !== undefined || proposal.rows.some((row) => row.field === "membership_space_create");
+    const creatingSpace = !review && (creationNote !== undefined || proposal.rows.some((row) => row.field === "membership_space_create"));
     const archivingSpaces = archiveNote !== undefined;
     const creationDetails = creationNote !== undefined && (
       <div className="ui-card-stack">
@@ -148,8 +158,8 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
     if (serverState === "applied" && result) {
       const hasProblems = result.rows.some((row) => row.code || row.email_sent === false);
       return (
-        <ChatCard intent={hasProblems ? "info" : "success"}
-          title={t(archivingSpaces ? "membership.space_archive_result" : creatingSpace ? "membership.space_creation_result" : "membership.results")}>
+        <ChatCard intent={hasProblems || deletionQueued ? "info" : "success"}
+          title={t(deletingSpace ? "membership.space_delete_result" : archivingSpaces ? "membership.space_archive_result" : creatingSpace ? "membership.space_creation_result" : "membership.results")}>
           {batchDetails ?? <ul className="ui-card-stack">
             {result.rows.map((row, index) => {
               const code = archivingSpaces && row.code === "insufficient_role" ? "space_archive_forbidden" :
@@ -158,7 +168,13 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
               return (
                 <li key={index}>
                   <strong>{row.label}</strong>{" "}
-                  {t.has(`membership.${outcome}`) ? t(`membership.${outcome}`) : t(archivingSpaces ? "membership.space_archive_unknown" : row.status === "skipped" ? "membership.skipped" : "membership.unknown")}
+                  {deletingSpace && row.retry_code && row.next_attempt_at
+                    ? <>{tSpaces.has(row.retry_code) ? tSpaces(row.retry_code) : tSpaces("workspace_deletion_cleanup_retry")}{" "}
+                      {tSpaces("deletion_next_attempt", { date: format.dateTime(new Date(row.next_attempt_at), { dateStyle: "medium", timeStyle: "short" }) })}</>
+                    : deletingSpace && row.status === "space_deletion_running" ? tSpaces("deletion_running")
+                    : row.eligible_at && outcome === "workspace_archive_retention"
+                    ? t("membership.workspace_archive_retry_after", { date: format.dateTime(new Date(row.eligible_at), { dateStyle: "medium", timeStyle: "short" }) })
+                    : t.has(`membership.${outcome}`) ? t(`membership.${outcome}`) : t(archivingSpaces ? "membership.space_archive_unknown" : row.status === "skipped" ? "membership.skipped" : "membership.unknown")}
                 </li>
               );
             })}
@@ -185,7 +201,7 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
     if (creatingSpace && !proposal.rows.length) {
       return <ChatCard intent="info" title={t("membership.space_create_no_changes")}>{creationDetails}</ChatCard>;
     }
-    if (review && review.mode !== "add" && review.mode !== "sync") {
+    if (review && !["add", "sync", "replace", "remove_team", "remove_spaces"].includes(review.mode ?? "")) {
       return <ChatCard intent="info" title={t("membership.review")}>
         <p className="ui-card__text">{t("membership.mode_repreview")}</p>
         {batchDetails}
@@ -199,9 +215,12 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
           from: typeof row.from === "string" ? t(`membership.${row.from}`) : null,
           to: t(`membership.${row.to}`),
         }))}
-        title={t(archivingSpaces ? "membership.space_archive_review" : creatingSpace ? "membership.space_creation_review" : "membership.review")}
-        preview={archivingSpaces ? archiveDetails : creationDetails || batchDetails}
-        applyLabel={archivingSpaces ? t("membership.space_archive_apply") : creationNote !== undefined ? t("membership.space_create_apply") :
+        title={t(deletingSpace ? "membership.space_delete_review" : archivingSpaces ? "membership.space_archive_review" : creatingSpace ? "membership.space_creation_review" : "membership.review")}
+        preview={deletingSpace ? <p className="ui-card__text">{t("membership.space_delete_effect")}{" "}
+          {result?.rows.some((row) => row.status === "space_deletion_confirmation_unverified")
+            ? tSpaces("deletion_confirmation_unverified") : null}
+        </p> : archivingSpaces ? archiveDetails : creationDetails || batchDetails}
+        applyLabel={deletingSpace ? t("membership.membership_space_delete") : archivingSpaces ? t("membership.space_archive_apply") : creationNote !== undefined ? t("membership.space_create_apply") :
           review?.seats?.blocked ? t("membership.import_apply_available") : undefined}
         onApply={() => run("apply")}
         onIgnore={() => ignoreLiteProposal(proposalId)}
@@ -273,8 +292,8 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
       onUndo={proposal.form_id === "workspace_metadata" || proposal.form_id.startsWith("team_") ? undefined : () => run("undo")}
       undoBusy={busy}
       noUndoNote={proposal.form_id === "workspace_metadata" || proposal.form_id.startsWith("team_") ? t("no_undo") : undefined}
-      failBody={unavailable ? t("form_unavailable") : forbidden && proposal.form_id.startsWith("team_") ? t("team_forbidden") : undefined}
-      onRetry={forbidden || unavailable ? undefined : () => run("apply")}
+        failBody={archived ? tSpaces("archived_settings_preview") : unavailable ? t("form_unavailable") : forbidden && proposal.form_id.startsWith("team_") ? t("team_forbidden") : undefined}
+        onRetry={archived || forbidden || unavailable ? undefined : () => run("apply")}
     />
   );
 }

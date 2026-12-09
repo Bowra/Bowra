@@ -187,6 +187,83 @@ describe("connection editor", () => {
   });
 });
 
+describe("connection save", () => {
+  /** `model-a` is the main model, catalog model `model-b` extracts rows, and `embed-x` is a knowledge-base vector
+   *  model outside the catalog (the 116 `aliyun_qwen` shape with `text-embedding-v4`). */
+  const SAVE_CONFIG = {
+    ...CONFIG,
+    providers: {
+      corp: {
+        ...CONFIG.providers.corp,
+        models: [
+          { id: "model-a", capabilities: ["chat", "tool"], source: "manual", credit_rates: RATES },
+          { id: "model-b", capabilities: ["chat", "tool"], source: "manual", credit_rates: RATES },
+        ],
+      },
+    },
+    kb: {
+      models: {
+        vectors: { provider: "corp", real_id: "embed-x", capability: "embed", dim: 1024 },
+        rows: { provider: "corp", real_id: "model-b", capability: "row_extractor" },
+      },
+      active: { embed: "vectors", row_extractor: "rows" },
+      pending_embed: null,
+    },
+    media: { models: {}, active: {} },
+    search: { models: {}, active: {} },
+  };
+  const row = (roleKey: string, modelId: string, capability: string) => ({
+    role_key: roleKey, provider_id: "llmp_corp", provider_display_name: "corp", model_id: modelId, capability,
+    routing_critical: roleKey.startsWith("tier."), declared: true, fact_state: "verified", status: "ok", changed: false,
+  });
+  const READINESS = {
+    as_of: "2026-12-07", draft_semantic_hash: "hash", may_apply: true,
+    rows: [
+      row("tier.primary", "model-a", "chat"), row("tier.primary", "model-a", "tool"),
+      row("kb.embed", "embed-x", "embed"),
+      row("kb.row_extractor", "model-b", "chat"), row("kb.row_extractor", "model-b", "tool"),
+    ],
+    blocking: [], warnings: [], required_acceptances: [], external_rows: [], baseline_will_invalidate: false,
+  };
+
+  beforeEach(() => {
+    configMocks.fetchAdminLlmConfig.mockResolvedValue({ ...structuredClone(RESPONSE), config: structuredClone(SAVE_CONFIG), provider_identities: { corp: "llmp_corp" } });
+    configMocks.validateAdminLlmConfig.mockResolvedValue({ valid: true, version: 9, issues: [], has_changes: true, changed_sections: ["providers"], readiness: READINESS });
+    configMocks.saveAdminLlmConfig.mockResolvedValue({ ...structuredClone(RESPONSE), config: structuredClone(SAVE_CONFIG), version: 10 });
+    v2Mocks.fetchDraftEvidence.mockResolvedValue({ provider_id: "llmp_corp", draft_invalid: false, items: [] });
+  });
+
+  async function openEditor() {
+    const view = show("connection", "/team/settings/models/connections/edit/?id=llmp_corp");
+    await screen.findByDisplayValue("https://corp.example.test/v1");
+    // The page loads the saved assignments' readiness before Save can compare against it.
+    await waitFor(() => expect(configMocks.validateAdminLlmConfig).toHaveBeenCalled());
+    return within(view.container.querySelector(".connect") as HTMLElement);
+  }
+
+  it("saves a connection whose knowledge-base vector model sits outside its catalog", async () => {
+    const editor = await openEditor();
+    fireEvent.change(screen.getByDisplayValue("https://corp.example.test/v1"), { target: { value: "https://corp2.example.test/v1" } });
+    fireEvent.click(editor.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(configMocks.saveAdminLlmConfig).toHaveBeenCalledOnce());
+    const outgoing = configMocks.saveAdminLlmConfig.mock.calls[0][0];
+    expect(outgoing.providers.corp.models.map((model: { id: string }) => model.id)).toEqual(["model-a", "model-b"]);
+    expect(outgoing.kb.models.vectors).toEqual(SAVE_CONFIG.kb.models.vectors);
+    expect(screen.queryByText(/仍被生产分工使用/)).toBeNull();
+  });
+
+  it("still refuses to remove a catalog model a knowledge-base role uses", async () => {
+    const editor = await openEditor();
+    fireEvent.click(editor.getByRole("button", { name: "编辑 model-b" }));
+    fireEvent.click(await editor.findByRole("button", { name: "移除 model-b" }));
+    fireEvent.click(editor.getByRole("button", { name: "保存" }));
+
+    expect(await screen.findByText("以下模型能力仍被生产分工使用：model-b。请先在生产分工页面调整对应用途，再删除模型或能力。")).toBeTruthy();
+    expect(configMocks.saveAdminLlmConfig).not.toHaveBeenCalled();
+  });
+});
+
 describe("connectionUses", () => {
   it("reads active knowledge-base roles by real_id, then model, and every image and search model", () => {
     expect(connectionUses({

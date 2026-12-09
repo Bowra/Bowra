@@ -1674,6 +1674,47 @@ class _BhEastAsianDates:
 
 if 'openpyxl.styles.stylesheet' not in _bh_sys.modules:
     _bh_sys.meta_path.insert(0, _BhEastAsianDates)
+
+
+# -- L7: pandas prints floats as plain decimals --
+# Display large values without scientific notation to make printed analysis tables easier to read.
+# Install the preference on first import. It affects display only, not CSV or other file writers.
+# Keep six decimal places and retain exponents for tiny nonzero values that would round to zero.
+def _bh_plain_float(_bh_x):
+    if _bh_x != _bh_x or _bh_x in (float('inf'), float('-inf')):
+        return str(_bh_x)
+    if _bh_x != 0 and abs(_bh_x) < 1e-6:
+        return '%.6g' % _bh_x
+    _bh_s = ('%.6f' % _bh_x).rstrip('0').rstrip('.')
+    return '0' if _bh_s == '-0' else _bh_s
+
+
+class _BhPlainFloats:
+    @classmethod
+    def find_spec(cls, _bh_name, _bh_path=None, _bh_target=None):
+        if _bh_name != 'pandas':
+            return None
+        _bh_sys.meta_path.remove(cls)
+        import importlib.util as _bh_util
+        _bh_spec = _bh_util.find_spec(_bh_name)
+        if _bh_spec is None or _bh_spec.loader is None:
+            return _bh_spec
+        _bh_exec = _bh_spec.loader.exec_module
+
+        def _bh_exec_and_set(_bh_module):
+            _bh_exec(_bh_module)
+            try:
+                _bh_module.set_option('display.float_format', _bh_plain_float)
+            except Exception:
+                # A display preference must never fail the import.
+                pass
+
+        _bh_spec.loader.exec_module = _bh_exec_and_set
+        return _bh_spec
+
+
+if 'pandas' not in _bh_sys.modules:
+    _bh_sys.meta_path.insert(0, _BhPlainFloats)
 # --- user code below ---
 """
 

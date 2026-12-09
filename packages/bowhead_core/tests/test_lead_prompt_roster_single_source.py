@@ -18,6 +18,7 @@ from bowhead_core.agents.capability_roles import ROLE_DATA, manifest_primary_cap
 from bowhead_core.agents.prompts.lead import build_lead_system_prompt
 from bowhead_core.agents.prompts.peer_block import PeerEntry, build_prompt_roster
 from bowhead_core.agents.registry import AgentRegistry
+from bowhead_core.system_plugins import manifest_tool_names
 
 # Roster order = lead.yaml callable_peers order (caller guarantees system > team > user).
 _BUILTINS = (
@@ -54,7 +55,8 @@ def _entry(reg: AgentRegistry, name: str) -> PeerEntry:
         name=name,
         description=m.description,
         source="system",
-        tool_names=frozenset(m.tools.allow),
+        # Like `_gather_lead_peers`: allow plus the Tools of the built-in Plugins the manifest declares.
+        tool_names=frozenset(manifest_tool_names(m)),
         primary_capability=manifest_primary_capability(m),
         output_formats=tuple(m.produces or ()),
     )

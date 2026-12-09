@@ -463,6 +463,32 @@ async def test_legacy_space_status_route_restore_also_resumes_jobs(
     assert (await scheduled.get(job.id)).status == "active"
 
 
+async def test_legacy_space_patch_requires_restore_before_metadata_edit(client: TestClient, store: UserStore) -> None:
+    workspace_id, owner_id, _, _ = await _space_with_jobs(client, store)
+    endpoint = f"/api/v1/auth/me/spaces/{workspace_id}"
+    cookies = {"bowhead_jwt": _token(owner_id)}
+    original = await store.get_workspace(workspace_id)
+    combined = client.patch(endpoint, json={"status": "archived", "name": "Changed"}, cookies=cookies)
+    assert combined.status_code == 409 and combined.json()["detail"]["code"] == "workspace_archive_metadata_conflict"
+    assert await store.get_workspace(workspace_id) == original
+
+    revision = _archive(client, workspace_id, owner_id)
+    for patch in ({"name": "Changed"}, {"status": "active", "description": "Changed"}):
+        denied = client.patch(endpoint, json=patch, cookies=cookies)
+        assert denied.status_code == 409 and denied.json()["detail"]["code"] == "workspace_archived"
+    archived = await store.get_workspace(workspace_id)
+    assert (archived["status"], archived["revision"], archived["name"], archived["description"]) == (
+        "archived",
+        revision,
+        original["name"],
+        original["description"],
+    )
+
+    assert client.patch(endpoint, json={"status": "active"}, cookies=cookies).status_code == 200
+    assert client.patch(endpoint, json={"name": "Changed"}, cookies=cookies).status_code == 200
+    assert (await store.get_workspace(workspace_id))["name"] == "Changed"
+
+
 async def test_scheduled_resume_failure_does_not_roll_back_restore(
     client: TestClient,
     store: UserStore,

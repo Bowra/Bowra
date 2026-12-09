@@ -38,6 +38,32 @@ logger = logging.getLogger(__name__)
 SENTINEL_CLARIFICATION_PENDING = "_clarification_pending"
 
 
+class MembershipImportQuestion(dict[str, Any]):
+    """Built-in preview stopped before staging any changes."""
+
+    def __init__(self, sentinel: dict, preview_args: dict, modes: dict[str, str]) -> None:
+        super().__init__(sentinel)
+        self.preview_args = preview_args
+        self.modes = modes
+
+
+def membership_import_pause(invocations: list[Any], *, tool_name: str) -> MembershipImportQuestion | None:
+    questions = [inv.result for inv in invocations if inv.tool_name == tool_name and isinstance(inv.result, MembershipImportQuestion)]
+    if len(questions) == 1 and all(
+        inv.result is questions[0]
+        or inv.tool_name in {"view_file", "skill_read", "team_member_list", "space_member_list", "space_list"}
+        or (
+            inv.tool_name == "membership_import_preview"
+            and isinstance(inv.result, dict)
+            and "detected_mode" in inv.result
+            and "proposal_id" not in inv.result
+        )
+        for inv in invocations
+    ):
+        return questions[0]
+    return None
+
+
 def is_clarification_sentinel(tool_result: Any) -> bool:
     """Lead loop checks every tool result with this; True → abort + emit SSE.
 

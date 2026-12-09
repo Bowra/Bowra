@@ -5,7 +5,8 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { ChatCard } from "@/components/ui/card";
 import { formatShortDateTime } from "@/lib/locale";
-import { cadenceWithZone, formatRelativeRun, scheduleZoneLabel, MANUAL_CRON, type ScheduleT } from "@/lib/schedule-cadence";
+import { ScheduleCadence } from "@/components/settings/schedule-cadence";
+import { formatRelativeRun, scheduleZoneLabel, MANUAL_CRON } from "@/lib/schedule-cadence";
 import { scheduledTasksPath } from "@/lib/scheduled-tasks-path";
 import type { ScheduledJobCreatedFacts } from "@/lib/step-facts";
 import { useViewerTimeZone } from "@/lib/time-zone";
@@ -30,7 +31,6 @@ export function ScheduledJobCards({ jobs }: { jobs: readonly ScheduledJobCreated
 
 export function ScheduledJobCard({ job }: { job: ScheduledJobCreatedFacts }) {
   const t = useTranslations("scheduled_job_card");
-  const tSchedule = useTranslations("settings.scheduled") as unknown as ScheduleT;
   const locale = useLocale();
   const viewerZone = useViewerTimeZone();
   const router = useAppRouter();
@@ -56,7 +56,7 @@ export function ScheduledJobCard({ job }: { job: ScheduledJobCreatedFacts }) {
     >
       <dl className="ui-card-facts">
         <dt>{t("row_cadence")}</dt>
-        <dd>{manual ? t("manual") : cadenceWithZone(job.cron, job.tz, viewerZone, tSchedule, locale)}</dd>
+        <dd>{manual ? t("manual") : <ScheduleCadence cron={job.cron} tz={job.tz} viewerZone={viewerZone} />}</dd>
         {!manual && nextTime ? (
           <>
             <dt>{t("row_next")}</dt>

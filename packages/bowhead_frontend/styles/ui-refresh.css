@@ -2320,6 +2320,17 @@
   font-weight: 400;
 }
 
+:root:root .ui-menu.v2-ws-picker-menu {
+  display: flex;
+  flex-direction: column;
+}
+:root:root .ui-menu.v2-ws-picker-menu > :not(.v2-ws-picker-list) {
+  flex: none;
+}
+:root:root .ui-menu .v2-ws-picker-list {
+  overflow-y: auto;
+}
+
 /* ── Menu search: 28 high, fill2, at top; empty/loading results ── */
 :root:root .ui-menu .legacy-menu-space-search {
   width: calc(100% - 4px);
@@ -3883,7 +3894,7 @@
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  /* Stick to list bottom: hints remain while long list scrolls (space-switcher menu container itself scrolls) */
+  /* Keep hints visible while the completion list scrolls. */
   :root:root .ui-menu-hints {
     position: sticky;
     bottom: -6px;
@@ -3900,11 +3911,6 @@
     font-family: var(--font-control);
     font-size: var(--fs-xs);
     line-height: 1.4;
-  }
-  /* Bottom-stuck hints cover final rows: arrow scroll (scrollIntoView) reserves space with scroll-padding,
-   * so highlighted items do not land beneath hints (15-space switcher measured 28px occlusion). */
-  :root:root .ui-menu:has(> .ui-menu-hints) {
-    scroll-padding-bottom: 36px;
   }
 }
 :root:root .ui-menu-hints kbd {

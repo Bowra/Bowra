@@ -27,8 +27,7 @@ exit 0
     return command
 
 
-@pytest.mark.parametrize("scenario", ["fresh", "upgrade", "already_cutover"])
-def test_startup_orders_candidate_migration_cutover_and_server(tmp_path: Path, scenario: str) -> None:
+def test_startup_requires_database_and_agent_migrations_before_server(tmp_path: Path) -> None:
     log = tmp_path / "startup.log"
     bowhead = _fake_command(tmp_path, "bowhead")
     uvicorn = _fake_command(tmp_path, "uvicorn")
@@ -40,7 +39,7 @@ def test_startup_orders_candidate_migration_cutover_and_server(tmp_path: Path, s
             "BOWHEAD_STARTUP_BOWHEAD_BIN": str(bowhead),
             "BOWHEAD_STARTUP_PYTHON_BIN": str(python),
             "BOWHEAD_STARTUP_UVICORN_BIN": str(uvicorn),
-            "BOWHEAD_VERSION": scenario,
+            "BOWHEAD_VERSION": "test-build",
             "BOWHEAD_DB_URL": "sqlite+aiosqlite:////data/bowhead.db",
         },
     )
@@ -55,24 +54,19 @@ def test_startup_orders_candidate_migration_cutover_and_server(tmp_path: Path, s
 
     assert result.returncode == 0, result.stderr
     calls = log.read_text(encoding="utf-8").splitlines()
-    assert calls[0] == f"python -m bowhead_gateway.installation prepare --db-url sqlite+aiosqlite:////data/bowhead.db --migration-command {bowhead}"
-    assert "backfill-agent-assignments" in calls[1] and "--apply" not in calls[1]
-    assert "ensure-agent-marketplace-cutover" in calls[2] and "--verify-only" not in calls[2]
-    assert "ensure-agent-marketplace-cutover" in calls[3] and "--verify-only" in calls[3]
-    # M2 release baseline runs in the same writer-stop window, after M1 is verified.
-    assert "ensure-agent-release-baseline" in calls[4]
-    # The resource usage repair follows the baseline import, which creates revisions to project.
-    assert "backfill-resource-dependencies" in calls[5] and "--apply" in calls[5]
-    assert calls[6].startswith("uvicorn bowhead_gateway.main:app")
+    assert calls == [
+        f"python -m bowhead_gateway.installation prepare --db-url sqlite+aiosqlite:////data/bowhead.db --migration-command {bowhead}",
+        "bowhead admin ensure-agent-marketplace-cutover --db sqlite+aiosqlite:////data/bowhead.db --source-build test-build --json",
+        "bowhead admin ensure-agent-release-baseline --db sqlite+aiosqlite:////data/bowhead.db --source-build test-build --json",
+        "uvicorn bowhead_gateway.main:app --host 0.0.0.0 --port 8080 --log-level info --timeout-keep-alive 75",
+    ]
 
 
 @pytest.mark.parametrize(
     "failure",
     [
         "bowhead_gateway.installation prepare",
-        "backfill-agent-assignments",
-        "ensure-agent-marketplace-cutover --db sqlite+aiosqlite:////data/bowhead.db --source-build",
-        "--verify-only",
+        "ensure-agent-marketplace-cutover",
         "ensure-agent-release-baseline",
     ],
 )
@@ -103,26 +97,3 @@ def test_startup_failure_never_starts_server(tmp_path: Path, failure: str) -> No
 
     assert result.returncode == 23
     assert not any(line.startswith("uvicorn ") for line in log.read_text(encoding="utf-8").splitlines())
-
-
-def test_resource_usage_repair_failure_still_starts_the_server(tmp_path: Path) -> None:
-    log = tmp_path / "startup.log"
-    bowhead = _fake_command(tmp_path, "bowhead")
-    uvicorn = _fake_command(tmp_path, "uvicorn")
-    python = _fake_command(tmp_path, "python")
-    environment = os.environ.copy()
-    environment.update(
-        {
-            "STARTUP_LOG": str(log),
-            "FAIL_MATCH": "backfill-resource-dependencies",
-            "BOWHEAD_STARTUP_BOWHEAD_BIN": str(bowhead),
-            "BOWHEAD_STARTUP_PYTHON_BIN": str(python),
-            "BOWHEAD_STARTUP_UVICORN_BIN": str(uvicorn),
-            "BOWHEAD_DB_URL": "sqlite+aiosqlite:////data/bowhead.db",
-        },
-    )
-
-    result = subprocess.run(["/bin/sh", str(START_SCRIPT)], check=False, capture_output=True, env=environment, text=True)
-
-    assert result.returncode == 0, result.stderr
-    assert log.read_text(encoding="utf-8").splitlines()[-1].startswith("uvicorn bowhead_gateway.main:app")

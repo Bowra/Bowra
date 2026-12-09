@@ -56,7 +56,6 @@ function runner(over: Partial<TurnRunnerState> = {}): TurnRunnerState {
     artifact: null, source: null, summary: null, traceSteps: [],
     turnId: "t_now", sessionId: "s_1", sessionTitle: null,
     running: false, started: true, messages: [], userAttachments: [],
-    thinking: "", thinkingLength: 0, lastThinkingHintAttachedAt: "",
     clarifications: [], createToolOpen: null, subagentCreatorOpen: null,
     solidifyOpen: null, plan: null, terminalStatus: "completed",
     archivedTurns: [] as ArchivedTurn[],

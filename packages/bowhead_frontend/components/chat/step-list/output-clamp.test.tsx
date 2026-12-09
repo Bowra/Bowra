@@ -89,4 +89,11 @@ describe("Prose — peer 自述收口", () => {
     expect(container.querySelector(".prosewrap.is-clipped")).toBeNull();
     expect(container.querySelector(".prose")?.textContent).toContain("subagent_return");
   });
+
+  it("每段（下一次模型调用的话）另起一行，不和上一段连成一句", () => {
+    const { container } = wrap(<Prose>{"Let me check the list.\n\nNow let me write the file."}</Prose>);
+    const prose = container.querySelector(".prose");
+    expect(prose?.querySelectorAll("br")).toHaveLength(1);
+    expect(prose?.textContent).toBe("“Let me check the list.Now let me write the file.”");
+  });
 });

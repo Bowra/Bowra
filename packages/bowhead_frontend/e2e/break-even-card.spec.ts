@@ -100,7 +100,7 @@ async function checkQuotedFollowup(page: Page, testInfo: TestInfo, richEditor: b
     expect(await region.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await testInfo.attach(`calculator-${width}`, { body: await region.screenshot(), contentType: "image/png" });
   }
-  await expect(page).toHaveURL(new RegExp(`session=${sessionId}`));
+  await expect(page).toHaveURL(new RegExp(`/s/${sessionId}/`));
   older = true;
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByText("好的。", { exact: true })).toBeVisible({ timeout: 30_000 });

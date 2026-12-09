@@ -130,7 +130,7 @@ describe("AttentionLoop", () => {
   });
 
   it("announces turns that end after it starts, with an Open action, but not the session being viewed", async () => {
-    window.history.replaceState(null, "", "/?session=s_here");
+    window.history.replaceState(null, "", "/s/s_here/");
     mocks.fetchNotificationCount.mockResolvedValue(count(null));
     mocks.apiFetch.mockResolvedValueOnce(turns("c0")).mockResolvedValueOnce(json({ items: [turn("s_away", "partial"), turn("s_here")], cursor: "c1" }));
     render(<AttentionLoop />);
@@ -144,7 +144,7 @@ describe("AttentionLoop", () => {
     expect(shown.kind).toBe("warning");
     expect(shown.text).toBe('partial:{"title":"Q3 s_away"}');
     shown.action.onAction();
-    expect(mocks.push).toHaveBeenCalledWith("/?session=s_away");
+    expect(mocks.push).toHaveBeenCalledWith("/s/s_away/");
   });
 
   it("never announces turns that ended before the page loaded", async () => {

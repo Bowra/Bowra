@@ -13,10 +13,9 @@ export { BEFORE_APP_NAVIGATION_EVENT, type AppNavigationDetail };
 /**
  * Router wrapper for static exports deployed below a runtime public-entry prefix.
  *
- * Next's client router is built without the runtime prefix, so it must receive
- * an internal, unprefixed route.  The Gateway bootstrap patches history state
- * writes before hydration and restores the public prefix in the address bar.
- * Keeping that division of responsibility preserves the mounted app shell.
+ * Next's client router normally receives an internal route. The Gateway
+ * bootstrap restores the public prefix before history writes. When a
+ * conversation route starts with the prefix itself, pass its public URL to Next.
  */
 export function useAppRouter(): AppRouterInstance {
   const router = useRouter();

@@ -54,6 +54,17 @@ class ToolSchema:
     name: str
     description: str
     input_schema: dict[str, Any]
+    # Declared but not loaded: routes with native deferred Tools keep it out of the context until a
+    # load marker names it; other routes omit it until then (bowhead_router.tool_updates).
+    defer_loading: bool = False
+
+    def identity(self) -> dict[str, Any]:
+        """The fields saved schema hashes cover. ``defer_loading`` appears only when set, so hashes saved
+        before the field existed still match."""
+        value: dict[str, Any] = {"name": self.name, "description": self.description, "input_schema": self.input_schema}
+        if self.defer_loading:
+            value["defer_loading"] = True
+        return value
 
 
 @dataclass

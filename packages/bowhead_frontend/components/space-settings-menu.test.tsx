@@ -34,7 +34,7 @@ beforeEach(() => {
 async function openSettings() {
   fireEvent.click(screen.getByRole("button", { name: "切换空间，当前：Sales" }));
   expect(screen.queryByRole("menuitem", { name: "退出当前空间…" })).not.toBeInTheDocument();
-  fireEvent.click(await screen.findByRole("menuitem", { name: "更多空间设置" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "当前空间设置" }));
   return screen.findByRole("menuitem", { name: "退出当前空间…" });
 }
 async function openLeave() {

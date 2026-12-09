@@ -675,6 +675,7 @@ async def update_attention_state(
 @router.get("/users/{user_id}/ledger")
 async def get_user_ledger(
     user_id: str,
+    request: Request,
     page: int = 1,
     size: int = 50,
     from_: str | None = None,
@@ -696,7 +697,28 @@ async def get_user_ledger(
         to_ts=to,
         type_filter=type,
     )
+    await _attach_ledger_session_ids(request, items)
     return {"items": items, "total": total, "page": page, "size": size}
+
+
+async def _attach_ledger_session_ids(request: Request, items: list[dict[str, Any]]) -> None:
+    """Add the Session of each Turn-backed entry; the ledger stores only the Turn.
+
+    The lookup is optional: when the session store is unavailable the entries keep a null Session.
+    """
+    for item in items:
+        item["session_id"] = None
+    references = [str(item["reference_id"]) for item in items if item.get("reference_id")]
+    session_store = getattr(request.app.state, "session_store", None)
+    if not references or session_store is None:
+        return
+    try:
+        sessions = await session_store.session_ids_for_turns(references)
+    except Exception as exc:
+        logger.warning("credits.ledger_session_lookup_failed error=%s", type(exc).__name__)
+        return
+    for item in items:
+        item["session_id"] = sessions.get(str(item.get("reference_id") or ""))
 
 
 @router.get("/export.csv")
@@ -801,7 +823,8 @@ async def export_csv(
                     "id",
                     "type",
                     "workspace_id",
-                    "turn_id_short",
+                    "session_id",
+                    "reference_id",
                     "models",
                     "model_usage_json",
                     "tokens_input",
@@ -821,6 +844,7 @@ async def export_csv(
                     from_ts=from_,
                     to_ts=to,
                 )
+                await _attach_ledger_session_ids(request, items)
                 for it in items:
                     model_usage = it.get("model_usage") or []
                     models = "; ".join(
@@ -837,7 +861,8 @@ async def export_csv(
                             it["id"],
                             it["type"],
                             it["workspace_id"] or "",
-                            it["turn_id_short"] or "",
+                            it["session_id"] or "",
+                            it["reference_id"] or "",
                             f"'{models}" if models.startswith(("=", "+", "-", "@")) else models,
                             json.dumps(model_usage, ensure_ascii=False, separators=(",", ":")),
                             it["tokens_input"],

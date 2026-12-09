@@ -1093,7 +1093,7 @@ describe("UnifiedSidebar", () => {
     );
 
     await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/?session=s_report&report=1"),
+      expect(push).toHaveBeenCalledWith("/s/s_report/?report=1"),
     );
   });
 

@@ -14,6 +14,11 @@
   `min_size_vs_median` 的单列为「规模过小」不参与排名（只是不排名，照样计入「几个在涨」）；
   正增长不足 N 个就只给几个，并如实说出来；变化不到 ±2% 的写明「基本持平」。
 
+A table from one Datarc query with 同比 holds this year's rows plus a `同比<value>` column with the same months of the
+previous year (for example `同比营业额 / 元` next to `营业额 / 元`). Each such row also yields the previous-year row: same
+group, period 12 months earlier, value from that column. A previous-year row the input already holds for the same month
+and group is kept and the derived one dropped; rows of an unfinished month yield nothing.
+
 沙箱隔离：runner.py 运行时把本文件 copy 进 workdir，user 代码 `from period_growth import compare_growth`
 即用。**不 import bowhead_core**（沙箱够不到），逻辑自足。
 """
@@ -30,7 +35,10 @@ if TYPE_CHECKING:
     import pandas as pd
 
 _PERIOD_NAME_HINTS = ("月份", "月", "日期", "时间", "期间", "年月", "date", "month", "period", "time")
-_CN_YM_RE = re.compile(r"(\d{4})\s*[年\-/.]\s*(\d{1,2})")
+# Datarc writes some months as floats ("2025.0年1.0月") when a ratio measure is in the result.
+_CN_YM_RE = re.compile(r"(\d{4})(?:\.0+)?\s*[年\-/.]\s*(\d{1,2})(?:\.0+)?")
+#: Prefix Datarc gives the previous-year value column of a 同比 query: 营业额 / 元 → 同比营业额 / 元.
+YOY_COLUMN_PREFIX = "同比"
 _YYYYMM_RE = re.compile(r"^(\d{4})(\d{2})$")
 
 STATUS_OK = "ok"
@@ -142,6 +150,9 @@ def compare_growth(
     data_end = work["_ts"].max().date() if daily else None
     cutoff = min(as_of_date, data_end) if data_end else as_of_date
     work["_ym"] = work["_ts"].dt.year * 100 + work["_ts"].dt.month
+    yoy_column = YOY_COLUMN_PREFIX + value
+    if yoy_column in df.columns:
+        work = _with_previous_year_rows(work, _to_number(df.loc[work.index, yoy_column]), cutoff)
     months = sorted(work["_ym"].unique().tolist())
     complete = [m for m in months if _month_end(m) <= cutoff]
     excluded = [m for m in months if m not in complete]
@@ -223,6 +234,18 @@ def compare_growth(
     )
     res.summary = _render_summary(res, table, group=group, top_n=top_n, cutoff=cutoff)
     return res
+
+
+def _with_previous_year_rows(work: pd.DataFrame, previous: pd.Series, cutoff: dt.date) -> pd.DataFrame:
+    """Add the previous-year rows a 同比 column carries; rows the input already holds for that month and group win."""
+    import pandas as pd
+
+    source = work[previous.notna() & work["_ym"].map(lambda ym: _month_end(int(ym)) <= cutoff)]
+    derived = pd.DataFrame({"_ts": source["_ts"] - pd.DateOffset(years=1), "_v": previous[source.index].astype(float), "_g": source["_g"]})
+    derived["_ym"] = derived["_ts"].dt.year * 100 + derived["_ts"].dt.month
+    held = set(zip(work["_ym"], work["_g"], strict=True))
+    derived = derived[[(ym, g) not in held for ym, g in zip(derived["_ym"], derived["_g"], strict=True)]]
+    return pd.concat([work, derived], ignore_index=True)
 
 
 def _render_summary(res: GrowthResult, table: pd.DataFrame, *, group: str | None, top_n: int, cutoff: dt.date) -> str:

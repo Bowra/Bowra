@@ -93,4 +93,6 @@ def test_system_agent_resources_follow_tool_attribution():
     )
     # Internal parts never appear; user-visible Tools in no Plugin stay direct.
     assert compute["tool_refs"] == ["skill_save_generated"]
+    # The analysts declare the same Plugin (datarc-plugin-unification-2026-12-07).
+    assert "builtin:data-analysis" in system_agent_definition("business-analyst")["builtin_plugin_ids"]
     assert system_agent_definition("no-such-agent") is None

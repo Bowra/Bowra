@@ -160,12 +160,12 @@ for (const width of [412, 1440]) for (const kind of ["agent", "settings"] as con
     await mockEditingTargets(page, "legacy_v0");
     const pointer = kind === "agent" ? "agent_draft=sad_browser"
       : "canvas_settings=space_general&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke";
-    await page.goto(`/?session=s_browser&${pointer}`);
+    await page.goto(`/s/s_browser/?${pointer}`);
     const input = page.getByRole("textbox", { name: kind === "agent" ? "工作说明" : "Space 名称", exact: true });
     await expect(input).toBeVisible();
     await input.fill("Unsaved navigation evidence");
-    await page.evaluate(() => window.history.pushState(null, "", "/?session=s_browser"));
-    await expect(page).toHaveURL("/?session=s_browser");
+    await page.evaluate(() => window.history.pushState(null, "", "/s/s_browser/"));
+    await expect(page).toHaveURL("/s/s_browser/");
     await page.screenshot({ path: test.info().outputPath(`removed-${kind}.png`) });
     await expect(input).toBeHidden();
     await page.goBack();
@@ -179,11 +179,11 @@ for (const width of [412, 1440]) for (const kind of ["agent", "settings"] as con
 
 test("history can select another retained editor without losing unsaved Agent input", async ({ page }) => {
   await mockEditingTargets(page, "legacy_v0");
-  await page.goto("/?session=s_browser&agent_draft=sad_browser");
+  await page.goto("/s/s_browser/?agent_draft=sad_browser");
   const input = page.getByRole("textbox", { name: "工作说明", exact: true });
   await input.fill("Retain the Agent buffer");
   await page.evaluate(() => window.history.pushState(null, "",
-    "/?session=s_browser&canvas_settings=space_general&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke"));
+    "/s/s_browser/?canvas_settings=space_general&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke"));
   await expect(page.getByRole("textbox", { name: "Space 名称", exact: true })).toHaveValue("Original Space");
   await expect(input).toBeHidden();
   await page.goBack();
@@ -273,7 +273,7 @@ for (const referenceInput of [false, true]) {
 
 test("the surviving visible settings page owns a new send even when its retained URL was inactive", async ({ page }) => {
   const fixture = await mockEditingTargets(page, "legacy_v0");
-  await page.goto("/?session=s_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke&canvas_settings_active=0");
+  await page.goto("/s/s_browser/?canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke&canvas_settings_active=0");
   await expectCanvasWeek(page, "monday");
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
   await input.fill("Set weeks to start on Sunday");
@@ -293,7 +293,7 @@ for (const { startsOnAgent, protocol } of [
   test(`${protocol} send retains ${startsOnAgent ? "Agent" : "Space settings"} target while preflight switches the Canvas selection`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const fixture = await mockEditingTargets(page, protocol);
-    await page.goto(`/?session=s_browser&agent_draft=sad_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke&canvas_settings_active=${startsOnAgent ? "0" : "1"}`);
+    await page.goto(`/s/s_browser/?agent_draft=sad_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke&canvas_settings_active=${startsOnAgent ? "0" : "1"}`);
     // C1 object tabs replace the object <select>; names may carry a status word.
     const objectTab = (name: string) => page.getByRole("tab", { name: new RegExp(`^${name}( · .+)?$`) });
     await expect(objectTab("Sales helper")).toBeVisible();
@@ -320,7 +320,7 @@ for (const { startsOnAgent, protocol } of [
 test("Terminal saves the exact draft target and recovers it after a lost POST response and refresh", async ({ page }) => {
   const fixture = await mockEditingTargets(page, "terminal_v1");
   fixture.losePostResponse();
-  await page.goto("/?session=s_browser&agent_draft=sad_browser");
+  await page.goto("/s/s_browser/?agent_draft=sad_browser");
   await expect(page.getByRole("textbox", { name: "展示名称", exact: true })).toHaveValue("Sales helper");
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
   await input.fill("Shorten the instructions");
@@ -359,7 +359,7 @@ test("the original settings page reviews without saving and confirms through the
   const fixture = await mockEditingTargets(page, "legacy_v0");
   fixture.enableSettingsProposal();
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/?session=s_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke");
+  await page.goto("/s/s_browser/?canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke");
   const week = canvasWeek(page);
   await expectCanvasWeek(page, "monday");
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
@@ -384,7 +384,7 @@ test("the original settings page reviews without saving and confirms through the
 
 test("unsupported Terminal settings editing preserves the message and performs no mutation", async ({ page }) => {
   const fixture = await mockEditingTargets(page, "terminal_v1");
-  await page.goto("/?session=s_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke");
+  await page.goto("/s/s_browser/?canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke");
   await expectCanvasWeek(page, "monday");
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
   await input.fill("Change week start to Sunday");
@@ -399,7 +399,7 @@ test("unsupported Terminal settings editing preserves the message and performs n
 test("settings send freezes the original generation before auth preparation and newer manual changes", async ({ page }) => {
   const fixture = await mockEditingTargets(page, "legacy_v0");
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/?session=s_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke");
+  await page.goto("/s/s_browser/?canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke");
   const week = canvasWeek(page);
   await expectCanvasWeek(page, "monday");
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });

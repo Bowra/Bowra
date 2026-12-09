@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { renderIntl } from "@/__tests__/intl-render";
+import { DiagnosticSessionContext } from "@/components/error-notice";
 import { _resetAllTurnsForTesting, getTurnSnapshot } from "@/lib/turn-store";
 import { _resetNarrativeCursorsForTesting, dispatchToTurnStore } from "@/lib/turn-store-dispatch";
 import { replayTurnEventRows } from "@/lib/turn-store-replay";
@@ -51,16 +52,22 @@ function ingestLive(events: ReturnType<typeof rows>) {
   for (const event of events) dispatchToTurnStore(event.event_type, event.payload);
 }
 
-function renderTurn({ locale = "en-US" as const, running = false }: { locale?: "en-US" | "zh-CN"; running?: boolean } = {}) {
+function renderTurn({ locale = "en-US" as const, running = false, sessionId = null }: {
+  locale?: "en-US" | "zh-CN";
+  running?: boolean;
+  sessionId?: string | null;
+} = {}) {
   const turn = getTurnSnapshot(TURN)!;
   return renderIntl(
-    <TurnRunningProvider running={running}>
-      <StepRecoveryProvider turnId={TURN}>
-        <div className="bh-step-list">
-          <AgentTrace steps={stepsToStepViews(turn.steps, turn.peerTerminalById)} peerNames={{}} peerProse={{}} />
-        </div>
-      </StepRecoveryProvider>
-    </TurnRunningProvider>,
+    <DiagnosticSessionContext.Provider value={sessionId}>
+      <TurnRunningProvider running={running}>
+        <StepRecoveryProvider turnId={TURN}>
+          <div className="bh-step-list">
+            <AgentTrace steps={stepsToStepViews(turn.steps, turn.peerTerminalById)} peerNames={{}} peerProse={{}} />
+          </div>
+        </StepRecoveryProvider>
+      </TurnRunningProvider>
+    </DiagnosticSessionContext.Provider>,
     { locale },
   );
 }
@@ -72,6 +79,7 @@ function failedRow(): HTMLButtonElement {
 describe("failed trace row disclosure", () => {
   it.each([
     ["tool_request_rejected", "reason=membership_settings_scope", "本轮只处理指定的设置表单。请在普通对话中发起成员或空间管理任务。"],
+    ["tool_request_rejected", "reason=membership_cleanup_spaces_unresolved", "清理表格中的部分空间无法确定。请从团队设置复制准确的空间 ID，填入表格后重新预览。"],
     ["tool_arguments_invalid", "field=limit; argument_issue=out_of_range; received=101; maximum=100", "智能体实际发送：101。"],
     ["tool_arguments_invalid", 'field=mode; argument_issue=invalid_choice; received="snyc"; choices=auto, inspect, add, sync', "可选值：auto, inspect, add, sync。"],
   ])("keeps the localized reason and published rejected input on replay (%s)", (code, safeDetail, expected) => {
@@ -120,15 +128,16 @@ describe("failed trace row disclosure", () => {
     expect(screen.queryByTestId("step-failure-detail")).toBeNull();
   });
 
-  it("copies the diagnostic information for the reference", async () => {
+  it("copies the diagnostic information for the reference with the conversation's Session", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     ingestLive(rows());
-    renderTurn();
+    renderTurn({ sessionId: "s_94da2cd9c096" });
     fireEvent.click(failedRow());
     fireEvent.click(within(screen.getByTestId("step-failure-detail")).getByRole("button", { name: "Copy diagnostic information" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
     expect(writeText.mock.calls[0][0]).toContain(OCCURRENCE);
+    expect(writeText.mock.calls[0][0]).toContain("session_id: s_94da2cd9c096");
     expect(await screen.findByText("Diagnostic information copied")).toBeInTheDocument();
   });
 

@@ -119,16 +119,6 @@ export function scheduleZoneLabel(tz: string | null | undefined, viewerZone: str
   }
 }
 
-/** The cadence, followed by the task's zone when it differs from the viewer's (list row and chat card). */
-export function cadenceWithZone(
-  cron: string, tz: string | null | undefined, viewerZone: string, t: ScheduleT, locale: string,
-): string {
-  const cadence = cronToHuman(cron, t, locale);
-  if (cron.trim() === MANUAL_CRON) return cadence;
-  const zone = scheduleZoneLabel(tz, viewerZone, locale);
-  return zone ? t("cadence_with_zone", { cadence, zone }) : cadence;
-}
-
 /** A run time relative to now in the interface language ("in 26 days"); "" when missing or invalid. */
 export function formatRelativeRun(iso: string | null | undefined, locale: string, now: number = Date.now()): string {
   if (!iso) return "";

@@ -634,7 +634,7 @@
   "workspace_access_denied": "Vous n’avez plus accès à cet espace. Revenez à la liste des espaces ou contactez un administrateur de l’espace.",
   "workspace_admin_or_creator_required": "Seuls le créateur de la ressource, un administrateur de l’espace ou un administrateur de l’équipe peuvent effectuer cette action.",
   "workspace_admin_required": "Seul un administrateur de l’espace ou de l’équipe peut effectuer cette action.",
-  "workspace_archived": "Cet espace est archivé. Vous pouvez consulter son historique, mais vous ne pouvez pas envoyer de nouveaux messages.",
+  "workspace_archived": "Cet espace est archivé et en lecture seule. Restaurez-le avant de modifier ses paramètres ou d’envoyer de nouveaux messages.",
   "workspace_member_not_found": "Ce membre ne fait plus partie de l’espace actuel. Actualisez la liste des membres de l’espace.",
   "workspace_member_role_required": "Votre compte dispose uniquement d’un accès en lecture. Demandez à un administrateur de l’espace un accès de membre.",
   "workspace_not_found": "Cet espace est introuvable. Il est peut-être archivé ou hors de l’équipe actuelle. Actualisez la liste des espaces.",

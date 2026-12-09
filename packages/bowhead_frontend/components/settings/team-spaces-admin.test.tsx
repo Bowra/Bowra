@@ -9,6 +9,7 @@ import {
   fetchTeamSpace,
   fetchTeamSpaceMembers,
   fetchTeamSpacesPage,
+  permanentlyDeleteTeamSpace,
   restoreTeamSpace,
   type TeamSpaceRow,
 } from "@/lib/admin-spaces-api";
@@ -33,6 +34,7 @@ vi.mock("@/lib/admin-spaces-api", () => ({
   createTeamSpace: vi.fn(),
   archiveTeamSpace: vi.fn(),
   restoreTeamSpace: vi.fn(),
+  permanentlyDeleteTeamSpace: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async () => {
@@ -166,17 +168,17 @@ describe("TeamSpacesAdmin", () => {
     expect(new URL(window.location.href).searchParams.get("space")).toBe("ws_new");
   });
 
-  it("keeps the create dialog open and names a taken name under the field", async () => {
+  it("keeps the create dialog open for a server-side name length error", async () => {
     vi.mocked(fetchTeamSpacesPage).mockResolvedValue({ items: spaces, next_cursor: null });
     const { AdminSpacesError } = await import("@/lib/admin-spaces-api");
-    vi.mocked(createTeamSpace).mockRejectedValue(new AdminSpacesError(409, "duplicate_workspace_name", "raw"));
+    vi.mocked(createTeamSpace).mockRejectedValue(new AdminSpacesError(422, "workspace_name_too_long", "raw"));
     renderWithHead();
     await screen.findByText("Unjoined");
     fireEvent.click(screen.getByRole("button", { name: "新建空间" }));
     const dialog = await screen.findByRole("dialog", { name: "新建空间" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "空间名称" }), { target: { value: "Joined" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe("团队内已存在同名空间。");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("120");
     expect(dialog.textContent).not.toContain("raw");
   });
 
@@ -453,6 +455,22 @@ describe("TeamSpacesAdmin 行尾「⋯」（外观段第四批）", () => {
     expect(screen.queryByTestId("toast-error")).toBeNull();
     await waitFor(() => expect(vi.mocked(fetchTeamSpacesPage).mock.calls.length).toBeGreaterThan(loadsBeforeUndo));
     expect(restoreTeamSpace).toHaveBeenCalledTimes(1);
+  });
+
+  it("submits an eligible archived Space directly from the row menu", async () => {
+    vi.mocked(fetchTeamSpacesPage).mockResolvedValue({
+      items: [{ ...archived, can_permanently_delete: true }],
+      next_cursor: null,
+    });
+    vi.mocked(permanentlyDeleteTeamSpace).mockResolvedValue({ status: "pending" });
+    renderIntl(<><TeamSpacesAdmin /><ToastContainer /></>);
+    const menu = await openRowMenu("Archived 的更多操作");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "永久删除" }));
+    expect(await screen.findByText("正在后台删除「Archived」，请稍候。")).toBeTruthy();
+    expect(permanentlyDeleteTeamSpace).toHaveBeenCalledWith("ws_archived");
+    const reopened = await openRowMenu("Archived 的更多操作");
+    fireEvent.click(within(reopened).getByRole("menuitem", { name: "永久删除" }));
+    await waitFor(() => expect(permanentlyDeleteTeamSpace).toHaveBeenCalledTimes(2));
   });
 
   it("offers Open details and Restore for archived spaces and opens the restore dialog", async () => {

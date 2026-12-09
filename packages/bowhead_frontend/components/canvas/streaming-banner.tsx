@@ -184,7 +184,7 @@ export function StreamingBanner({
             ? common("copied")
             : turnCopy.state === "failed"
               ? common("copy_failed")
-              : `turn ${turnId.slice(-8)}`}
+              : turnId}
         </button>
       )}
       {onCancel && (

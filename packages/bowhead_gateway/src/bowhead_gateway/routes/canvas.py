@@ -801,7 +801,7 @@ async def get_canvas_by_session(
             raise HTTPException(status.HTTP_403_FORBIDDEN, _REPORT_UNAVAILABLE)
         return CanvasDetailDTO(canvas=None, sections=[])
     # content-permissions S5: owner ∨ report read grant; make report-refactor §4.1's placeholder sharing real
-    # so share links /?session={sid} actually open for recipients. Denial follows placeholder-page contract.
+    # so share links at /s/<session-id>/ open for recipients. Denial follows the placeholder-page contract.
     if not await _can_read_canvas(request, canvas):
         raise HTTPException(status.HTTP_403_FORBIDDEN, _REPORT_UNAVAILABLE)
     projection_state = await store.read_canvas_projection_state(canvas.id)

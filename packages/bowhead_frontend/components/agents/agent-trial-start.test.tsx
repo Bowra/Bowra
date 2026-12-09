@@ -232,7 +232,7 @@ describe("试用记录", () => {
     renderIntl(<AgentTrialList trials={trials} onNewTrial={vi.fn()} />);
     expect(screen.getByRole("heading", { name: /试用记录/ }).textContent).toContain("只有你能看到 · 显示最近 10 次");
     const first = screen.getByRole("link", { name: "打开试用：上周哪个品类销售额最高？" });
-    expect(first.getAttribute("href")).toContain("/?session=s_1");
+    expect(first.getAttribute("href")).toContain("/s/s_1/");
     const rows = screen.getAllByRole("listitem");
     expect(rows[0].textContent).toContain("2 轮 · 用过 2 份草稿");
     expect(rows[1].textContent).toContain("1 轮 · 那份草稿已发布为 v2");

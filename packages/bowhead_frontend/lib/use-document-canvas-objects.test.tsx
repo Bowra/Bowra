@@ -21,10 +21,10 @@ const options = () => ({
   scope: scope as DocumentCanvasScope | null,
   params: new URLSearchParams(window.location.search),
 });
-afterEach(() => { window.history.replaceState(null, "", "/"); window.sessionStorage.clear(); vi.restoreAllMocks(); });
+afterEach(() => { delete window.__BOWHEAD_BASE_PATH__; window.history.replaceState(null, "", "/"); window.sessionStorage.clear(); vi.restoreAllMocks(); });
 
 it("retains background instances and prevents a closed instance from updating its replacement", () => {
-  window.history.replaceState(null, "", "/?session=s_a");
+  window.history.replaceState(null, "", "/s/s_a/");
   const { result } = renderHook(() => useDocumentCanvasObjects(scope, new URLSearchParams(), () => {}));
   act(() => result.current.open("djob_a"));
   const original = result.current.objects[0].context;
@@ -32,7 +32,7 @@ it("retains background instances and prevents a closed instance from updating it
   expect(result.current.isCurrent(original)).toBe(true);
   act(() => result.current.close(original));
   expect(result.current.objects).toHaveLength(1);
-  expect(readDocumentCanvasRoute(new URLSearchParams(window.location.search))?.target.jobId).toBe("djob_b");
+  expect(readDocumentCanvasRoute(new URLSearchParams(window.location.search), window.location.pathname)?.target.jobId).toBe("djob_b");
   act(() => result.current.open("djob_a"));
   expect(result.current.isCurrent(original)).toBe(false);
   const replacement = result.current.objects[1].context;
@@ -68,14 +68,15 @@ it("drops readable content immediately when the authenticated scope changes", ()
 });
 
 it("restores exact pointers and Results without treating a stale URL echo as a reopen", () => {
-  window.history.replaceState(null, "", "/bowhead/?session=s_a&report=r_a#retained");
+  window.__BOWHEAD_BASE_PATH__ = "/bowhead";
+  window.history.replaceState(null, "", "/bowhead/s/s_a/?report=r_a#retained");
   const onRoute = vi.fn();
   const view = renderHook(({ scope, params }) => useDocumentCanvasObjects(scope, params, onRoute), {
     initialProps: options(),
   });
   act(() => view.result.current.open("djob_a"));
   const original = view.result.current.objects[0].context;
-  expect(window.location.pathname).toBe("/bowhead/");
+  expect(window.location.pathname).toBe("/bowhead/s/s_a/");
   expect(window.location.hash).toBe("#retained");
   expect(new URLSearchParams(window.location.search).get("report")).toBe("r_a");
   act(() => view.result.current.deselect("results"));
@@ -94,7 +95,7 @@ it("restores exact pointers and Results without treating a stale URL echo as a r
 });
 
 it("rejects foreign route scopes and does not replay selection after unrelated query changes", () => {
-  window.history.replaceState(null, "", "/?session=s_a");
+  window.history.replaceState(null, "", "/s/s_a/");
   writeDocumentCanvasRoute({ ...scope, userId: "u_other", jobId: "djob_private" }, "editor");
   const onRoute = vi.fn();
   const { result, rerender } = renderHook(({ scope, params }) => useDocumentCanvasObjects(scope, params, onRoute), {
@@ -115,7 +116,7 @@ const toolPointer = { version: 1 as const, turn_id: "t_doc", session_id: scope.s
 const admission = () => ({ isCurrent: vi.fn(() => true), maySelect: vi.fn(() => true), onOpened: vi.fn() });
 
 it("keeps a native review closed across remount and admits explicit reopening", async () => {
-  window.history.replaceState(null, "", "/?session=s_a");
+  window.history.replaceState(null, "", "/s/s_a/");
   const read = vi.spyOn(client, "readDocumentDraft").mockResolvedValue({ ...fixture.review, id: toolPointer.job_id } as DocumentJob);
   const mount = () => renderHook(() => useDocumentCanvasObjects(scope, new URLSearchParams(window.location.search), () => {}));
   const first = mount();
@@ -136,7 +137,7 @@ it("keeps a native review closed across remount and admits explicit reopening", 
 });
 
 it.each(["job", "turn", "digest", "auth"])("does not dismiss a different %s identity after reload", async (change) => {
-  window.history.replaceState(null, "", "/?session=s_a");
+  window.history.replaceState(null, "", "/s/s_a/");
   const read = vi.spyOn(client, "readDocumentDraft").mockResolvedValue({ ...fixture.review, id: toolPointer.job_id } as DocumentJob);
   const first = renderHook(() => useDocumentCanvasObjects(scope, new URLSearchParams(), () => {}));
   await act(() => first.result.current.openFromTool(toolPointer, admission()));

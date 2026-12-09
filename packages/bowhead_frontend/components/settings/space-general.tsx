@@ -8,6 +8,8 @@ import { Field } from "@/components/ui/field";
 import { CanvasSection, SectionHeading } from "@/components/ui/section-heading";
 import styles from "./space-general.module.css";
 import { Notice } from "@/components/ui/notice";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { SaveBar } from "@/components/ui/save-bar";
 import { OpenSettingsInCanvas } from "@/components/settings/open-settings-in-canvas";
@@ -25,7 +27,7 @@ import {
   type WorkspaceSettingsSavedTarget,
 } from "@/lib/workspace-settings-notifications";
 import type { WorkspaceSettingsLifecycle } from "@/lib/workspace-settings-agent";
-import { withHttpFailureReason } from "@/lib/user-facing-error";
+import { codedErrorMessage, withHttpFailureReason } from "@/lib/user-facing-error";
 
 interface SpaceGeneralProps {
   workspaceId?: string;
@@ -76,23 +78,33 @@ function SpaceGeneralPage({
   onAccessDenied,
 }: SpaceGeneralProps & { workspaceId: string }) {
   const t = useTranslations("settings.space_general");
+  const tSpaces = useTranslations("settings.workspaces");
   const [metadata, setMetadata] = useState<WorkspaceMetadata | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [archiveLocked, setArchiveLocked] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [preferences, setPreferences] = useState<WorkspaceI18nLifecycle | null>(null);
   const [originalTeamId] = useState(() => teamId ?? getActiveTeamId());
   const mounted = useRef(false);
   const accessLost = useRef(false);
+  const archived = useRef(false);
   const ticket = useRef(0);
   const editGeneration = useRef(0);
   const pending = useRef(false);
   const saved = useRef<WorkspaceMetadata | null>(null);
   const local = useRef({ name: "", description: "" });
   const refreshNeeded = useRef(false);
+  const lockArchive = useCallback(() => {
+    ticket.current += 1;
+    archived.current = true;
+    setArchiveLocked(true);
+    setLoading(false);
+    setError(null);
+  }, []);
   const deny = useCallback(() => {
     accessLost.current = true;
     ticket.current += 1;
@@ -124,6 +136,20 @@ function SpaceGeneralPage({
       if (!mounted.current || accessLost.current || readTicket !== ticket.current) return;
       const dirty =
         saved.current && (local.current.name.trim() !== saved.current.name || local.current.description.trim() !== (saved.current.description ?? ""));
+      if (archived.current) {
+        archived.current = false;
+        setArchiveLocked(false);
+        setError(null);
+        if (dirty && saved.current) {
+          if (saved.current.name === value.name && (saved.current.description ?? "") === (value.description ?? "")) {
+            saved.current = value;
+          } else {
+            setError(t("save_failed"));
+          }
+          setMetadata(value);
+          return;
+        }
+      }
       if (pending.current || originalGeneration !== editGeneration.current || dirty) {
         refreshNeeded.current = true;
         // Keep the original write revision for newer input rather than silently rebasing it.
@@ -133,13 +159,18 @@ function SpaceGeneralPage({
       if (!saved.current || value.revision >= saved.current.revision) install(value);
     } catch (reason) {
       if (mounted.current && readTicket === ticket.current) {
-        setError(withHttpFailureReason(t("load_failed"), reason, { read: true }));
+        if (reason instanceof ApiError && reason.code === "workspace_archived") lockArchive();
+        setError(
+          reason instanceof ApiError && reason.code === "workspace_archived"
+            ? codedErrorMessage(reason, t("load_failed"), ["workspace_archived"])
+            : withHttpFailureReason(t("load_failed"), reason, { read: true }),
+        );
         if (reason instanceof ApiError && [401, 403, 404].includes(reason.status)) deny();
       }
     } finally {
       if (mounted.current && readTicket === ticket.current) setLoading(false);
     }
-  }, [workspaceId, originalTeamId, t, deny]);
+  }, [workspaceId, originalTeamId, t, deny, lockArchive]);
   useEffect(() => {
     mounted.current = true;
     void refresh();
@@ -177,6 +208,8 @@ function SpaceGeneralPage({
   const dirtyFields = metadata
     ? [...(metadata.name !== name.trim() ? ["name"] : []), ...((metadata.description ?? "") !== description.trim() ? ["description"] : [])]
     : [];
+  const writesDisabled = readOnly || archiveLocked;
+  const baselineChanged = metadata?.revision !== saved.current?.revision;
   useEffect(() => {
     onLifecycleChange?.({
       workspaceId,
@@ -190,6 +223,7 @@ function SpaceGeneralPage({
     });
   }, [workspaceId, metadata, name, description, generation, saving, preferences, error, onLifecycleChange]);
   const edit = (key: "name" | "description", value: string) => {
+    if (readOnly || archived.current) return;
     local.current[key] = value;
     editGeneration.current += 1;
     setGeneration(editGeneration.current);
@@ -203,6 +237,8 @@ function SpaceGeneralPage({
       pending.current ||
       accessLost.current ||
       readOnly ||
+      archived.current ||
+      baselineChanged ||
       (originalTeamId && getActiveTeamId() && originalTeamId !== getActiveTeamId())
     )
       return;
@@ -225,7 +261,8 @@ function SpaceGeneralPage({
       if (originalTeamId) notifyWorkspaceMetadataSaved({ teamId: originalTeamId, workspaceId });
     } catch (reason) {
       if (mounted.current) {
-        setError(withHttpFailureReason(t("save_failed"), reason));
+        if (reason instanceof ApiError && reason.code === "workspace_archived") lockArchive();
+        setError(codedErrorMessage(reason, t("save_failed"), ["workspace_archived"]));
         if (reason instanceof ApiError && [401, 403, 404].includes(reason.status)) deny();
       }
     } finally {
@@ -242,7 +279,7 @@ function SpaceGeneralPage({
       title={t("title")}
       description={t("subtitle")}
       secondary={
-        metadata && !accessLost.current ? (
+        metadata && !accessLost.current && !archiveLocked ? (
           <OpenSettingsInCanvas
             workspaceId={workspaceId}
             page="space_general"
@@ -264,7 +301,11 @@ function SpaceGeneralPage({
   return (
     <div className={hosted ? styles.hostedStack : styles.page}>
       {header}
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {archiveLocked ? (
+        <Banner tone="warning" actions={<Button variant="secondary" onClick={() => void refresh()}>{tSpaces("archived_refresh_status")}</Button>}>
+          {error || tSpaces("err_workspace_archived")}
+        </Banner>
+      ) : error ? <Notice tone="error">{error}</Notice> : null}
       {loading ? (
         <LoadingSkeleton variant="form" rows={2} label={t("loading")} />
       ) : metadata ? (
@@ -276,7 +317,7 @@ function SpaceGeneralPage({
                   className="settings-input"
                   value={name}
                   maxLength={120}
-                  disabled={readOnly}
+                  disabled={writesDisabled}
                   onChange={(event) => edit("name", event.target.value)}
                 />
               </Field>
@@ -287,7 +328,7 @@ function SpaceGeneralPage({
                   rows={4}
                   value={description}
                   maxLength={2000}
-                  disabled={readOnly}
+                  disabled={writesDisabled}
                   onChange={(event) => edit("description", event.target.value)}
                 />
               </Field>
@@ -295,7 +336,7 @@ function SpaceGeneralPage({
           <SaveBar
             dirty={dirtyFields.length > 0}
             saving={saving}
-            saveDisabled={!name.trim() || readOnly}
+            saveDisabled={!name.trim() || writesDisabled || baselineChanged}
             onSave={() => void save()}
             onDiscard={() => {
               if (metadata) {
@@ -306,7 +347,7 @@ function SpaceGeneralPage({
               }
             }}
           />
-          <SettingsWorkspaceI18n workspaceId={workspaceId} workspaceName={metadata.name} hosted={hosted ? "section" : false} onLifecycleChange={setPreferences} onAccessDenied={deny} />
+          <SettingsWorkspaceI18n workspaceId={workspaceId} workspaceName={metadata.name} hosted={hosted ? "section" : false} onLifecycleChange={setPreferences} onAccessDenied={deny} readOnly={writesDisabled} onArchived={lockArchive} />
         </>
       ) : null}
     </div>

@@ -142,7 +142,7 @@ test.describe("B09 live SSE steer dogfood", () => {
     await expect(textarea).toBeEnabled();
     await expect(page.getByText("Live SSE turn is running.")).toBeVisible();
     await expect.poll(() => {
-      const session = new URL(page.url()).searchParams.get("session") ?? "";
+      const session = new URL(page.url()).pathname.split("/").filter(Boolean).at(-1) ?? "";
       return session;
     }).toMatch(/^s_sse_/);
 

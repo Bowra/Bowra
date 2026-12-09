@@ -3182,10 +3182,25 @@ export interface TurnPromptPreviewDTO {
   model: string;
   fingerprint?: string;
   preview?: string;
+  tool_names?: string[];
+  tool_choice?: string;
+}
+
+/** Where a Turn belongs: its Session, member, Space and start time. */
+export interface AdminTurnContextDTO {
+  session_id: string;
+  user_id: string;
+  user_email?: string | null;
+  user_display_name?: string | null;
+  workspace_id: string;
+  space_name?: string | null;
+  started_at?: string | null;
 }
 
 export interface AdminTurnTraceDTO {
   turn_id: string;
+  /** Omitted by gateways older than the Session context. */
+  context?: AdminTurnContextDTO;
   server_now: string;
   events: TurnEventDTO[];
   prompt_status: "available" | "unavailable" | "restricted";
@@ -3202,10 +3217,22 @@ export async function fetchAdminTurnTrace(turnId: string, signal?: AbortSignal):
   return response.json() as Promise<AdminTurnTraceDTO>;
 }
 
-export async function fetchTurnIds(limit = 100, signal?: AbortSignal): Promise<string[]> {
-  const r = await fetch(`/api/v1/turns?limit=${limit}`, { cache: "no-store", signal });
+/** A recent Turn with its Session (null when the Session could not be resolved). */
+export interface RecentTurn {
+  turn_id: string;
+  session_id: string | null;
+}
+
+/** Recent Turns the viewer may replay, newest first; `sessionId` limits them to one Session. */
+export async function fetchRecentTurns(limit = 100, signal?: AbortSignal, sessionId?: string): Promise<RecentTurn[]> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (sessionId) query.set("session_id", sessionId);
+  const r = await fetch(`/api/v1/turns?${query}`, { cache: "no-store", signal });
   if (!r.ok) throw new HttpStatusError("turns", r);
-  return (await r.json()).turn_ids as string[];
+  const body = (await r.json()) as { turn_ids?: string[]; items?: RecentTurn[] };
+  // Gateways older than the Session pairing return only `turn_ids`.
+  if (Array.isArray(body.items)) return body.items.map((item) => ({ turn_id: item.turn_id, session_id: item.session_id ?? null }));
+  return (body.turn_ids ?? []).map((turn_id) => ({ turn_id, session_id: null }));
 }
 
 export async function fetchTurnEvents(turnId: string, signal?: AbortSignal): Promise<TurnEventDTO[]> {
@@ -3554,7 +3581,7 @@ export interface ScheduledJobRunDTO {
   id: string;
   job_id: string;
   turn_id?: string | null;
-  session_id?: string | null; // Resolved from turn → "查看结果" deep link (/?session=).
+  session_id?: string | null; // Resolved from turn → "查看结果" deep link (/s/<id>/).
   started_at: string;
   finished_at?: string | null;
   status: ScheduledRunStatus;

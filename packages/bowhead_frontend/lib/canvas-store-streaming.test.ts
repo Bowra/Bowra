@@ -1,12 +1,5 @@
 // @vitest-environment node
-/**
- * Sprint κ Phase C — canvas-store unit tests for streaming path.
- *
- * Per tech-design-r3 + PRD r2 §4.4.1 / §4.4.4:
- * - currentlyStreamingSectionId tracks most-recent streaming section
- * - pruneStreamingSections clears streaming-state sections (cancel UX)
- */
-
+// Streamed content stays in read-only preview until its authoritative patch admits it to the editor.
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -18,18 +11,19 @@ import {
   onSectionAdded,
   onSectionChunk,
   onSectionDone,
+  onSectionPatched,
   onSectionStreaming,
   pruneStreamingSections,
   resetCanvas,
   revealBufferedSectionsForTurn,
+  selectStreamingSectionIdKey,
   selectVisibleSections,
 } from "./canvas-store";
+import type { ReportSection } from "./types";
 
-describe("canvas-store · Sprint κ streaming", () => {
-  afterEach(() => {
-    resetCanvas();
-  });
+afterEach(() => resetCanvas());
 
+describe("Streaming lifecycle", () => {
   it("onSectionStreaming sets currentlyStreamingSectionId", () => {
     onCanvasOpened({ canvas_id: "cv1", session_id: "s1" });
     onSectionStreaming({
@@ -131,11 +125,7 @@ describe("canvas-store · Sprint κ streaming", () => {
   });
 });
 
-describe("canvas-store · canvas-pipeline-fix B1 buffer mode", () => {
-  afterEach(() => {
-    resetCanvas();
-  });
-
+describe("Lead section buffering", () => {
   it("sec_lead_* section_streaming → added to bufferedLeadSectionIds", () => {
     onCanvasOpened({ canvas_id: "cv1", session_id: "s1" });
     onSectionStreaming({
@@ -204,12 +194,7 @@ describe("canvas-store · canvas-pipeline-fix B1 buffer mode", () => {
   });
 });
 
-// ─── chat-truth Phase Q — terminal-path coverage on canvas buffer ─────
-describe("canvas-store · chat-truth Phase Q terminal reveal", () => {
-  afterEach(() => {
-    resetCanvas();
-  });
-
+describe("Terminal reveal", () => {
   it("Q-T1 reveal canvas-mode done drains buffered set", () => {
     // Simulate canvas-mode done: Lead streamed one sec_lead_*; reveal should drain buffered set,
     // retaining sections array (content visible).
@@ -283,5 +268,84 @@ describe("canvas-store · chat-truth Phase Q terminal reveal", () => {
 
   it("Q-T-extra empty turnId → false", () => {
     expect(hasBufferedCanvasContentForTurn(getCanvasSnapshot(), "")).toBe(false);
+  });
+});
+
+const SEC = "sec_narr";
+
+function narrative(id: string, markdown: string): ReportSection {
+  return { id, kind: "narrative", markdown, turn_id: "t1" } as unknown as ReportSection;
+}
+
+describe("Streaming preview and editor boundary", () => {
+  it("marks a streaming section for preview outside the editor", () => {
+    onSectionAdded({ section: narrative(SEC, "") });
+    expect(selectStreamingSectionIdKey(getCanvasSnapshot())).toBe("");
+
+    onSectionStreaming({ section_id: SEC, kind: "narrative" });
+
+    expect(selectStreamingSectionIdKey(getCanvasSnapshot())).toBe(SEC);
+  });
+
+  it("accumulates chunks while the section stays in preview", () => {
+    onSectionAdded({ section: narrative(SEC, "") });
+    onSectionStreaming({ section_id: SEC, kind: "narrative" });
+    onSectionChunk({ section_id: SEC, delta: "华东区 GMV " });
+    onSectionChunk({ section_id: SEC, delta: "环比增长 8.3%。" });
+
+    const s = getCanvasSnapshot();
+    const sec = s.sections.find((x) => (x as unknown as { id: string }).id === SEC);
+    expect((sec as unknown as { markdown: string }).markdown).toBe("华东区 GMV 环比增长 8.3%。");
+    expect(selectStreamingSectionIdKey(s)).toBe(SEC);
+  });
+
+  it("returns a finalized section from preview to the editor", () => {
+    onSectionAdded({ section: narrative(SEC, "") });
+    onSectionStreaming({ section_id: SEC, kind: "narrative" });
+    onSectionChunk({ section_id: SEC, delta: "毛坯正文" });
+
+    // Backend finishes whole-document hygiene → write_report update → patch (authoritative signal that content is finalized).
+    onSectionPatched({
+      section_id: SEC,
+      patch: { kind: "narrative", markdown: "终稿正文 [1]" },
+      rev: 2,
+    });
+
+    const s = getCanvasSnapshot();
+    expect(selectStreamingSectionIdKey(s)).toBe("");
+    const sec = s.sections.find((x) => (x as unknown as { id: string }).id === SEC);
+    expect((sec as unknown as { markdown: string }).markdown).toBe("终稿正文 [1]");
+  });
+
+  it("keeps concurrent sections and their finalization independent", () => {
+    onSectionAdded({ section: narrative("sec_a", "") });
+    onSectionAdded({ section: narrative("sec_b", "") });
+    onSectionStreaming({ section_id: "sec_a", kind: "narrative" });
+    onSectionStreaming({ section_id: "sec_b", kind: "narrative" });
+    onSectionChunk({ section_id: "sec_a", delta: "甲章" });
+    onSectionChunk({ section_id: "sec_b", delta: "乙章" });
+
+    const s = getCanvasSnapshot();
+    const get = (id: string) =>
+      (s.sections.find((x) => (x as unknown as { id: string }).id === id) as unknown as {
+        markdown: string;
+      }).markdown;
+    expect(get("sec_a")).toBe("甲章");
+    expect(get("sec_b")).toBe("乙章");
+    expect(selectStreamingSectionIdKey(s)).toBe("sec_a,sec_b");
+
+    // Chapter A is finalized while chapter B is still streaming.
+    onSectionPatched({ section_id: "sec_a", patch: { kind: "narrative", markdown: "甲章终稿" } });
+    expect(selectStreamingSectionIdKey(getCanvasSnapshot())).toBe("sec_b");
+  });
+
+  it("returns a stable key for the editor subscription", () => {
+    onSectionAdded({ section: narrative(SEC, "") });
+    onSectionStreaming({ section_id: SEC, kind: "narrative" });
+
+    const a = selectStreamingSectionIdKey(getCanvasSnapshot());
+    const b = selectStreamingSectionIdKey(getCanvasSnapshot());
+    expect(a).toBe(b);
+    expect(typeof a).toBe("string");
   });
 });

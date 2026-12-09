@@ -31,6 +31,8 @@ You can also change a member's allowance, plan, or balance directly. Confirm tha
 
 To keep a copy of a member's credit history, open their details from **Users** and select **Download credit ledger CSV**. The file contains that member's ledger; the **Download CSV** menu on the main credits page has team-wide exports.
 
+Each ledger row shows complete identifiers so you can match it with the conversation and Turn replay: the Space name with its Space ID, the Session ID, and the reference ID. For conversation charges the reference is the Turn ID, and team owners and administrators can select it to open the Turn in Turn replay; draft generation and knowledge jobs show their job ID. The CSV has the same complete `session_id` and `reference_id` columns.
+
 The usage details show the recorded model for each new model charge. Expand a row to see the input, cached input, and output counts and the multipliers used. Work that used several models lists each model separately. If a call cannot be matched to a confirmed model receipt, its remaining usage is shown as unknown and uses multipliers of 1; older records may also have no model. The member ledger CSV includes model names and the recorded model usage.
 
 Use **Period reset** to apply the same top-up rule to the team pool and active members. You can use existing member allowances or also update them from the plan defaults. Review the preview before confirming. If it fails to load, select **Retry**. You can run a manual reset once every 24 hours.

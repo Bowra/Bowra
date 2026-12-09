@@ -594,6 +594,22 @@ async def test_retriever_returns_latency_metric() -> None:
     assert result.total_candidates == 1
 
 
+@pytest.mark.asyncio
+async def test_retriever_without_reranker_keeps_vector_order() -> None:
+    """A Team without a rerank model gets its candidates in vector order instead of a failed search."""
+    embedder = MagicMock()
+    embedder.embed_batch = AsyncMock(return_value=[[0.1] * EMBED_DIM])
+    store = MagicMock()
+    store.search = AsyncMock(return_value=[_make_candidate("c0", "first real content"), _make_candidate("c1", "second real content")])
+
+    retriever = KbRetriever(embedder, store, None)
+    result = await retriever.invoke("query", ScopeContext(user_id="u", workspace_id="w", team_id="o"))
+
+    assert [chunk.chunk_id for chunk in result.chunks] == ["c0", "c1"]
+    assert result.rerank_used is False
+    assert result.rerank_model is None
+
+
 # ─── Flooding fix (kb-optimization finding C): stage 2.5 diversification ──
 
 

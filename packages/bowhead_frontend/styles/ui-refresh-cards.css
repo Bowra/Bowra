@@ -255,6 +255,10 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+:root:root .ui-card__details dd.ui-card__details-id {
+  font-family: var(--font-mono);
+  user-select: all;
+}
 :root:root .ui-card__details-actions {
   display: flex;
   flex-wrap: wrap;

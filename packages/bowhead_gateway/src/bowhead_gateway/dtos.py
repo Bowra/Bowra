@@ -848,8 +848,16 @@ class TurnEventsListDTO(BaseModel):
     cleaned_files: dict[str, dict[str, str]] | None = None
 
 
+class RecentTurnDTO(BaseModel):
+    turn_id: str
+    #: Null when the Turn's Session could not be resolved.
+    session_id: str | None = None
+
+
 class TurnIdsDTO(BaseModel):
     turn_ids: list[str] = Field(default_factory=list)
+    #: The same Turns in the same order, each with its Session.
+    items: list[RecentTurnDTO] = Field(default_factory=list)
 
 
 # ─────────────────────────────────────────────────────────────

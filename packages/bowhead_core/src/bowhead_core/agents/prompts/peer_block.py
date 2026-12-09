@@ -264,13 +264,14 @@ def default_prompt_peers() -> tuple[PeerEntry, ...]:
     """Manifest-derived roster for direct prompt builders and lint tests."""
 
     from bowhead_core.agents.registry import AgentRegistry
+    from bowhead_core.system_plugins import manifest_tool_names
 
     registry = AgentRegistry.bootstrap()
     lead = registry.get("lead")
     peers: list[PeerEntry] = []
     for name in lead.callable_peers:
         manifest = registry.get(name)
-        tools = frozenset(manifest.tools.allow)
+        tools = frozenset(manifest_tool_names(manifest))
         peers.append(
             PeerEntry(
                 name=name,

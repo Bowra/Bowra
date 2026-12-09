@@ -1980,6 +1980,24 @@ tools:
     kind: part
     role_binding: false
 
+  # On-demand Team Tools (docs/sprints/on-demand-team-tools-2026-12-07/tech-design.md §3.3): a built-in helper's
+  # run-local loader. `role_binding: false` keeps its admission with the run that adds it.
+  - canonical: load_team_tools
+    display_zh: 加载团队工具
+    display_en: Load team tools
+    display_de: "Team-Tools laden"
+    display_fr: "Charger les outils d’équipe"
+    display_es: "Cargar herramientas del equipo"
+    blurb_zh: "按名称加载团队连接的服务提供的工具，供下一步调用。"
+    blurb_en: "Load tools from the team's connected services by name so the next step can call them."
+    blurb_de: "Tools der verbundenen Dienste des Teams nach Namen laden, damit der nächste Schritt sie aufrufen kann."
+    blurb_fr: "Charger par leur nom les outils des services connectés de l’équipe pour que l’étape suivante puisse les appeler."
+    blurb_es: "Cargar por nombre herramientas de los servicios conectados del equipo para que el siguiente paso pueda llamarlas."
+    sigil: "⤓"
+    category: orchestrate
+    kind: part
+    role_binding: false
+
   - canonical: review_delivery
     display_zh: 核对交付
     display_en: Review delivery

@@ -171,7 +171,7 @@ test("mobile: no horizontal page overflow", async ({ page }) => {
 });
 
 test("mobile: turn_id NOT in workspace title", async ({ page }) => {
-  await gotoApp(page, "/?session=does_not_exist");
+  await gotoApp(page, "/s/does_not_exist/");
   // even on missing session, no t_xxxxx should be visible in title chrome
   const text = await page.evaluate(() => document.body.innerText);
   expect(text).not.toMatch(/\bt_[a-f0-9]{12,}/);

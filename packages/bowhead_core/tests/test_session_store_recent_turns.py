@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from bowhead_core.session_store import SessionStore
+from bowhead_core.session_store import RecentTurnRef, SessionStore
 
 
-async def test_list_recent_turn_ids_scopes_and_orders_canonical_turns(tmp_path, monkeypatch) -> None:
+async def test_list_recent_turns_scopes_and_orders_canonical_turns_with_their_session(tmp_path, monkeypatch) -> None:
     store = SessionStore(tmp_path / "recent-turns.db")
     await store.initialize()
 
@@ -27,28 +27,23 @@ async def test_list_recent_turn_ids_scopes_and_orders_canonical_turns(tmp_path, 
     await store.record_turn(turn_id="t_newer_a", session_id=second.id, user_text="second")
     await store.record_turn(turn_id="t_outside", session_id=outside.id, user_text="outside")
 
-    assert await store.list_recent_turn_ids(
-        workspace_ids=["ws_allowed"],
-        user_id=None,
-        limit=10,
-    ) == ["t_newer_a", "t_older_z"]
-    assert await store.list_recent_turn_ids(
-        workspace_ids=["ws_allowed"],
-        user_id="u_one",
-        limit=10,
-    ) == ["t_older_z"]
-    assert (
-        await store.list_recent_turn_ids(
-            workspace_ids=[],
-            user_id=None,
-            limit=10,
-        )
-        == []
-    )
+    def ids(refs) -> list[str]:
+        return [ref.turn_id for ref in refs]
 
-    assert await store.list_recent_turn_ids(workspace_ids=["ws_allowed"], user_id=None, limit=1, offset=1) == ["t_older_z"]
+    assert await store.list_recent_turns(workspace_ids=["ws_allowed"], user_id=None, limit=10) == [
+        RecentTurnRef(turn_id="t_newer_a", session_id="s_second", user_id="u_two", workspace_id="ws_allowed"),
+        RecentTurnRef(turn_id="t_older_z", session_id="s_first", user_id="u_one", workspace_id="ws_allowed"),
+    ]
+    assert ids(await store.list_recent_turns(workspace_ids=["ws_allowed"], user_id="u_one", limit=10)) == ["t_older_z"]
+    assert await store.list_recent_turns(workspace_ids=[], user_id=None, limit=10) == []
+
+    assert ids(await store.list_recent_turns(workspace_ids=["ws_allowed"], user_id=None, limit=1, offset=1)) == ["t_older_z"]
+    # A Session filter stays inside the authorized scope: a Session of another Space lists nothing.
+    assert ids(await store.list_recent_turns(workspace_ids=["ws_allowed"], user_id=None, limit=10, session_id="s_second")) == ["t_newer_a"]
+    assert await store.list_recent_turns(workspace_ids=["ws_allowed"], user_id=None, limit=10, session_id="s_outside") == []
+    assert await store.list_recent_turns(workspace_ids=["ws_allowed"], user_id="u_one", limit=10, session_id="s_second") == []
     assert await store.soft_delete_session(second.id)
-    assert await store.list_recent_turn_ids(workspace_ids=["ws_allowed"], user_id=None, limit=1) == ["t_older_z"]
+    assert ids(await store.list_recent_turns(workspace_ids=["ws_allowed"], user_id=None, limit=1)) == ["t_older_z"]
 
 
 async def test_list_turns_limit_returns_the_newest_n_in_seq_order(tmp_path) -> None:

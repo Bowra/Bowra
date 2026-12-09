@@ -97,7 +97,7 @@ describe("useAgentDraftUrl", () => {
   });
 
   it("keeps a refresh deep link while authentication and the initial Space resolve", () => {
-    window.history.replaceState(null, "", "/?session=s_first&agent_draft=sad_first");
+    window.history.replaceState(null, "", "/s/s_first/?agent_draft=sad_first");
     const initial = { search: "?session=s_first&agent_draft=sad_first", cardOpen: false, authoringEnabled: false,
       scope: { teamId: null, workspaceId: null, sessionId: null } };
     const { hook, onRestoreDraft, onScopeChange } = setup(initial);
@@ -180,10 +180,10 @@ describe("useAgentDraftUrl", () => {
     expect(window.location.search).toBe("");
 
     // Remove only the entry parameter; preserve the path (including deployment prefix), session and other parameters unchanged.
-    window.history.replaceState(null, "", "/bowhead/?session=s2&agent_create=1&keep=1#top");
+    window.history.replaceState(null, "", "/bowhead/s/s2/?agent_create=1&keep=1#top");
     const withSession = setup({ search: "?session=s2&agent_create=1&keep=1", cardOpen: false });
     expect(withSession.onStartCreation).toHaveBeenCalledExactlyOnceWith(null);
-    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe("/bowhead/?session=s2&keep=1#top");
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe("/bowhead/s/s2/?keep=1#top");
 
     window.history.replaceState(null, "", "/");
     sessionStorage.setItem(AGENT_CREATION_HANDOFF_KEY, "月度销售复盘");

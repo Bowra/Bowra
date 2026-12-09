@@ -11,6 +11,7 @@ import asyncio
 import base64
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid5
 
@@ -30,7 +31,7 @@ from bowhead_gateway.access_context import (
     require_space_lifecycle_without_authorization,
     space_denial_code,
 )
-from bowhead_gateway.dtos import TurnEventDTO, TurnEventsListDTO, TurnIdsDTO
+from bowhead_gateway.dtos import RecentTurnDTO, TurnEventDTO, TurnEventsListDTO, TurnIdsDTO
 from bowhead_gateway.routes.auth import _current_user, _dev_user_fallback_enabled
 from bowhead_gateway.source_access_projection import (
     ViewerSourceProjectionError,
@@ -42,7 +43,7 @@ from bowhead_gateway.terminal_protocol_rollout import (
 )
 
 if TYPE_CHECKING:
-    from bowhead_core.session_store import SessionStore
+    from bowhead_core.session_store import RecentTurnRef, SessionStore
     from bowhead_core.terminal_protocol import TerminalScope
     from bowhead_core.terminal_protocol_store import TerminalProtocolStore
     from bowhead_core.turn_log_store import TurnLogStore
@@ -315,6 +316,30 @@ async def _audit_admin_turn_view(
         logger.warning("turn.admin_view_audit_failed turn=%s error=%s", turn_id, type(exc).__name__)
 
 
+class _SpaceAccessMemo:
+    """Space-level reads behind Turn read access, kept for one request.
+
+    Everything the access decision reads besides the Session's owner (the Space, the caller's Team role, Space
+    membership and the access-context gate) is the same for every Turn of one Space. Listing Turns decides access
+    for up to 500 of them, so it reads these once per Space instead of once per Turn; a refusal is kept and
+    raised again for the next Turn of the same Space.
+    """
+
+    def __init__(self) -> None:
+        self._results: dict[tuple[str, ...], tuple[Any, Exception | None]] = {}
+
+    async def read(self, key: tuple[str, ...], compute: Callable[[], Awaitable[Any]]) -> Any:
+        if key not in self._results:
+            try:
+                self._results[key] = (await compute(), None)
+            except (HTTPException, AccessContextError) as exc:
+                self._results[key] = (None, exc)
+        value, error = self._results[key]
+        if error is not None:
+            raise error.with_traceback(None)
+        return value
+
+
 async def _require_turn_access(
     turn_id: str,
     request: Request,
@@ -357,28 +382,68 @@ async def _require_turn_access(
     session = await session_store.get_session(turn.session_id)
     if session is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "turn not found")
+    target_team_id, admin_view = await _require_session_read_access(
+        request,
+        user,
+        session_user_id=session.user_id,
+        workspace_id=session.workspace_id,
+        operation=operation,
+        allow_archived_team_admin=allow_archived_team_admin,
+        allow_owner_without_space_membership=allow_owner_without_space_membership,
+    )
+    # Space isolation batch 4 ③: audit admins reading **other users'** turns. After both gates, recording only actual successful reads.
+    if admin_view:
+        await _audit_admin_turn_view(
+            request,
+            admin_user_id=user.id,
+            team_id=target_team_id,
+            turn_id=turn_id,
+            target_user_id=session.user_id,
+            workspace_id=session.workspace_id,
+            operation=operation,
+        )
+    return user
+
+
+async def _require_session_read_access(
+    request: Request,
+    user: User,
+    *,
+    session_user_id: str,
+    workspace_id: str,
+    operation: SpaceOperation,
+    allow_archived_team_admin: bool = False,
+    allow_owner_without_space_membership: bool = False,
+    memo: _SpaceAccessMemo | None = None,
+) -> tuple[str, bool]:
+    """Decide access to a Turn from its Session's owner and Space; 404 when the caller may not see it.
+
+    Returns the Space's Team and whether this is a same-team admin reading another member's Turn, which the
+    caller audits when it reads the Turn. ``memo`` lets one request reuse the Space-level reads across Turns.
+    """
+    memo = memo or _SpaceAccessMemo()
     user_store = _user_store(request)
-    workspace = await user_store.get_workspace(session.workspace_id)
+    workspace = await memo.read(("workspace", workspace_id), lambda: user_store.get_workspace(workspace_id))
     if workspace is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "turn not found")
     target_team_id = workspace.get("team_id")
     if not isinstance(target_team_id, str) or not target_team_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "turn not found")
-    caller_role = await user_store.get_team_role(user.id, target_team_id)
-    is_owner = session.user_id == user.id and caller_role is not None
+    caller_role = await memo.read(("team_role", target_team_id), lambda: user_store.get_team_role(user.id, target_team_id))
+    is_owner = session_user_id == user.id and caller_role is not None
     is_same_team_admin = caller_role in {"owner", "team_admin"}
     if not is_owner and not is_same_team_admin:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "turn not found")
-    if not await user_store.workspace_in_team(
-        target_team_id,
-        session.workspace_id,
+    if not await memo.read(
+        ("workspace_in_team", target_team_id, workspace_id),
+        lambda: user_store.workspace_in_team(target_team_id, workspace_id),
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "turn not found")
     if (
         workspace["status"] == "archived"
         and operation is SpaceOperation.READ_HISTORY
         and not (allow_archived_team_admin and is_same_team_admin)
-        and await user_store.get_member_role(session.workspace_id, user.id) is None
+        and await memo.read(("member_role", workspace_id), lambda: user_store.get_member_role(workspace_id, user.id)) is None
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "turn not found")
     if not (allow_owner_without_space_membership and is_owner):
@@ -386,23 +451,26 @@ async def _require_turn_access(
         # removed session owners pass throughout (PRD §4.3 observed 200 + original text disclosure).
         #
         # ★ allow_team_admin_override=True **preserves an existing path**, without adding privileges:
-        # is_same_team_admin above at :304 lets same-team owners/team_admins read turns in any team space without space
+        # is_same_team_admin above lets same-team owners/team_admins read turns in any team space without space
         # membership. PRD §5.5 explicitly retained **option A** because nobody had decided to narrow it.
         # Pass this on **every** turn route, not merely the three using
         # allow_archived_team_admin=True, which only narrow the archived case.
-        # ★ Archived rejection above at :312-318 **still runs**, narrowing archived access.
+        # ★ Archived rejection above **still runs**, narrowing archived access.
         # Removing it and unconditionally permitting here **relaxes** access (archived + admin + nonmember changes from 404
         # to 200), rather than narrowing it.
         # ★ expected_team_id: this function resolves caller_role using the **workspace's owning team**;
         # users.team_id can differ for multi-team users, so omission falsely classifies them as cross_team.
         try:
-            await build_access_context_for_user_from_request(
-                request,
-                user_id=user.id,
-                workspace_id=session.workspace_id,
-                operation=operation,
-                allow_team_admin_override=True,
-                expected_team_id=target_team_id,
+            await memo.read(
+                ("access_context", workspace_id, str(operation)),
+                lambda: build_access_context_for_user_from_request(
+                    request,
+                    user_id=user.id,
+                    workspace_id=workspace_id,
+                    operation=operation,
+                    allow_team_admin_override=True,
+                    expected_team_id=target_team_id,
+                ),
             )
         except HTTPException as exc:
             if is_space_authorization_denial(space_denial_code(exc)):
@@ -415,28 +483,20 @@ async def _require_turn_access(
             raise
     else:
         try:
-            await require_space_lifecycle_without_authorization(
-                user_store=user_store,
-                workspace_id=session.workspace_id,
-                operation=operation,
+            await memo.read(
+                ("space_lifecycle", workspace_id, str(operation)),
+                lambda: require_space_lifecycle_without_authorization(
+                    user_store=user_store,
+                    workspace_id=workspace_id,
+                    operation=operation,
+                ),
             )
         except AccessContextError as exc:
             raise HTTPException(
                 exc.status_code,
                 {"error": {"code": exc.code}},
             ) from exc
-    # Space isolation batch 4 ③: audit admins reading **other users'** turns. After both gates, recording only actual successful reads.
-    if is_same_team_admin and not is_owner:
-        await _audit_admin_turn_view(
-            request,
-            admin_user_id=user.id,
-            team_id=target_team_id,
-            turn_id=turn_id,
-            target_user_id=session.user_id,
-            workspace_id=session.workspace_id,
-            operation=operation,
-        )
-    return user
+    return target_team_id, is_same_team_admin and not is_owner
 
 
 async def _effect_scope_for_turn(
@@ -835,40 +895,78 @@ async def list_turns(
     response: Response,
     store: TurnLogStore = Depends(_log),
     limit: int = Query(default=100, ge=1, le=500),
+    session_id: str | None = Query(default=None, min_length=1, max_length=256),
 ) -> TurnIdsDTO:
     response.headers["Cache-Control"] = "private, no-store"
     if _dev_user_fallback_enabled(request):
-        return TurnIdsDTO(turn_ids=await store.list_turn_ids(limit=limit))
+        listed = await _recent_turns_dto(request, await store.list_turn_ids(limit=limit))
+        if session_id is None:
+            return listed
+        items = [item for item in listed.items if item.session_id == session_id]
+        return TurnIdsDTO(turn_ids=[item.turn_id for item in items], items=items)
     user = await _current_user(request)
     user_store = _user_store(request)
     role = await user_store.get_team_role(user.id, user.team_id)
     workspace_ids = await user_store.list_active_workspace_ids(user.team_id)
     session_store = _session_store(request)
-    visible: list[str] = []
+    # Each listed Turn gets the same access decision as opening it, from the Session facts the list query returns;
+    # the Space-level reads are shared across the list. Listing names Turns without reading them, so it writes no
+    # `admin.turn.viewed`: opening a Turn records that (before 2026-12-08 every list load wrote one row per listed Turn).
+    memo = _SpaceAccessMemo()
+    visible: list[RecentTurnRef] = []
+    seen: set[str] = set()
     offset = 0
     page_size = max(limit, 25)
     while len(visible) < limit:
-        candidates = await session_store.list_recent_turn_ids(
+        candidates = await session_store.list_recent_turns(
             workspace_ids=workspace_ids,
             user_id=None if role in {"owner", "team_admin"} else user.id,
             limit=page_size,
             offset=offset,
+            session_id=session_id,
         )
-        for turn_id in candidates:
+        for ref in candidates:
+            if ref.turn_id in seen:
+                continue
             try:
-                await _require_turn_access(turn_id, request, user, operation=SpaceOperation.READ_HISTORY)
+                await _require_session_read_access(
+                    request,
+                    user,
+                    session_user_id=ref.user_id,
+                    workspace_id=ref.workspace_id,
+                    operation=SpaceOperation.READ_HISTORY,
+                    memo=memo,
+                )
             except HTTPException as exc:
                 if exc.status_code == status.HTTP_404_NOT_FOUND:
                     continue
                 raise
-            if turn_id not in visible:
-                visible.append(turn_id)
+            seen.add(ref.turn_id)
+            visible.append(ref)
             if len(visible) == limit:
                 break
         if len(candidates) < page_size:
             break
         offset += len(candidates)
-    return TurnIdsDTO(turn_ids=visible)
+    return TurnIdsDTO(
+        turn_ids=[ref.turn_id for ref in visible],
+        items=[RecentTurnDTO(turn_id=ref.turn_id, session_id=ref.session_id) for ref in visible],
+    )
+
+
+async def _recent_turns_dto(request: Request, turn_ids: list[str]) -> TurnIdsDTO:
+    """Pair each listed Turn with its Session; a failed lookup keeps the Turn list."""
+    sessions: dict[str, str] = {}
+    session_store = getattr(request.app.state, "session_store", None)
+    if turn_ids and session_store is not None:
+        try:
+            sessions = await session_store.session_ids_for_turns(turn_ids)
+        except Exception as exc:
+            logger.warning("turns.recent_session_lookup_failed error=%s", type(exc).__name__)
+    return TurnIdsDTO(
+        turn_ids=turn_ids,
+        items=[RecentTurnDTO(turn_id=turn_id, session_id=sessions.get(turn_id)) for turn_id in turn_ids],
+    )
 
 
 @router.get("/{turn_id}/effect-disclosure")

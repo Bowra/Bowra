@@ -121,7 +121,7 @@ test("expanded: row semantics stay singular and actions remain centered", async 
   browserName,
 }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
 
   const row = page.locator(".unified-work-item", {
     hasText: ARCHIVED_SESSION.title,

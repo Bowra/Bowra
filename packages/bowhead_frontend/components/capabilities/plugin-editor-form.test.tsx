@@ -14,6 +14,7 @@ import { confirmCanvasNavigation, registerSubagentDraftNavigationGuard } from "@
 import { createTeamPlugin, listTeamPluginTemplates, updateTeamPlugin, type TeamPlugin, type TeamPluginTemplate } from "@/lib/team-plugins-api";
 import { readApiError } from "@/lib/api-client";
 import { CanvasToolbarSlotContext } from "@/components/canvas/object/toolbar";
+import { NARROW_SHEET_MEDIA_QUERY } from "@/components/ui/sheet";
 import { PluginEditorForm } from "./plugin-editor-form";
 
 vi.mock("@/lib/agents-api", () => ({ getAgentAuthoringCatalog: vi.fn() }));
@@ -345,6 +346,19 @@ it("lists the selection in the panel with groups and New badges and removes from
   expect((screen.getByRole("checkbox", { name: "选择 getPetById" }) as HTMLInputElement).checked).toBe(false);
   fireEvent.click(within(panel).getByRole("button", { name: "移除 method" }));
   expect(within(panel).getByText("还没选。在表格里勾选工具和技能。")).toBeTruthy();
+});
+
+it("folds the panel into one 已选 row on a phone, with its counts in the row's meta slot", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === NARROW_SHEET_MEDIA_QUERY, media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }));
+  try {
+    renderIntl(<PluginEditorForm {...pageProps()} />);
+    await ready();
+    const summary = screen.getByTestId("plugin-editor-panel").querySelector(".ui-disclosure__summary")!;
+    expect(summary.querySelector(".ui-disclosure__label")?.textContent).toBe("已选 1");
+    expect(summary.querySelector(".ui-disclosure__meta")?.textContent).toBe("0 个工具 · 1 个技能");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("says before saving who is affected, what changes and which Tools ask for approval", async () => {

@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { rememberResultsOpen } from "./_results-open";
 
 /**
- * ?session= deep links and page-owned URL-write timing (chromium + webkit).
+ * Session deep links and page-owned URL updates (Chromium and WebKit).
  *
- * Page maintains ?session= through history.replaceState; writes must remove Next history markers, otherwise Next
- * useSearchParams stays old URL, later navigation back to old value never reruns guard effect. Guard must mark every write's
+ * Page maintains the session path through history.replaceState; writes must remove Next history markers, otherwise Next
+ * usePathname and useSearchParams retain the old URL, so navigating back can miss the guard effect. The guard marks each
  * echo handled: no double hydration, no bounce into session user never clicked (08-25 1d8518894).
  * Dev React StrictMode double-mounts; every case covers that too.
  */
@@ -33,7 +33,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-/** Session-details request (`GET /api/v1/sessions/:id`) = page opening this session from `?session=`. */
+/** Record which sessions the page opens through its session details requests. */
 function recordSessionOpens(page: Page): string[] {
   const opened: string[] = [];
   page.on("request", (request) => {
@@ -47,10 +47,10 @@ function recordSessionOpens(page: Page): string[] {
 const rowMain = (page: Page, title: string) =>
   page.locator(".unified-work-item", { hasText: title }).locator(".unified-work-item-main");
 
-async function deepLink(page: Page, search: string): Promise<void> {
+async function deepLink(page: Page, href: string): Promise<void> {
   await page.evaluate((next) => {
-    window.history.pushState(null, "", `${window.location.pathname}${next}`);
-  }, search);
+    window.history.pushState(null, "", next);
+  }, href);
 }
 
 async function markDocument(page: Page): Promise<void> {
@@ -65,7 +65,7 @@ async function sameDocument(page: Page): Promise<boolean> {
 
 test("initial deep link opens the session exactly once", async ({ page }) => {
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect(rowMain(page, S2)).toHaveAttribute("aria-current", "page");
   await page.waitForTimeout(1500);
   expect(opened).toEqual(["s2"]);
@@ -73,11 +73,11 @@ test("initial deep link opens the session exactly once", async ({ page }) => {
 
 test("choosing another Space in the picker leaves the open session for New Work in that Space", async ({ page }) => {
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect(rowMain(page, S2)).toHaveAttribute("aria-current", "page");
   // Opening the session restores its own Space; that is not a Space choice, so the session stays open.
   await page.waitForTimeout(800);
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
   expect(opened).toEqual(["s2"]);
 
   await page.getByRole("button", { name: /^切换空间，当前：/ }).click();
@@ -85,30 +85,30 @@ test("choosing another Space in the picker leaves the open session for New Work 
   await expect(page.getByRole("button", { name: "切换空间，当前：Alice Workspace", exact: true })).toBeVisible();
   // The session belongs to its original Space, so the page leaves it for New Work in the chosen Space instead of
   // sending from it. (Sidebar highlight follows runner.sessionId, which the mock runner keeps across a reset.)
-  await expect(page).not.toHaveURL(/session=/);
+  await expect(page).not.toHaveURL(/\/s\/[^/]+\//);
   await expect(page.locator(".home-work-kicker")).toHaveText("Alice Workspace");
   await page.waitForTimeout(800);
-  await expect(page).not.toHaveURL(/session=/);
+  await expect(page).not.toHaveURL(/\/s\/[^/]+\//);
   expect(opened).toEqual(["s2"]);
 });
 
 test("deep link s2, switch to s3 in the sidebar, then a deep link back to s2 opens s2", async ({ page }) => {
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect.poll(() => opened).toEqual(["s2"]);
   await rowMain(page, S3).click();
-  await expect(page).toHaveURL(/\?session=s3$/);
+  await expect(page).toHaveURL(/\/s\/s3\/$/);
   await expect(rowMain(page, S3)).toHaveAttribute("aria-current", "page");
   // Sidebar-switch URL echo never reopens session.
   await page.waitForTimeout(800);
   const afterSwitch = [...opened];
   expect(afterSwitch.filter((sid) => sid === "s3").length).toBeLessThanOrEqual(1);
 
-  await deepLink(page, "?session=s2");
+  await deepLink(page, "/s/s2/");
   await expect.poll(() => opened.length).toBe(afterSwitch.length + 1);
   expect(opened.at(-1)).toBe("s2");
   await expect(rowMain(page, S2)).toHaveAttribute("aria-current", "page");
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
 });
 
 test("a notification pointing at the initial session opens it after a sidebar switch", async ({ page }) => {
@@ -123,8 +123,8 @@ test("a notification pointing at the initial session opens it after a sidebar sw
     subjectType: "session",
     subjectId: "s2",
     actorUserId: null,
-    actionUrl: "/?session=s2",
-    actions: [{ id: "view", label: "查看结果", kind: "link", url: "/?session=s2" }],
+    actionUrl: "/s/s2/",
+    actions: [{ id: "view", label: "查看结果", kind: "link", url: "/s/s2/" }],
     metadata: {},
     state: "open",
     recipientRole: "owner",
@@ -142,7 +142,7 @@ test("a notification pointing at the initial session opens it after a sidebar sw
   await page.route(/\/api\/v1\/notifications\/[^/]+\/read$/, (route) => route.fulfill(json({ ok: true })));
 
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect.poll(() => opened).toEqual(["s2"]);
   await rowMain(page, S3).click();
   await expect(rowMain(page, S3)).toHaveAttribute("aria-current", "page");
@@ -158,7 +158,7 @@ test("a notification pointing at the initial session opens it after a sidebar sw
 });
 
 test("a deep link that lands just as an earlier hydration commits is not overwritten", async ({ page }) => {
-  // As ?session=s2 hydration lands and page writes ?session=s2 in same tick, a deep link has already
+  // As /s/s2/ hydration lands and page writes /s/s2/ in same tick, a deep link has already
   // changed URL to s3. Write deep link synchronously at hydration state commit (also POST /sessions/s2/seen), making timing
   // deterministic. Dev Next syncs one tick later; writing s2 back permanently loses s3. Production batches both updates
   // into render, eventually opens s3, but address bar flashes rewritten s2; thus also assert no post-deep-link write
@@ -187,26 +187,26 @@ test("a deep link that lands just as an earlier hydration commits is not overwri
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (!fired && /\/api\/v1\/sessions\/s2\/seen$/.test(new URL(url, window.location.href).pathname)) {
         fired = true;
-        window.history.pushState(null, "", `${window.location.pathname}?session=s3`);
+        window.history.pushState(null, "", "/s/s3/");
         w.__writesAfterDeepLink = [];
       }
       return original(...args);
     };
   });
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect.poll(() => opened).toEqual(["s2", "s3"]);
   await expect(rowMain(page, S3)).toHaveAttribute("aria-current", "page");
   await page.waitForTimeout(1000);
-  await expect(page).toHaveURL(/\?session=s3$/);
+  await expect(page).toHaveURL(/\/s\/s3\/$/);
   expect(opened).toEqual(["s2", "s3"]);
   const writes = await page.evaluate(() => (window as unknown as { __writesAfterDeepLink?: string[] }).__writesAfterDeepLink);
-  expect(writes?.filter((url) => url.includes("session=s2"))).toEqual([]);
+  expect(writes?.filter((url) => url.includes("/s/s2/"))).toEqual([]);
 });
 
 test("A then B, New work stays on the clean page (no bounce to a session the user did not pick)", async ({ page }) => {
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect.poll(() => opened).toEqual(["s2"]);
   await rowMain(page, S3).click();
   await expect(rowMain(page, S3)).toHaveAttribute("aria-current", "page");
@@ -222,22 +222,22 @@ test("A then B, New work stays on the clean page (no bounce to a session the use
 
 test("New work, then a deep link to the same session opens it again", async ({ page }) => {
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect.poll(() => opened).toEqual(["s2"]);
   await page.getByTestId("unified-nav-new_work").click();
   await expect(page).toHaveURL(/\/$/);
-  await deepLink(page, "?session=s2");
+  await deepLink(page, "/s/s2/");
   await expect.poll(() => opened).toEqual(["s2", "s2"]);
   await page.waitForTimeout(1000);
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
   expect(opened).toEqual(["s2", "s2"]);
 });
 
 test("Back and Forward around New work stay in the same document and follow the URL", async ({ page }) => {
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect.poll(() => opened).toEqual(["s2"]);
-  await deepLink(page, "?session=s3");
+  await deepLink(page, "/s/s3/");
   await expect.poll(() => opened).toEqual(["s2", "s3"]);
   await page.getByTestId("unified-nav-new_work").click();
   await expect(page).toHaveURL(/\/$/);
@@ -245,7 +245,7 @@ test("Back and Forward around New work stay in the same document and follow the 
   await markDocument(page);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
   await expect.poll(() => opened).toEqual(["s2", "s3", "s2"]);
   await expect(rowMain(page, S2)).toHaveAttribute("aria-current", "page");
 
@@ -255,7 +255,7 @@ test("Back and Forward around New work stay in the same document and follow the 
   expect(await sameDocument(page)).toBe(true);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
   await page.waitForTimeout(800);
   expect(await sameDocument(page)).toBe(true);
   await expect(rowMain(page, S2)).toHaveAttribute("aria-current", "page");
@@ -263,10 +263,10 @@ test("Back and Forward around New work stay in the same document and follow the 
 
 test("history entries written by the page keep Next's router state", async ({ page }) => {
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect.poll(() => opened).toEqual(["s2"]);
   await rowMain(page, S3).click();
-  await expect(page).toHaveURL(/\?session=s3$/);
+  await expect(page).toHaveURL(/\/s\/s3\/$/);
   await page.waitForTimeout(500);
   const afterSwitch = await page.evaluate(() => ({
     na: Boolean(window.history.state?.__NA),
@@ -292,7 +292,7 @@ test("deleting the open session clears its URL and report after confirmation", a
     if (route.request().method() === "DELETE") await route.fulfill({ status: 204, body: "" });
     else await route.fallback();
   });
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect(s2Visible(page)).toBeVisible();
   const row = page.locator(".unified-work-item", { hasText: S2 });
   await row.hover();
@@ -309,8 +309,8 @@ test("current archive resets once and a later deep link can reopen it", async ({
 }) => {
   await installArchiveOfS2(page);
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
-  await expect(page).toHaveURL(/\?session=s2/);
+  await page.goto("/s/s2/");
+  await expect(page).toHaveURL(/\/s\/s2\//);
 
   const row = page.locator(".unified-work-item", {
     hasText: S2,
@@ -332,9 +332,9 @@ test("current archive resets once and a later deep link can reopen it", async ({
   expect(opened).toEqual(["s2"]);
 
   await page.evaluate(() => {
-    window.history.pushState(null, "", "/?session=s2");
+    window.history.pushState(null, "", "/s/s2/");
   });
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
   await expect.poll(() => opened).toEqual(["s2", "s2"]);
 });
 
@@ -342,7 +342,7 @@ test("after New work, a later deep link to another session still opens it", asyn
   page,
 }) => {
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect.poll(() => opened).toEqual(["s2"]);
   await page.getByTestId("unified-nav-new_work").click();
   await expect(page).toHaveURL(/\/$/);
@@ -350,14 +350,14 @@ test("after New work, a later deep link to another session still opens it", asyn
   expect(opened).toEqual(["s2"]);
 
   await page.evaluate(() => {
-    window.history.pushState(null, "", "/?session=s3");
+    window.history.pushState(null, "", "/s/s3/");
   });
   await expect.poll(() => opened).toEqual(["s2", "s3"]);
-  await expect(page).toHaveURL(/\?session=s3$/);
+  await expect(page).toHaveURL(/\/s\/s3\/$/);
 });
 
 // Common path: sidebar session URL writes leave Next snapshot `/`; reset writing `/` sees unchanged snapshot,
-// so ?session= guard effect never reruns; end reset directly when writing clean URL to permit later deep links.
+// so the session path guard effect never reruns; end reset directly when writing clean URL to permit later deep links.
 test("from /, open A then B in the sidebar, New work, then a deep link back to A opens it", async ({
   page,
 }) => {
@@ -367,12 +367,12 @@ test("from /, open A then B in the sidebar, New work, then a deep link back to A
     .locator(".unified-work-item", { hasText: "华东 Q3 下滑归因" })
     .locator(".unified-work-item-main")
     .click();
-  await expect(page).toHaveURL(/\?session=s2/);
+  await expect(page).toHaveURL(/\/s\/s2\//);
   const second = page
     .locator(".unified-work-item", { hasText: "各渠道 ROI 对比" })
     .locator(".unified-work-item-main");
   await second.click();
-  await expect(page).toHaveURL(/\?session=s3/);
+  await expect(page).toHaveURL(/\/s\/s3\//);
   await expect(second).toHaveAttribute("aria-current", "page");
   const beforeReset = [...opened];
 
@@ -384,17 +384,17 @@ test("from /, open A then B in the sidebar, New work, then a deep link back to A
   expect(opened).toEqual(beforeReset);
 
   await page.evaluate(() => {
-    window.history.pushState(null, "", "/?session=s2");
+    window.history.pushState(null, "", "/s/s2/");
   });
   await expect.poll(() => opened).toEqual([...beforeReset, "s2"]);
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
 });
 
 test("New work twice, then a deep link still opens the session", async ({
   page,
 }) => {
   const opened = recordSessionOpens(page);
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect.poll(() => opened).toEqual(["s2"]);
   await page.getByTestId("unified-nav-new_work").click();
   await expect(page).toHaveURL(/\/$/);
@@ -404,10 +404,10 @@ test("New work twice, then a deep link still opens the session", async ({
   expect(opened).toEqual(["s2"]);
 
   await page.evaluate(() => {
-    window.history.pushState(null, "", "/?session=s3");
+    window.history.pushState(null, "", "/s/s3/");
   });
   await expect.poll(() => opened).toEqual(["s2", "s3"]);
-  await expect(page).toHaveURL(/\?session=s3$/);
+  await expect(page).toHaveURL(/\/s\/s3\/$/);
 });
 
 /** Minimal s2-archive backend: enable session-archive flag, archive request succeeds. */
@@ -451,17 +451,17 @@ async function installS2WithReport(page: Page): Promise<{ saves: string[] }> {
 // Report proves page remains s2: mock chat runner ignores “新工作” reset, chat text cannot serve as criterion.
 const s2Visible = (page: Page) => page.getByText("S2 report body");
 
-/** History [?session=s2, /], currently s2: enter s2 → deep link s3 → New work (replace s3 entry with /) → Back. */
+/** History [/s/s2/, /], currently s2: enter s2 → deep link s3 → New work (replace s3 entry with /) → Back. */
 async function backToS2WithCleanEntryAhead(page: Page, opened: string[]): Promise<void> {
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   await expect(s2Visible(page)).toBeVisible();
-  await deepLink(page, "?session=s3");
+  await deepLink(page, "/s/s3/");
   await expect.poll(() => opened.at(-1)).toBe("s3");
   await page.getByTestId("unified-nav-new_work").click();
   await expect(page).toHaveURL(/\/$/);
   await page.waitForTimeout(500);
   await page.goBack();
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
   await expect(s2Visible(page)).toBeVisible();
 }
 
@@ -490,7 +490,7 @@ test.describe("Forward / Back to the clean home URL", () => {
   });
 
   test("a push to / from elsewhere returns to New work and stays there", async ({ page }) => {
-    // After New work, Results URL writes must not restore ?session= from uncleared old session id, which would deep-link back s2.
+    // After New work, Results URL writes must not restore the session path from uncleared old session id, which would deep-link back s2.
     // Timing depends on Results initialization, ~half chance per attempt; repeat three times.
     test.setTimeout(90_000);
     await installS2WithReport(page);
@@ -501,10 +501,10 @@ test.describe("Forward / Back to the clean home URL", () => {
     });
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const opened = recordSessionOpens(page);
-      await page.goto("/?session=s2");
+      await page.goto("/s/s2/");
       // Leave immediately after session opens: Results still initializing URL state for this session.
       await expect(page.getByText("Build the S2 report")).toBeVisible();
-      await deepLink(page, "");
+      await deepLink(page, "/");
       await expect(page).toHaveURL(/\/$/);
       await expect(s2Visible(page)).toHaveCount(0);
       await page.waitForTimeout(1500);
@@ -524,12 +524,12 @@ test.describe("Forward / Back to the clean home URL", () => {
       await expect(s2Visible(page)).toHaveCount(0);
       const beforeBack = opened.length;
       await page.goBack();
-      await expect(page).toHaveURL(/\?session=s2$/);
+      await expect(page).toHaveURL(/\/s\/s2\/$/);
       await expect(s2Visible(page)).toBeVisible();
       await expect.poll(() => opened.length).toBe(beforeBack + 1);
     }
     await page.waitForTimeout(800);
-    await expect(page).toHaveURL(/\?session=s2$/);
+    await expect(page).toHaveURL(/\/s\/s2\/$/);
     await expect(s2Visible(page)).toBeVisible();
   });
 
@@ -563,14 +563,14 @@ test.describe("Forward / Back to the clean home URL", () => {
 
     await page.goForward();
     await page.getByRole("button", { name: "留在当前报告" }).click();
-    await expect(page).toHaveURL(/\?session=s2$/);
+    await expect(page).toHaveURL(/\/s\/s2\/$/);
     await expect(s2Visible(page)).toBeVisible();
     await expect(page.getByText("S2 Report edited")).toBeVisible();
     // Still editing this report.
     await expect(page.getByRole("button", { name: "完成" })).toBeVisible();
     expect(await page.evaluate(() => window.history.length)).toBe(historyLength);
     await page.waitForTimeout(800);
-    await expect(page).toHaveURL(/\?session=s2$/);
+    await expect(page).toHaveURL(/\/s\/s2\/$/);
     await expect(page.getByText("S2 Report edited")).toBeVisible();
   });
 
@@ -583,12 +583,12 @@ test.describe("Forward / Back to the clean home URL", () => {
     await page.goForward();
     await expect(page.getByRole("button", { name: "保存并切换" })).toBeVisible();
     await page.goBack();
-    await expect(page).toHaveURL(/\?session=s2$/);
+    await expect(page).toHaveURL(/\/s\/s2\/$/);
     await page.getByRole("button", { name: "保存并切换" }).click();
     // Edits save normally, but address bar already s2: no reset, never overwrite entry with /.
     await expect.poll(() => saves.some((body) => body.includes("S2 Report edited"))).toBe(true);
     await page.waitForTimeout(1000);
-    await expect(page).toHaveURL(/\?session=s2$/);
+    await expect(page).toHaveURL(/\/s\/s2\/$/);
     await expect(s2Visible(page)).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(/\/$/);
@@ -608,7 +608,7 @@ test.describe("Forward / Back to the clean home URL", () => {
     await page.getByRole("button", { name: "留在当前报告" }).click();
     await page.waitForTimeout(1000);
     await expect(page.getByRole("button", { name: "保存并切换" })).toHaveCount(0);
-    await expect(page).toHaveURL(/session=s2/);
+    await expect(page).toHaveURL(/\/s\/s2\//);
     await expect(s2Visible(page)).toBeVisible();
   });
 

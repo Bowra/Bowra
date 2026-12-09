@@ -33,7 +33,7 @@ import {
   wecomLoginRedirect,
   wecomLoginResult,
 } from "@/lib/auth-api";
-import { appPath, unprefixAppPath } from "@/lib/base-path";
+import { appPath } from "@/lib/base-path";
 import { emailFieldError } from "@/lib/public-form";
 import { getAuthCapabilities, type AuthCapabilities } from "@/lib/invite-api";
 import {
@@ -55,7 +55,7 @@ function postLoginDest(): string {
   if (typeof window === "undefined") return "/";
   const sp = new URLSearchParams(window.location.search);
   const dest = sp.get("next") ?? sp.get("return");
-  return unprefixAppPath(safeInternalPath(dest) ?? "/");
+  return safeInternalPath(dest) ?? "/";
 }
 
 function isInviteFlow(): boolean {

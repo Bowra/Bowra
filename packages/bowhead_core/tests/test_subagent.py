@@ -218,6 +218,7 @@ async def test_known_url_answer_requires_successful_page_read(backend, dc, monke
     assert result.ok is False
     assert result.error == "subagent_source_unverified"
     assert result.final_answer == ""
+    assert result.unread_sources == [{"url": "https://example.com", "attempts": []}]
     events = await _collect_events(bus)
     assert any(event.event_type == "agent_spawned" and event.payload.get("status") == "failed" for event in events)
     assert not any(event.event_type == "agent_spawned" and event.payload.get("status") == "completed" for event in events)
@@ -265,6 +266,36 @@ async def test_known_url_fetch_allows_answer_only_on_success(backend, dc, monkey
     assert result.ok is fetch_ok
     assert result.final_answer.strip() == ("The page says Example Domain." if fetch_ok else "")
     assert [inv.tool_name for inv in result.tool_invocations] == ["web_fetch"]
+    assert result.unread_sources == ([] if fetch_ok else [{"url": "https://example.com", "attempts": [{"tool": "web_fetch", "error": "http 503"}]}])
+
+
+def test_unread_sources_name_each_unread_page_with_its_last_attempts() -> None:
+    from bowhead_core.types import ToolInvocation
+
+    page, other = "https://example.com/pricing", "https://example.com/limits"
+    invocations = [
+        *(ToolInvocation(tool_name="web_fetch", arguments={"url": page}, result={"error": f"http 40{i}"}) for i in range(4)),
+        ToolInvocation(
+            tool_name="web_extract",
+            arguments={"urls": [page, other]},
+            result={"pages": [{"url": other, "content": "Limits"}], "failed": [{"url": page, "error": "timeout"}]},
+        ),
+        ToolInvocation(tool_name="web_fetch", arguments={"url": "https://example.com/docs"}, result={"content": "Docs"}),
+    ]
+
+    unread = subagent_mod._unread_required_sources(frozenset({page, other, "https://example.com/never"}), invocations)
+
+    assert unread == [
+        {"url": "https://example.com/never", "attempts": []},
+        {
+            "url": page,
+            "attempts": [
+                {"tool": "web_fetch", "error": "http 402"},
+                {"tool": "web_fetch", "error": "http 403"},
+                {"tool": "web_extract", "error": "timeout"},
+            ],
+        },
+    ]
 
 
 async def test_lead_receives_prepared_vision_images(backend, dc) -> None:
@@ -1572,7 +1603,16 @@ async def test_failed_spawn_preserves_recovery_reference_and_failure(dc, monkeyp
 
     class FailedRunner:
         async def run(self, **kwargs):
-            return SubagentResult(profile="compute", subagent_id="sub_failed", ok=False, final_answer="", error="subagent_source_unverified")
+            return SubagentResult(
+                profile="compute",
+                subagent_id="sub_failed",
+                ok=False,
+                final_answer="",
+                error="subagent_source_unverified",
+                unread_sources=unread,
+            )
+
+    unread = [{"url": "https://example.com/pricing", "attempts": [{"tool": "web_fetch", "error": "http 404"}]}]
 
     async def retained(invocations, ctx):
         assert ctx.user_id == "u"
@@ -1594,6 +1634,8 @@ async def test_failed_spawn_preserves_recovery_reference_and_failure(dc, monkeyp
     assert invocation.error is None
     assert invocation.result["ok"] is False
     assert invocation.result["failure_stage"] == "source_verification"
+    assert invocation.result["unread_sources"] == unread
+    assert invocation.result["directive"].startswith("The helper's result was withheld because a page in required_source_urls")
     assert invocation.result["retained_artifacts"] == [{"artifact_id": "art_retained"}]
     assert "present_artifacts" in invocation.result["directive"]
 

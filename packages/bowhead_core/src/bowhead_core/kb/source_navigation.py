@@ -51,12 +51,50 @@ class NavigationDependency(BaseModel):
     view_token: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+# The view token of a context that holds more than one view of a file. No entry digests
+# to it, so such a proof is reused only while its source is unchanged (see below).
+MIXED_VIEWS_TOKEN = "0" * 64
+
+
+def _proof(value: Any) -> NavigationDependency | None:
+    try:
+        return NavigationDependency.model_validate(value)
+    except ValueError:
+        return None
+
+
+def navigation_source_unchanged(recorded: Any, current: Any) -> bool:
+    """Whether two proofs bind the same file, index generation and knowledge-base membership.
+
+    Their view tokens may differ: editing a file's description, labels, categories or name
+    changes the entry without changing the source. Navigation is not evidence.
+    """
+    old, new = _proof(recorded), _proof(current)
+    return (
+        old is not None
+        and new is not None
+        and (old.file_id, old.generation_id, old.membership_revision) == (new.file_id, new.generation_id, new.membership_revision)
+    )
+
+
+def merge_navigation_proof(existing: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """One proof for two views of a file in one context; a changed source is refused."""
+    if existing == new:
+        return existing
+    if not navigation_source_unchanged(existing, new):
+        raise KnowledgeAccessError("knowledge_source_changed")
+    return {**NavigationDependency.model_validate(existing).model_dump(), "view_token": MIXED_VIEWS_TOKEN}
+
+
 @dataclass
 class SourcePage:
     entries: list[dict[str, Any]] = field(default_factory=list)
     dependencies: dict[str, dict[str, Any]] = field(default_factory=dict)
     categories: list[dict[str, Any]] = field(default_factory=list)
     files: dict[str, Any] = field(default_factory=dict, repr=False)
+    # Files with a contributor the caller cannot see now: a Matrix description whose origin
+    # fails its check, or a label of a hidden category. A recorded view may have shown it.
+    withheld: set[str] = field(default_factory=set, repr=False)
     next_cursor: str | None = None
     partial: bool = False
 
@@ -163,7 +201,7 @@ async def _project(
         or sum(len(state["descriptions"]) for state in metadata.values()) >= 256
         or any(len(state["descriptions"]) >= 16 for state in metadata.values())
     )
-    origins = origins[:128]
+    all_origins, origins = origins, origins[:128]
     origin_check = getattr(ctx.kb_file_authorizer, "navigation", None)
     allowed_origins = await origin_check(origins, ctx.user_id, ctx.team_id, ctx.workspace_id) if origins and callable(origin_check) else set()
     bodies = await store.matrix_bodies([row["id"] for row in origins if row["id"] in allowed_origins])
@@ -172,6 +210,8 @@ async def _project(
     final = await _allowed(ctx, list(fresh.values()))
     if allowed_origins:
         allowed_origins &= await origin_check(origins, ctx.user_id, ctx.team_id, ctx.workspace_id)
+    # Candidates beyond the check bound were not checked, so they count as hidden too.
+    denied_origin_files = {row["file_id"] for row in all_origins if row["id"] not in allowed_origins}
     definitions = {category["id"]: category for category in categories}
     for file in files:
         current = fresh.get(file.file_id)
@@ -179,6 +219,8 @@ async def _project(
             page.partial = True
             continue
         state = metadata[file.file_id]
+        if file.file_id in denied_origin_files or set(state["labels"]) - definitions.keys():
+            page.withheld.add(file.file_id)
         candidates = []
         for row in state["descriptions"]:
             if row["method"] != "manual" and row["generation_id"] not in published:
@@ -305,10 +347,12 @@ async def list_sources(
 def record_navigation_uses(ctx: Any, dependencies: dict[str, dict[str, Any]]) -> None:
     maps = [ctx.knowledge_navigation_uses, *ctx.knowledge_navigation_ancestors]
     for retained in maps:
-        for identity, proof in dependencies.items():
-            if identity in retained and retained[identity] != proof:
-                raise KnowledgeAccessError("knowledge_source_changed")
-        retained.update(dependencies)
+        retained.update(
+            {
+                identity: merge_navigation_proof(retained[identity], proof) if identity in retained else proof
+                for identity, proof in dependencies.items()
+            }
+        )
 
 
 async def validate_navigation_dependencies(
@@ -339,10 +383,17 @@ async def _validate_navigation_in_connection(ctx: Any, dependencies: dict[str, d
             store,
             connection=connection,
         )
-        changed = [identity for identity in ids if current.dependencies.get(identity) != expected[identity]]
+        changed = [
+            identity
+            for identity in ids
+            if current.dependencies.get(identity) != expected[identity]
+            # A metadata-only edit keeps the view of a file the caller still reads with the
+            # same generation and membership, unless the view may show a now-hidden contributor.
+            and (identity in current.withheld or not navigation_source_unchanged(expected[identity], current.dependencies.get(identity)))
+        ]
         if changed:
             # A newly available automatic description does not invalidate a still-current
-            # basic snapshot. Existing text/category edits and revoked Matrix origins do.
+            # basic snapshot, even when the file has a hidden contributor.
             basic = await _project(
                 ctx,
                 await ctx.kb_files_store.get_many(changed, connection=connection),

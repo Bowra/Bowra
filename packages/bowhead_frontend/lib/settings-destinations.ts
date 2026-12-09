@@ -7,6 +7,7 @@ import type { CenterDestinationId } from "./navigation-centers";
  */
 import { isTeamSettingsPathTab, teamSettingsPath } from "./team-settings-paths";
 import { isSpaceSettingsPage, spaceSettingsPath } from "./space-settings-paths";
+import { publicSessionRoute } from "./session-path";
 import {
   MODEL_ADMIN_ROLES,
   TEAM_SETTINGS_ROLES,
@@ -330,7 +331,7 @@ export function rememberWorkRoute(internalRoute: string): void {
 export function lastWorkRoute(): string {
   try {
     const stored = window.sessionStorage.getItem(LAST_WORK_ROUTE_KEY);
-    if (stored && stored.startsWith("/") && !stored.startsWith("//")) return stored;
+    if (stored && stored.startsWith("/") && !stored.startsWith("//")) return publicSessionRoute(stored);
   } catch {
     // fall through
   }

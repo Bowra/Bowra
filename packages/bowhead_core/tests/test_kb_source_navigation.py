@@ -85,8 +85,8 @@ async def test_manual_description_and_explicit_clear_restore_generated_text(sour
     assert page.entries[0]["description"] == "Current travel process."
     await nav.edit(file, revision=revision, actor_user_id=ctx.user_id, manual_text=None, edit_text=True)
     assert (await list_sources(ctx)).entries[0]["description_kind"] == "standalone"
-    with pytest.raises(KnowledgeAccessError, match="source_changed"):
-        await validate_navigation_dependencies(ctx, page.dependencies)
+    # Navigation is not evidence: the earlier view of the same readable source stays usable.
+    await validate_navigation_dependencies(ctx, page.dependencies)
 
 
 async def test_catalog_filters_before_limits_and_reauthorizes_retained_navigation(sources):
@@ -124,10 +124,10 @@ async def test_category_revision_and_explicit_unclassified_are_retained(sources)
         parent_id=None,
         actor_user_id=ctx.user_id,
     )
-    with pytest.raises(KnowledgeAccessError, match="source_changed"):
-        await validate_navigation_dependencies(ctx, page.dependencies)
+    await validate_navigation_dependencies(ctx, page.dependencies)
     await nav.edit(file, revision=0, actor_user_id=ctx.user_id, category_ids=[])
     assert (await list_sources(ctx, category_id="unclassified")).entries[0]["categories"] == []
+    await validate_navigation_dependencies(ctx, page.dependencies)
 
 
 async def test_job_replays_and_expired_dispatch_do_not_issue_another_claim(sources):
@@ -328,6 +328,98 @@ async def test_late_automatic_enrichment_does_not_interrupt_a_current_basic_sour
     await nav.adopt(job, file, text="Travel procedures and approvals.", topics=["Travel"], chunks=[], provider="team", model="text-a", usage={})
     await validate_navigation_dependencies(ctx, basic.dependencies)
     assert (await list_sources(ctx)).entries[0]["description_kind"] == "standalone"
+
+
+async def test_metadata_edits_keep_views_of_a_readable_source_until_it_leaves_the_library(sources):
+    from bowhead_core.kb.source_navigation import MIXED_VIEWS_TOKEN, record_navigation_uses
+
+    ctx, nav, create, _ = sources
+    file = await create()
+    earlier = await list_sources(ctx)
+    record_navigation_uses(ctx, earlier.dependencies)
+    category = await nav.save_category(
+        team_id=ctx.team_id, scope="team", scope_id=ctx.team_id, name="Travel", aliases=[], parent_id=None, actor_user_id=ctx.user_id
+    )
+    revision = await nav.edit(file, revision=0, actor_user_id=ctx.user_id, manual_text="Current travel process.", edit_text=True)
+    await nav.edit(file, revision=revision, actor_user_id=ctx.user_id, category_ids=[category["id"]])
+    await validate_navigation_dependencies(ctx, earlier.dependencies)
+    # A later listing of the same source joins the earlier view instead of ending the Turn.
+    later = await list_sources(ctx)
+    assert later.dependencies != earlier.dependencies
+    record_navigation_uses(ctx, later.dependencies)
+    merged = ctx.knowledge_navigation_uses[file.file_id]
+    assert merged == {**earlier.dependencies[file.file_id], "view_token": MIXED_VIEWS_TOKEN}
+    await validate_navigation_dependencies(ctx, ctx.knowledge_navigation_uses)
+    other_membership = {file.file_id: {**earlier.dependencies[file.file_id], "membership_revision": file.membership_revision + 1}}
+    with pytest.raises(KnowledgeAccessError, match="source_changed"):
+        await validate_navigation_dependencies(ctx, other_membership)
+    await ctx.kb_files_store.soft_delete(file.file_id)
+    with pytest.raises(KnowledgeAccessError, match="source_changed"):
+        await validate_navigation_dependencies(ctx, ctx.knowledge_navigation_uses)
+
+
+async def test_a_new_index_generation_refuses_views_of_the_previous_one(sources):
+    from bowhead_core.kb.source_navigation import record_navigation_uses
+
+    ctx, nav, create, _ = sources
+    file = await create()
+    earlier = await list_sources(ctx)
+    record_navigation_uses(ctx, earlier.dependencies)
+    generations = KbGenerationStore(nav.path)
+    generation = await generations.begin(file, "b" * 64, 1, "index-b")
+    assert await generations.publish(file, generation, layer="L0", duration_ms=1, summary_json=None)
+    with pytest.raises(KnowledgeAccessError, match="source_changed"):
+        await validate_navigation_dependencies(ctx, earlier.dependencies)
+    with pytest.raises(KnowledgeAccessError, match="source_changed"):
+        record_navigation_uses(ctx, (await list_sources(ctx)).dependencies)
+
+
+async def test_a_view_that_may_show_a_hidden_matrix_origin_keeps_the_exact_comparison(sources):
+    from unittest.mock import AsyncMock
+
+    ctx, nav, create, _ = sources
+    file = await create()
+    matrix = {
+        "workspace_id": ctx.workspace_id,
+        "matrix_id": "matrix-a",
+        "column_id": "column-a",
+        "structure_seq": 1,
+        "prompt_version": 1,
+        "cell_seq": 1,
+        "role": "description",
+    }
+
+    async def cache(text):
+        await nav.cache_matrix(file, text=text, topics=[], actor_user_id=ctx.user_id, chunks=["chunk-a"], provider=None, model=None, matrix=matrix)
+
+    await cache("Travel approvals by region.")
+    ctx.kb_file_authorizer.navigation = AsyncMock(side_effect=lambda origins, *_args: {row["id"] for row in origins})
+    page = await list_sources(ctx)
+    assert page.entries[0]["description_kind"] == "matrix"
+    await cache("Travel approvals by region and quarter.")
+    await validate_navigation_dependencies(ctx, page.dependencies)
+    ctx.kb_file_authorizer.navigation = AsyncMock(return_value=set())
+    with pytest.raises(KnowledgeAccessError, match="source_changed"):
+        await validate_navigation_dependencies(ctx, page.dependencies)
+
+
+async def test_a_view_that_may_show_a_hidden_category_label_keeps_the_exact_comparison(sources):
+    ctx, nav, create, _ = sources
+    file = await create()
+    private = await nav.save_category(
+        team_id=ctx.team_id, scope="personal", scope_id="user_b", name="Board review", aliases=[], parent_id=None, actor_user_id="user_b"
+    )
+    await nav.edit(file, revision=0, actor_user_id="user_b", category_ids=[private["id"]])
+    basic = await list_sources(ctx)
+    assert basic.entries[0]["categories"] == []
+    await nav.enqueue(
+        file, fingerprint="model-a", admission_key="late-description", actor_user_id=ctx.user_id, workspace_id=ctx.workspace_id, revision=0
+    )
+    job = await nav.claim("worker-a")
+    assert await nav.dispatch(job, 2)
+    await nav.adopt(job, file, text="Travel procedures and approvals.", topics=["Travel"], chunks=[], provider="team", model="text-a", usage={})
+    # Late automatic enrichment still leaves the recorded basic view current.
+    await validate_navigation_dependencies(ctx, basic.dependencies)
     await nav.edit(file, revision=0, actor_user_id=ctx.user_id, manual_text="Corrected source scope.", edit_text=True)
     with pytest.raises(KnowledgeAccessError, match="source_changed"):
         await validate_navigation_dependencies(ctx, basic.dependencies)

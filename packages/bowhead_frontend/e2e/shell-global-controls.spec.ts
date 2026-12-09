@@ -156,7 +156,7 @@ for (const locale of ["zh-CN", "en-US"] as const) {
         const picker = page.locator(".v2-ws-picker-button");
         await expect(picker).toContainText("Sales", { timeout: 30_000 });
         await picker.click();
-        const more = page.getByRole("menuitem", { name: locale === "zh-CN" ? "更多空间设置" : "More Space Settings", exact: true });
+        const more = page.getByRole("menuitem", { name: locale === "zh-CN" ? "当前空间设置" : "Current Space Settings", exact: true });
         const leaveLabel = locale === "zh-CN" ? "退出当前空间…" : "Leave Current Space…";
         await expect(page.getByRole("menuitem", { name: leaveLabel, exact: true })).toHaveCount(0);
         await more.click();
@@ -212,7 +212,7 @@ test("last space administrator reads the disabled reason without triggering exit
   });
   await page.goto("/");
   await page.getByRole("button", { name: /切换空间，当前：华东区/ }).click();
-  const more = page.getByRole("menuitem", { name: "更多空间设置", exact: true });
+  const more = page.getByRole("menuitem", { name: "当前空间设置", exact: true });
   await more.focus();
   await page.keyboard.press("ArrowRight");
   const leave = page.getByRole("menuitem", { name: "退出当前空间…", exact: true });

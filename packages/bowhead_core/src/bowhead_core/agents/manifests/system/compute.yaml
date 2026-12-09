@@ -37,17 +37,9 @@ system:
 tools:
   default_enabled: false
   allow:
-    - bi_query
-    - bi_schema
-    # Reuse the existing source tools when the user requests another workspace.
-    - tool_list_workspaces
+    # Changes the Chat's selected workspace when the user asks; a system part, so the data-analysis
+    # Plugin below cannot carry it.
     - tool_switch_context
-    # bi-hitl-cleanup B1 (2026-05-21): LLM-callable concept resolver
-    # (atomic disambiguation tool, per Python source subagent.py:447).
-    - bi_concept_resolve
-    # bi_fetch_rows is absent from allow: visible_to_llm=False (omicron sunset), and bi_query calls the function directly
-    # without checking allow (tool_registry._query -> _fetch_rows); the original deck note has no current by-name execution point.
-    # The language directive's tool-call constraints now check bi_query (subagent.py include_tool), rather than this tool.
     - skill_read
     - skill_invoke
     - skill_list
@@ -94,6 +86,12 @@ tools:
     # Registered only when FEATURE_CANVAS_SECTION_REVISE is enabled; this line is inert when disabled.
     - remove_chart
     - subagent_return
+
+# Datarc Tools (bi_query, bi_schema, bi_concept_resolve, tool_list_workspaces) and their query
+# guidance come from the built-in data-analysis Plugin, the same bundle custom Agents select
+# (docs/sprints/datarc-plugin-unification-2026-12-07/).
+plugins:
+  - builtin:data-analysis@1
 
 # Fill in the complete M137 schema (including insights/recommendations subfields) when wiring canvas-writer in PR-#7.
 #

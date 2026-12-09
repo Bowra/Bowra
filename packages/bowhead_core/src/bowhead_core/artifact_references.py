@@ -119,7 +119,9 @@ async def active_reference_sql(db: aiosqlite.Connection, *, alias: str = "artifa
     return "(" + " OR ".join(terms) + ")"
 
 
-async def canvas_referenced_artifact_ids(db: aiosqlite.Connection, *, exclude_kinds: Sequence[str] = ()) -> set[str]:
+async def canvas_referenced_artifact_ids(
+    db: aiosqlite.Connection, *, exclude_kinds: Sequence[str] = (), exclude_workspace_id: str | None = None
+) -> set[str]:
     """扫 canvas_sections 全文，取出现过的所有 artifact id。
 
     **不枚举 JSON 路径**（理由见模块 docstring：会漏 40%）。一次全表扫，GC 每晚一轮，
@@ -135,8 +137,13 @@ async def canvas_referenced_artifact_ids(db: aiosqlite.Connection, *, exclude_ki
     if not await _table_exists(db, "canvas_sections"):
         return referenced
     kinds = tuple(dict.fromkeys(exclude_kinds))
-    where = f" WHERE kind NOT IN ({','.join('?' for _ in kinds)})" if kinds else ""
-    async with db.execute("SELECT payload FROM canvas_sections" + where, kinds) as cur:  # noqa: S608 - placeholders only
+    conditions = [f"kind NOT IN ({','.join('?' for _ in kinds)})"] if kinds else []
+    values = kinds
+    if exclude_workspace_id is not None:
+        conditions.append("NOT EXISTS (SELECT 1 FROM canvases WHERE id=canvas_sections.canvas_id AND workspace_id=?)")
+        values += (exclude_workspace_id,)
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    async with db.execute("SELECT payload FROM canvas_sections" + where, values) as cur:  # noqa: S608 - placeholders only
         async for (payload,) in cur:
             if not payload or "art_" not in payload:
                 continue

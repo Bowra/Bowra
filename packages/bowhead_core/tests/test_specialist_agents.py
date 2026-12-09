@@ -37,9 +37,13 @@ def test_specialist_loaded(registry: AgentRegistry, name: str) -> None:
 )
 def test_specialist_compute_compatible_tools(registry: AgentRegistry, name: str) -> None:
     """3 specialist 共享 compute 白名单 (bi.* + skill.* + canvas.add_chart 等)."""
+    from bowhead_core.system_plugins import manifest_tool_names
+
     m = registry.get(name)
-    assert "bi_query" in m.tools.allow
-    assert "bi_schema" in m.tools.allow
+    # The Datarc Tools come from the built-in data-analysis Plugin, as for compute.
+    assert "builtin:data-analysis@1" in m.plugins
+    tools = manifest_tool_names(m)
+    assert {"bi_query", "bi_schema", "bi_concept_resolve", "tool_list_workspaces"} <= set(tools)
     # F5 (canvas-pipeline-fix): bi_attribute was removed from specialist allowlists; attribution uses
     # bi_fetch_rows + python_sandbox. Check only the remaining shared tools here.
     assert "bi_attribute" not in m.tools.allow

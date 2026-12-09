@@ -994,6 +994,13 @@ def test_production_tool_effect_specs_and_ticketed_catch_boundaries_are_exact() 
             "FIND_RESULTS",
             "TOOL_EFFECT_READ_ONLY",
         ),
+        # On-demand Team Tools (f388537250): load_team_tools adds Tools to the run's own view and writes nothing.
+        (
+            "team_tool_loading.py",
+            "spec",
+            "LOAD_TEAM_TOOLS_SCHEMA",
+            "TOOL_EFFECT_READ_ONLY",
+        ),
         # Visual self-check (796147bd0): view_file renders a file the run can read and stores nothing.
         (
             "visual_self_check.py",

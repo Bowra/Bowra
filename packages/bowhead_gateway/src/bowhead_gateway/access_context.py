@@ -137,6 +137,8 @@ async def require_space_lifecycle_without_authorization(
             "ws_access_denied:not_a_member",
             status.HTTP_403_FORBIDDEN,
         )
+    if workspace.get("deletion_pending"):
+        raise AccessContextError("workspace_deletion_pending", status.HTTP_409_CONFLICT)
     workspace_status = str(workspace.get("status") or "")
     if workspace_status == "archived":
         if operation is not SpaceOperation.READ_HISTORY:

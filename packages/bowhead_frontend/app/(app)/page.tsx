@@ -53,7 +53,8 @@ import { manualSubagentPayload, reviewSubagentPayload } from "@/lib/subagent-cre
 import { ComposerReferencePreview } from "@/components/chat/composer-reference-preview";
 import { ReferenceFollowUpQueue } from "@/components/chat/reference-follow-up-queue";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { sessionIdFromPath, setSessionPath } from "@/lib/session-path";
 import { useLocale, useTranslations } from "next-intl";
 
 import { useAuthRedirect } from "@/lib/auth/use-auth-redirect";
@@ -236,7 +237,7 @@ import {
   type PendingCancelRequest,
 } from "@/lib/composer-cancel-recovery";
 import { toast } from "@/lib/use-toast";
-import { useCopyDiagnosticsToastAction } from "@/components/error-notice";
+import { DiagnosticSessionContext, useCopyDiagnosticsToastAction } from "@/components/error-notice";
 import { clearSessionLoadFailure, sessionLoadFailedKey, showSessionLoadFailure } from "@/lib/session-load-error";
 import {
   abandonPendingSubmission,
@@ -872,10 +873,11 @@ function CanvasHomeInner() {
   const agentUseUnavailableText = tCreateAgent("agent_use_unavailable");
   const agentUseDraftPreservedText = tCreateAgent("agent_use_draft_preserved");
   const authSession = useOptionalAuthSession();
-  // #13 notification deep link: observe ?session= changes after soft navigation through this (outer layer already wraps Suspense).
+  // Notification deep links can change the session path without remounting the workbench.
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const router = useAppRouter();
-  // ② (bug 0708): picking a session from the rail (or restoring from ?session= on
+  // ② (bug 0708): picking a session from the rail (or restoring from a session path on
   // refresh) runs a chain of network round-trips (session detail → canvas → turn
   // replay → hydrate) with no UI feedback — the main area sat blank / on stale
   // content until hydrate landed. Track the session being loaded → loading skeleton.
@@ -1654,7 +1656,7 @@ function CanvasHomeInner() {
         const acceptedSessionId = canonicalComposerStartSessionId(controller.action);
         if (!acceptedSessionId) return true;
         const url = new URL(window.location.href);
-        url.searchParams.set("session", acceptedSessionId);
+        setSessionPath(url, acceptedSessionId);
         window.location.replace(url.toString());
         return true;
       } catch (error) {
@@ -1692,7 +1694,7 @@ function CanvasHomeInner() {
             && controller.scopeKey === composerDraftScopeKeyRef.current
           ) {
             const url = new URL(window.location.href);
-            url.searchParams.set("session", acceptedSessionId);
+            setSessionPath(url, acceptedSessionId);
             window.location.replace(url.toString());
           }
           return true;
@@ -1811,7 +1813,7 @@ function CanvasHomeInner() {
           // committed. Never discard that receipt: reopen the canonical
           // session under the current authenticated generation.
           const url = new URL(window.location.href);
-          url.searchParams.set("session", committedSessionId);
+          setSessionPath(url, committedSessionId);
           try {
             await clearPendingSubmission(
               submissionRecoveryScope,
@@ -1986,7 +1988,7 @@ function CanvasHomeInner() {
         await clearPendingSubmission(submissionRecoveryScope, clientSubmissionId);
         if (revisionTarget && composerDraftScopeKeyRef.current !== recoveryScopeKey) return false;
         const url = new URL(window.location.href);
-        url.searchParams.set("session", committedSessionId);
+        setSessionPath(url, committedSessionId);
         window.location.replace(url.toString());
         return true;
       }
@@ -2213,10 +2215,10 @@ function CanvasHomeInner() {
     });
   };
 
-  // First mount: restore the session from URL ?session=xxx — retain context after refresh.
+  // First mount: restore the session from the session path — retain context after refresh.
   const didHydrateFromUrl = useRef(false);
   // feedback-0713 #13: track the latest URL-initiated hydrate target (sid + report),
-  // preventing initial-mount and searchParams effects below from hydrating the same target twice, and preventing a leftover ?session=
+  // preventing initial-mount and searchParams effects below from hydrating the same target twice, and preventing a stale session path
   // from sending users back to an old session when activeSessionId clears (new conversation).
   const urlSessionReqRef = useRef<string | null>(null);
   // URL synchronization has a single owner: the effect below. New work only
@@ -2239,7 +2241,7 @@ function CanvasHomeInner() {
     if (didHydrateFromUrl.current) return;
     didHydrateFromUrl.current = true;
     const params = new URLSearchParams(window.location.search);
-    const sid = params.get("session");
+    const sid = sessionIdFromPath(window.location.pathname);
     lastWrittenUrlSessionRef.current = sid;
     if (sid) {
       const reportIntent = params.get("report") === "1";
@@ -2258,14 +2260,14 @@ function CanvasHomeInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // feedback-0713 #13: clicking "定时任务结果" in the notification center → router.push("/?session=…") is
+  // feedback-0713 #13: clicking "定时任务结果" in the notification center → router.push("/s/<id>/") is
   // soft navigation and does not remount this component → the initial-mount effect above does not rerun, so clicking the session did nothing. Observe
-  // searchParams changes; post-mount ?session= changes also use handlePickSessionFromUrl.
+  // both the path and the report query parameter after mounting.
   // Guard: only record when current sid + report intent echo the rail's own URL write;
   // skip a URL target already hydrating/handled.
   useEffect(() => {
     if (!didHydrateFromUrl.current) return; // The effect above handles first mount.
-    const sid = searchParams.get("session");
+    const sid = sessionIdFromPath(pathname ?? "");
     const reportIntent = searchParams.get("report") === "1";
     // A stale search-parameter snapshot can reopen a previous session after starting new work.
     //
@@ -2275,15 +2277,15 @@ function CanvasHomeInner() {
     // a transition, so this snapshot can still lag one tick). Clicking "新工作" clears activeSessionId to null;
     // this effect reruns and reads stale A, while the old guard checked `sid === resettingUrlSessionRef.current`
     // (only the session being closed = B). A ≠ B therefore **passes unblocked**, hydrating A; 2 seconds later,
-    // hydration resets activeSessionId to A, and the synchronization effect writes `?session=A` back to the URL.
+    // hydration resets activeSessionId to A, and the synchronization effect writes `/s/A/` back to the URL.
     //
     // With two sessions, stale hydration can request session A after the URL has already been cleared,
-    // then write `?session=A` back. Compare the current browser URL before accepting the snapshot.
+    // then write `/s/A/` back. Compare the current browser URL before accepting the snapshot.
     // ⚠ Cannot reproduce with only **one** session open: stale sid then equals the session being closed, and the old guard blocks it.
     //
     // Always use `window.location` as authoritative; delegate Ignore Any URL-Derived Session During Reset to
     // `resolveUrlSessionNav` (regression-locked there).
-    const liveSid = new URL(window.location.href).searchParams.get("session");
+    const liveSid = sessionIdFromPath(window.location.pathname);
     if (!liveSid) {
       // Canonical clean URL is now in place → reset period ends. Check the live URL, never a potentially stale snapshot.
       resettingUrlSessionRef.current = null;
@@ -2304,6 +2306,7 @@ function CanvasHomeInner() {
     // F5-#13: extract the guard into a pure function (lib/url-session-nav.ts) for regression locking — final
     // review P1's Repeated Clicks On The Same Notification Do Nothing came from this incorrect guard.
     const action = resolveUrlSessionNavAgainstLocation({
+      snapshotPath: pathname ?? "",
       snapshot: searchParams,
       location: window.location.href,
       activeSessionId,
@@ -2332,14 +2335,14 @@ function CanvasHomeInner() {
         : current);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, activeSessionId, reportLinkSessionId, reportOnlySessionId]);
+  }, [pathname, searchParams, activeSessionId, reportLinkSessionId, reportOnlySessionId]);
 
-  // activeSessionId changes → write URL query (without refresh) for rehydration on the next refresh.
+  // activeSessionId changes → write the session path (without refresh) for rehydration on the next refresh.
   useEffect(() => {
-    // Native history updates are observed by useSearchParams before React has
+    // Native history updates are observed by the router before React has
     // necessarily committed the matching state update. Ignore an effect from
     // that stale render, otherwise an explicit New work reset can briefly
-    // remove `session` and then write the old id straight back.
+    // remove the session path and then write the old id straight back.
     if (activeSessionIdRef.current !== activeSessionId) return;
     const url = new URL(window.location.href);
     const userSwitch = Boolean(
@@ -2347,7 +2350,7 @@ function CanvasHomeInner() {
         && pendingSessionScopedResultsResetRef.current === activeSessionId,
     );
     if (urlHasPendingForeignSession({
-      liveSid: url.searchParams.get("session"),
+      liveSid: sessionIdFromPath(url.pathname),
       activeSessionId,
       lastWrittenSid: lastWrittenUrlSessionRef.current,
       userSwitch,
@@ -2358,35 +2361,22 @@ function CanvasHomeInner() {
       userSwitch
       || (!activeSessionId && clearSessionUrlRef.current),
     );
-    if (activeSessionId) {
-      url.search = syncActiveSessionSearchParams({
-        current: url.searchParams,
-        activeSessionId,
-        reportLinkSessionId,
-        clearSessionScopedResults: resetSessionScopedResults,
-      }).toString();
-    } else {
-      if (
-        url.searchParams.has("session") &&
-        !clearSessionUrlRef.current
-      ) {
-        return;
-      }
-      url.search = syncActiveSessionSearchParams({
-        current: url.searchParams,
-        activeSessionId: null,
-        reportLinkSessionId: null,
-        clearSessionScopedResults: resetSessionScopedResults,
-      }).toString();
-    }
+    if (!activeSessionId && sessionIdFromPath(url.pathname) && !clearSessionUrlRef.current) return;
+    setSessionPath(url, activeSessionId);
+    url.search = syncActiveSessionSearchParams({
+      current: url.searchParams,
+      activeSessionId,
+      reportLinkSessionId,
+      clearSessionScopedResults: resetSessionScopedResults,
+    }).toString();
     const nextHistoryState = resetSessionScopedResults
       ? withoutResultsHistoryState(window.history.state)
       : window.history.state;
-    const resetUrlLanded = !activeSessionId && !url.searchParams.has("session");
+    const resetUrlLanded = !activeSessionId && !sessionIdFromPath(url.pathname);
     window.history.replaceState(
       // Next routing must see the URL written here: replaceState with Next's own history marker (`__NA`)
-      // does not synchronize useSearchParams, leaving its snapshot at an old `?session=`; later,
-      // deep-linking to that old value leaves the snapshot unchanged, so the effect above does not rerun (enter `?session=s2` → sidebar
+      // leaves the hooks on the old URL; later,
+      // deep-linking to that old value leaves the snapshot unchanged, so the effect above does not rerun (enter `/s/s2/` → sidebar
       // selects s3 → notification cannot reopen s2; after New Work, a deep link cannot reopen the previous session). Remove the marker so Next's
       // patch synchronizes routing and copies internal state back to this history entry.
       //
@@ -2402,7 +2392,7 @@ function CanvasHomeInner() {
     // No case fails if this line is omitted: it only acts when activeSessionId changes without user selection or URL hydration,
     // while the address bar remains at a session the page wrote earlier (still remembering the entry session would misclassify our own write
     // as external navigation and skip writing the URL). Existing entry paths cannot reach this state; keep it so the condition does not depend on coincidence.
-    lastWrittenUrlSessionRef.current = url.searchParams.get("session");
+    lastWrittenUrlSessionRef.current = sessionIdFromPath(url.pathname);
     if (
       activeSessionId
       && pendingSessionScopedResultsResetRef.current === activeSessionId
@@ -2410,10 +2400,10 @@ function CanvasHomeInner() {
       pendingSessionScopedResultsResetRef.current = null;
     }
     // Reset ends here: this code wrote the canonical clean URL — the fix's main path, not a fallback.
-    // The old implementation cleared this marker only when the ?session= effect above observed a clean URL; on the most common path
+    // The old implementation cleared this marker only when the URL effect above observed a clean URL; on the most common path
     // (start at `/`, select A then B in the sidebar → New Work; or click New Work twice), Next's snapshot is the same string before and after
     // this write, so that effect never reruns and the marker remains — all subsequent deep links (notifications, forward
-    // and back to ?session=) are swallowed as stale reset-period snapshots (two After New Work Deep-Link cases in e2e `sidebar-session-archive.spec.ts`
+    // and back to a session) are swallowed as stale reset-period snapshots (two After New Work Deep-Link cases in e2e `sidebar-session-archive.spec.ts`
     // lock this line). Once the clean URL is in place, comparison with the live URL blocks stale snapshots.
     if (resetUrlLanded) resettingUrlSessionRef.current = null;
     clearSessionUrlRef.current = false;
@@ -2749,7 +2739,7 @@ function CanvasHomeInner() {
       const editor = params.has("agent_draft") || (readSettingsCanvasTarget(params) && readSettingsCanvasSelection(params));
       setCanvasResultsSelected(!editor);
     }
-  });
+  }, pathname ?? "");
   const [documentReceipt, setDocumentReceipt] = useState<DocumentDraftCanvasPublication | null>(null);
   const draftChatEditEnabled = authSession?.me?.capabilities?.subagent_authoring?.draft_chat_edit === true;
   const unifiedDraftEnabled = authSession?.me?.capabilities?.subagent_authoring?.unified_draft === true;
@@ -3494,7 +3484,7 @@ function CanvasHomeInner() {
     if (workspace.loading || workspace.error || !activeWorkspaceId) return true;
     if (sendReadOnlyRef.current || contextMaintenance.busy || contextMaintenance.pending) return true;
     if (runner.running && runner.operationKind === "context_maintenance") {
-      setBanner(tChat("compact_context_busy"));
+      setBanner(tChat("compact_context_running_send"));
       return true;
     }
     if (submissionRecoveryScope && !submissionRecoveryChecked) return true;
@@ -3806,7 +3796,7 @@ function CanvasHomeInner() {
     const steerScopeKey = recoveredScopeKey ?? composerDraftScopeKeyRef.current;
     if (steerScopeKey !== composerDraftScopeKeyRef.current) return false;
     if (contextMaintenance.busy || contextMaintenance.pending || (runner.running && runner.operationKind === "context_maintenance")) {
-      setBanner(tChat("compact_context_busy"));
+      setBanner(tChat("compact_context_running_send"));
       return false;
     }
     const recoveredReference = recovered && "input_document" in recovered
@@ -4622,9 +4612,7 @@ function CanvasHomeInner() {
       activeSessionIdRef.current ?? runner.sessionId;
     if (!resettingSessionId) {
       try {
-        resettingSessionId = new URL(
-          window.location.href,
-        ).searchParams.get("session");
+        resettingSessionId = sessionIdFromPath(window.location.pathname);
       } catch {
         // State-backed ids remain authoritative when URL parsing is unavailable.
       }
@@ -4653,7 +4641,7 @@ function CanvasHomeInner() {
     cleanUrlNavigationRef.current = true;
     try {
       const viewSessionId = activeSessionIdRef.current;
-      const liveSessionId = () => new URL(window.location.href).searchParams.get("session");
+      const liveSessionId = () => sessionIdFromPath(window.location.pathname);
       const result = await resetToNewWork({
         confirmNavigation: Boolean(viewSessionId),
         // Users may press back again while confirmation is open: if the address bar now shows a session, do not overwrite that entry with `/`.
@@ -4666,6 +4654,7 @@ function CanvasHomeInner() {
       }
       if (outcome !== "restore-session-url" || !viewSessionId) return;
       const url = new URL(window.location.href);
+      setSessionPath(url, viewSessionId);
       url.search = syncActiveSessionSearchParams({
         current: url.searchParams,
         activeSessionId: viewSessionId,
@@ -4721,9 +4710,7 @@ function CanvasHomeInner() {
   const handleArchiveSession = async (sid: string) => {
     let urlSessionId: string | null = null;
     try {
-      urlSessionId = new URL(window.location.href).searchParams.get(
-        "session",
-      );
+      urlSessionId = sessionIdFromPath(window.location.pathname);
     } catch {
       // Page state remains the primary source when URL parsing is unavailable.
     }
@@ -4761,7 +4748,7 @@ function CanvasHomeInner() {
   const handleDeleteSession = async (sid: string) => {
     let urlSessionId: string | null = null;
     try {
-      urlSessionId = new URL(window.location.href).searchParams.get("session");
+      urlSessionId = sessionIdFromPath(window.location.pathname);
     } catch {
       // Page state remains the primary source when URL parsing is unavailable.
     }
@@ -4799,7 +4786,7 @@ function CanvasHomeInner() {
   const leaveSessionForSwitchedSpace = async () => {
     let urlSessionId: string | null = null;
     try {
-      urlSessionId = new URL(window.location.href).searchParams.get("session");
+      urlSessionId = sessionIdFromPath(window.location.pathname);
     } catch {
       // Page state remains the primary source when URL parsing is unavailable.
     }
@@ -5684,7 +5671,7 @@ function CanvasHomeInner() {
   // P2 batch 3: the report history numbers prior reports by these session ordinals so they match the topbar caption.
   const turnOrdinalsForReports = sessionTurnOrdinals(topbarTurnInput);
   // The listed entry of the open session (pin state for the session ⋯ menu); absent until the list knows it.
-  // A session being opened (URL ?session= or a list pick) that the runner has not shown yet. `loadingSid` is
+  // A session being opened (the session path or a list pick) that the runner has not shown yet. `loadingSid` is
   // cleared on success, hard failure and report-only/unavailable outcomes, so the skeleton cannot outlive the load.
   const pendingSessionId = loadingSid;
   const pendingSessionTitle = pendingSessionId
@@ -5836,6 +5823,7 @@ function CanvasHomeInner() {
       <CoachReceiptScopeContext.Provider value={authSession?.me?.id && authSession.me.team_id && activeWorkspaceId && activeSessionId
         ? { userId: authSession.me.id, teamId: authSession.me.team_id, workspaceId: activeWorkspaceId, sessionId: activeSessionId } : null}>
       <CoachOpenAgentEditorsContext.Provider value={openAgentEditors}>
+      <DiagnosticSessionContext.Provider value={activeSessionId ?? null}>
       {banner ? <div className="v2-banner">{banner}</div> : null}
       {canvasSaveBlockObject ? (
         <div className="v2-banner v2-banner--actions" role="alert">
@@ -6131,6 +6119,7 @@ function CanvasHomeInner() {
           onConfirm={(title) => void submitTopbarRename(renamingSessionId, title)}
         />
       ) : null}
+      </DiagnosticSessionContext.Provider>
       </CoachOpenAgentEditorsContext.Provider>
       </CoachReceiptScopeContext.Provider>
       </SessionTurnOrdinalsContext.Provider>

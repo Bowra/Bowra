@@ -4026,7 +4026,10 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         return;
       }
       const references = overviewValidation?.readiness?.rows || [];
+      // Only catalog models can lose a capability here. Knowledge-base models outside the catalog are declared in
+      // `kb.models` (readiness reads that declaration too) and this editor does not list them.
       const affected = references.filter((row) => row.provider_id === connect.providerId
+        && previousModels.some((model) => model.id === row.model_id)
         && !(replacement && row.model_id === replacement.oldId)
         && !chatRows.some((model) => model.id === row.model_id && model.caps.includes(row.capability)));
       if (affected.length) {

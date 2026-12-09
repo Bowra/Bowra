@@ -30,7 +30,7 @@ MARKETPLACE_SEARCH_TEXT: dict[str, dict[str, str]] = {
         "zh-CN": "配置智能体",
         "de-DE": "Konfigurationsagent",
         "fr-FR": "Agent de configuration",
-        "es-ES": "Configuration Agent",
+        "es-ES": "Agent de configuración",
     },
     "system_configuration_agent_summary": {
         "en-US": "Explain and adjust available personal, Space and Team settings with your permissions.",

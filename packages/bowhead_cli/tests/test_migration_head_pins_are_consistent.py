@@ -44,7 +44,6 @@ EXEMPT = {
     # Per-revision upgrade tests: each imports or stamps its own migration's revision and parent.
     "packages/bowhead_core/tests/test_ordinary_multi_helper.py",
     "packages/bowhead_gateway/tests/test_alembic_model_runtime_parameters.py",
-    "packages/bowhead_core/tests/test_observed_continuation_migration.py",
     # Upgrades from the parent of `0179_account_deletion` to seed rows that predate account deletion.
     "packages/bowhead_core/tests/test_account_deletion.py",
 }

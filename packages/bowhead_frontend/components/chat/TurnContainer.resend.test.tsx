@@ -28,8 +28,8 @@ function turn(reasonCode?: string, recoveryAction?: RecoveryAction): TurnRunnerS
   return {
     user: "计算 ROE", intent: null, complexity: null, chips: [], answer: "结果", artifact: null, source: null,
     summary: null, traceSteps: [], turnId: "t_reference", sessionId: "s1", sessionTitle: null,
-    running: false, started: true, messages: [], userAttachments: [], thinking: "", thinkingLength: 0,
-    lastThinkingHintAttachedAt: "", clarifications: [], createToolOpen: null, subagentCreatorOpen: null,
+    running: false, started: true, messages: [], userAttachments: [],
+    clarifications: [], createToolOpen: null, subagentCreatorOpen: null,
     solidifyOpen: null, plan: null,
     errorReason: reasonCode ? { source: "turn_failed", reasonCode, recoveryAction } : null,
     terminalStatus: reasonCode ? "failed" : "completed",

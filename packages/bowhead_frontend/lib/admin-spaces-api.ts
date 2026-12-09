@@ -15,6 +15,12 @@ export interface TeamSpaceRow {
   created_at: string;
   updated_at: string;
   revision: number;
+  can_permanently_delete?: boolean;
+  deletion_pending?: boolean;
+  deletion_retrying?: boolean;
+  deletion_retry?: { code: string; next_attempt_at: string };
+  deletion_restore_blocked?: boolean;
+  deletion_failure?: { code: string; eligible_at?: string };
 }
 
 /** One person in a Space's roster, as Team governance reads it: their Space role and their Team role. */
@@ -143,4 +149,9 @@ export function restoreTeamSpace(
       }),
     },
   );
+}
+
+
+export function permanentlyDeleteTeamSpace(workspaceId: string): Promise<{ status: "pending" | "completed" }> {
+  return request(`/api/v1/admin/spaces/${encodeURIComponent(workspaceId)}/permanent-delete`, { method: "POST" });
 }

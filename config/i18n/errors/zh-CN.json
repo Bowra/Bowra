@@ -634,7 +634,7 @@
   "workspace_access_denied": "你已无法访问该空间，请返回空间列表或联系空间管理员。",
   "workspace_admin_or_creator_required": "只有资源创建者、空间管理员或团队管理员可以执行此操作。",
   "workspace_admin_required": "只有空间管理员或团队管理员可以执行此操作。",
-  "workspace_archived": "当前空间已归档，只能查看历史内容，不能发送新消息。",
+  "workspace_archived": "此空间已归档，当前为只读。请先恢复空间，再修改设置或发送新消息。",
   "workspace_member_not_found": "该成员已不在当前空间中，请刷新空间成员列表。",
   "workspace_member_role_required": "当前账号只有查看权限，请联系空间管理员授予成员权限。",
   "workspace_not_found": "找不到该空间，可能已被归档或不属于当前团队；请刷新空间列表。",

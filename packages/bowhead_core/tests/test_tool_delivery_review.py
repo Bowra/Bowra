@@ -791,6 +791,39 @@ def test_a_partial_delegation_supports_what_its_helper_delivered(monkeypatch: py
     assert named_delivery_gaps(payload["delivery_review"], calls) == ["Sort stores by province"]
 
 
+def test_a_partial_delegation_without_named_gaps_is_cited_with_leads_own_gaps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """B3: the helper declared partial without a trusted review; Lead lists the missing items from its summary."""
+    from bowhead_core.tool_delivery_review import _review_call_context, named_delivery_gaps
+
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "1")
+    calls = [_delegation(unfulfilled=[])]
+    calls[0].result["partial_delivery"]["gaps_named"] = False
+    assert _review_call_context(calls)["failed_calls"][0]["citable"] is True
+    assert _review_call_context(calls)["failed_calls"][0]["unfulfilled"] == []
+    assert "when it is empty, its summary and caveats state them" in review_guidance(calls)
+    review = validate_delivery_review(_delegation_review(), calls)
+    assert review.valid and not review.complete, review.problems
+    # The answer's notice names Lead's own unfulfilled requirement, not every requirement as unconfirmed.
+    assert named_delivery_gaps(_delegation_review(), calls) == ["Sort stores by province"]
+
+
+def test_helper_completion_field_says_how_a_partial_return_is_read() -> None:
+    from bowhead_core.tool_delivery_review import LeadDeliveryReview, terminal_review_schema
+    from bowhead_core.tool_registry import ToolSchema
+
+    helper = terminal_review_schema(
+        ToolSchema(
+            name="subagent_return", description="", input_schema={"type": "object", "properties": {"payload": {"type": "object", "properties": {}}}}
+        ),
+        "payload",
+    )
+    completion = helper.input_schema["properties"]["payload"]["properties"]["completion"]["description"]
+    assert "A partial return names its gaps in delivery_review" in completion
+    assert "Without a review, Lead reads your summary and caveats" in completion
+    lead = LeadDeliveryReview().tool_spec().schema.input_schema["properties"]["payload"]["properties"]
+    assert "completion" not in lead
+
+
 @pytest.mark.parametrize(
     ("case", "problem"),
     [
@@ -820,6 +853,20 @@ def test_gaps_are_named_only_when_no_other_failure_is_left_unfulfilled() -> None
     assert named_delivery_gaps(review, calls) == []
     pure_gap = {"requirements": [{"requirement": "Profit\nneeds costs", "status": "unfulfilled", "evidence_call_ids": []}], "issues": []}
     assert named_delivery_gaps(pure_gap, []) == ["Profit needs costs"]
+
+
+@pytest.mark.parametrize(("tool", "named"), [("kb_search", True), ("web_fetch", True), ("send_email", False), ("teammcp.crm_lookup", False)])
+def test_a_failed_read_leaves_its_gap_named(tool: str, named: bool) -> None:
+    """116 Turn an observed task: a gap resting on failed kb_search calls was listed as unconfirmed; a failed read changed nothing."""
+    from bowhead_core.tool_delivery_review import named_delivery_gaps
+
+    calls = [ToolInvocation(tool, {}, call_id="lookup", error="AttributeError: 'NoneType' object has no attribute 'rerank'")]
+    review = {
+        "requirements": [{"requirement": "Brand ratings from social media", "status": "unfulfilled", "evidence_call_ids": []}],
+        "issues": [{"call_id": "lookup", "resolution": "unfulfilled", "evidence_call_ids": [], "explanation": "The search failed."}],
+    }
+    assert validate_delivery_review(review, calls).valid
+    assert named_delivery_gaps(review, calls) == (["Brand ratings from social media"] if named else [])
 
 
 def test_the_named_gaps_notice_follows_the_answer_language() -> None:

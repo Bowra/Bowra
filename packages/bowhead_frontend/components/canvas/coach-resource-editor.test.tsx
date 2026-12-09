@@ -13,6 +13,7 @@ vi.mock("@/components/skill-drawer", () => ({ SkillDrawer: () => {
   return <textarea aria-label="Original editor" value={text} onChange={(event) => setText(event.target.value)} />;
 } }));
 vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/components/capabilities/plugin-editor-form", () => ({ PluginEditorForm: () => <div data-testid="plugin-form" /> }));
 afterEach(() => vi.clearAllMocks());
 const object: CoachResourceObject = { key: "original", incarnation: "incarnation", title: "", editorRef: { current: null },
   pointer: { requestId: "a".repeat(32), userId: "u_owner", teamId: "team_original", workspaceId: "ws_original", sessionId: "s_original", turnId: "t_original",
@@ -47,4 +48,13 @@ it("clears the original editor on current access denial", async () => {
   act(() => select(false)); act(() => select(true));
   await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   expect(title).toHaveBeenLastCalledWith("");
+});
+
+it("names a Plugin's state as its detail page does", async () => {
+  const plugin = { id: "tcap_original", name: "Original Plugin", status: "disabled", tool_refs: [], skill_grants: [] };
+  const pluginObject = { ...object, pointer: { ...object.pointer, reference: { kind: "plugin", source_kind: "team", id: plugin.id, revision: "1" } } } as unknown as CoachResourceObject;
+  vi.mocked(readCoachResourceEditor).mockResolvedValue({ reference: pluginObject.pointer.reference, editor_kind: "plugin", title: plugin.name, target: { kind: "plugin", plugin }, read_only: false } as unknown as Projection);
+  renderIntl(<CoachResourceEditor object={pluginObject} active onClose={vi.fn()} onActivate={vi.fn()} onTitle={vi.fn()} onReturn={vi.fn()} />);
+  await screen.findByTestId("plugin-form");
+  expect(screen.getByRole("status").textContent).toBe("团队已关闭");
 });

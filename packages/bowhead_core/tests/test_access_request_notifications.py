@@ -55,10 +55,10 @@ def test_access_requested_reaches_routed_approvers_as_action_required(tmp_path):
 
 def test_access_decided_requester_no_label(tmp_path):
     svc, store = _svc(tmp_path)
-    item = _run(svc.emit_access_decided(_req(status="approved", decided_by="u_alice"), approved=True, action_url="/?session=s1"))
+    item = _run(svc.emit_access_decided(_req(status="approved", decided_by="u_alice"), approved=True, action_url="/s/s1/"))
     assert item.type == "access_request_decided"
     assert item.body is None  # anti-fishing: no resource label
-    assert item.action_url == "/?session=s1"  # direct link in
+    assert item.action_url == "/s/s1/"  # direct link in
     # decided notification is NOT action-required (informational)
     assert _run(store.notification_count(user_id="u_bob")).action_required == 0
 

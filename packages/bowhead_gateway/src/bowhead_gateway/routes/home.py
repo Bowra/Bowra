@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
 from bowhead_core.notification_service import SCHEDULED_TASKS_PATH
+from bowhead_core.session_path import session_path
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
@@ -222,7 +223,7 @@ async def _collect_active_turns(
                 engine="chat",
                 nativeStatus=turn.status,
                 title=title[:120],
-                actionUrl=f"/?session={quote(session.id, safe='')}",
+                actionUrl=session_path(session.id),
                 sessionId=session.id,
                 startedAt=turn.started_at,
                 updatedAt=session.last_active_at,
@@ -349,7 +350,7 @@ async def _collect_reports(
             id=f"report:{row['id']}",
             kind="report",
             title=_report_title(row),
-            actionUrl=f"/?session={quote(str(row['session_id']), safe='')}&report=1",
+            actionUrl=session_path(str(row["session_id"])) + "?report=1",
             sessionId=str(row["session_id"]),
             createdAt=str(row.get("created_at") or ""),
             updatedAt=str(row.get("updated_at") or row.get("created_at") or ""),
@@ -400,7 +401,7 @@ async def _collect_deliverables(
                 kind="deliverable",
                 title=artifact.filename,
                 format=suffix,
-                actionUrl=f"/?session={quote(session.id, safe='')}",
+                actionUrl=session_path(session.id),
                 sessionId=session.id,
                 createdAt=artifact.created_at,
                 updatedAt=artifact.created_at,

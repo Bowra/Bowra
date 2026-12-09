@@ -62,11 +62,11 @@ test(`${runtimeLimit ? "Step limit" : "Model failure"} cause and advice survive 
   await composer.locator("textarea").fill(question);
   await composer.locator(".v2-send-btn").click();
   await assertFailure();
-  await expect(page).toHaveURL(new RegExp(`session=${sessionId}`));
+  await expect(page).toHaveURL(new RegExp(`/s/${sessionId}/`));
   await page.reload();
   await assertFailure();
   await page.goto("/");
-  await page.goto(`/?session=${sessionId}`);
+  await page.goto(`/s/${sessionId}/`);
   await assertFailure();
   expect(sends).toBe(1);
 });

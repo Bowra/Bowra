@@ -107,6 +107,7 @@ export function SpacePicker({ compact = true }: Props) {
   );
   const showSearch = ws.items.length > 8;
   const listed = ws.loading ? [] : visibleItems;
+  const settingsSpace = !ws.loading && !ws.error ? activeSpace : undefined;
   // Use the unfiltered list: search is empty on opening, so both match. Following filtered results would, on every keystroke,
   // make list navigation refocus the current space, pulling focus out of the search field.
   const activeIndex = ws.loading ? -1 : ws.items.findIndex((w) => w.id === ws.activeId);
@@ -116,7 +117,7 @@ export function SpacePicker({ compact = true }: Props) {
     onOpenChange: setOpen,
     placement: SPACE_PICKER_PLACEMENT,
     ...spacePickerMenuOptions(compact),
-    selectedIndex: activeIndex < 0 ? null : activeIndex,
+    selectedIndex: activeIndex < 0 ? null : activeIndex + Number(Boolean(settingsSpace)),
   });
 
   return (
@@ -175,45 +176,47 @@ export function SpacePicker({ compact = true }: Props) {
           {!ws.loading && showSearch && (
             <MenuSearchInput label={t("search_placeholder")} value={query} onChange={setQuery} />
           )}
-          {!ws.loading && ws.items.length > 0 && visibleItems.length === 0 && (
-            <div className="legacy-menu-space-note">
-              {t("no_matches")}
-            </div>
-          )}
-          {listed.map((w) => {
-            const active = w.id === ws.activeId;
-            return (
-              <SpaceMenuItem key={w.id} active={active} onSelect={() => {
-                if (active) return;
-                void confirmCanvasNavigation().then((allowed) => { if (allowed) ws.setActiveId(w.id); });
-              }}>
-                <div className="legacy-menu-space-title">
-                  <span className="legacy-menu-space-name">
-                    {w.name || `Space ${w.id}`}
-                  </span>
-                  {/* U13: de-emphasize the raw workspace id — short faint suffix, full id on hover */}
-                  <span title={w.id} className="legacy-menu-space-id">
-                    {w.id.length > 8 ? `#…${w.id.slice(-6)}` : `#${w.id}`}
-                  </span>
-                </div>
-                {w.desc ? (
-                  <div
-                    className="legacy-menu-space-desc"
-                    // Behavior batch A: descriptions on spaces make narrow menus use a bottom sheet.
-                    {...{ [MENU_DESCRIPTION_ATTR]: "" }}
-                  >
-                    {w.desc}
-                  </div>
-                ) : null}
-              </SpaceMenuItem>
-            );
-          })}
-          {activeSpace && !ws.loading && !ws.error ? <>
-            <div role="separator" className="ui-row-menu-sep" />
-            <MenuSubmenu label={t("more_settings")} className="app-floating-menu-item">
-              <SpaceSettingsItems key={activeSpace.id} space={activeSpace} onLeave={() => setLeaveTarget(activeSpace)} />
+          {settingsSpace ? <>
+            <MenuSubmenu label={t("current_space_settings")} className="app-floating-menu-item">
+              <SpaceSettingsItems key={settingsSpace.id} space={settingsSpace} onLeave={() => setLeaveTarget(settingsSpace)} />
             </MenuSubmenu>
+            <div role="separator" className="ui-row-menu-sep" />
           </> : null}
+          <div className="v2-ws-picker-list">
+            {!ws.loading && ws.items.length > 0 && visibleItems.length === 0 && (
+              <div className="legacy-menu-space-note">
+                {t("no_matches")}
+              </div>
+            )}
+            {listed.map((w) => {
+              const active = w.id === ws.activeId;
+              return (
+                <SpaceMenuItem key={w.id} active={active} onSelect={() => {
+                  if (active) return;
+                  void confirmCanvasNavigation().then((allowed) => { if (allowed) ws.setActiveId(w.id); });
+                }}>
+                  <div className="legacy-menu-space-title">
+                    <span className="legacy-menu-space-name">
+                      {w.name || `Space ${w.id}`}
+                    </span>
+                    {/* U13: de-emphasize the raw workspace id — short faint suffix, full id on hover */}
+                    <span title={w.id} className="legacy-menu-space-id">
+                      {w.id.length > 8 ? `#…${w.id.slice(-6)}` : `#${w.id}`}
+                    </span>
+                  </div>
+                  {w.desc ? (
+                    <div
+                      className="legacy-menu-space-desc"
+                      // Behavior batch A: descriptions on spaces make narrow menus use a bottom sheet.
+                      {...{ [MENU_DESCRIPTION_ATTR]: "" }}
+                    >
+                      {w.desc}
+                    </div>
+                  ) : null}
+                </SpaceMenuItem>
+              );
+            })}
+          </div>
           {listed.length > 0 ? (
             <MenuKeyHints
               hints={[

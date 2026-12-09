@@ -11,14 +11,14 @@ afterEach(() => {
 
 describe("agent draft URL handoff", () => {
   it("keeps a server draft addressable across reload without losing the active session", () => {
-    window.history.replaceState(null, "", "/?session=s_1#canvas");
+    window.history.replaceState(null, "", "/s/s_1/#canvas");
 
     showAgentCreationDraftInUrl("sad_abc123");
     expect(window.location.href).toContain("session=s_1&agent_draft=sad_abc123#canvas");
     expect(agentCreationDraftId(new URLSearchParams(window.location.search))).toBe("sad_abc123");
 
     showAgentCreationDraftInUrl(null);
-    expect(window.location.href).toContain("/?session=s_1#canvas");
+    expect(window.location.href).toContain("/s/s_1/#canvas");
   });
 
   it("ignores invalid draft ids from the URL", () => {

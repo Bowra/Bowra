@@ -14,6 +14,7 @@ Security:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import secrets
 import time
@@ -26,7 +27,7 @@ from bowhead_core._email_utils import mask_email
 from bowhead_core.audit_actions import AuditAction
 from bowhead_core.entitlements import EntitlementDenied
 from bowhead_core.new_user_defaults import seed_new_user_settings
-from bowhead_core.space_governance import SpaceGovernanceError, member_import_space_check, normalize_space_role
+from bowhead_core.space_governance import MAX_INITIAL_INVITE_SPACES, SpaceGovernanceError, member_import_space_check, normalize_space_role
 from bowhead_core.sqlite_domain_runtime import connect as diagnostic_connect
 from bowhead_core.user_store import (
     TeamOwnerTransferError,
@@ -114,7 +115,7 @@ class TeamInviteBody(BaseModel):
     assignment_mode: Literal["spaces", "team_only"] | None = None
     initial_workspace_grants: list[WorkspaceGrantBody] = Field(
         default_factory=list,
-        max_length=20,
+        max_length=MAX_INITIAL_INVITE_SPACES,
     )
 
     @field_validator("email")
@@ -383,12 +384,10 @@ async def _invite_team_member(
         public_entry_id=None,
     )
     if preview:
-        pending = await store.get_active_team_invite_by_email(caller.team_id, body.email)
-        workspace_ids = {grant.workspace_id for grant in body.initial_workspace_grants}
-        if pending is not None:
-            workspace_ids.update(grant["workspace_id"] for grant in await store.list_team_invite_workspace_grants(pending["id"]))
-        if len(workspace_ids) > 20:
-            raise HTTPException(422, {"code": "too_many_initial_workspace_grants"})
+        try:
+            await store.check_initial_invite_space_limit(caller.team_id, body.email, {grant.workspace_id for grant in body.initial_workspace_grants})
+        except SpaceGovernanceError as exc:
+            raise HTTPException(422, {"code": exc.code}) from exc
         return {"method": "preview"}
 
     invite_id = _id("oinv")
@@ -543,6 +542,7 @@ async def import_team_members(
     store: UserStore = Depends(_store),
     space_checks: list[str] | None = Query(default=None, max_length=MAX_ROWS),
     space_role: str | None = Query(default=None),
+    creation_nonce: str | None = Query(default=None, pattern=r"^[a-f0-9]{32}$"),
 ) -> dict:
     from bowhead_gateway.space_assignment_notifications import resolve_space_assignment_if_ready
 
@@ -582,8 +582,21 @@ async def import_team_members(
         else:
             groups.setdefault(row.email, []).append(row)
 
-    if space_checks is not None and len(space_checks) != len(groups):
+    if (space_checks is not None and len(space_checks) != len(groups)) or (not preview and creation_nonce and space_checks is None):
         raise HTTPException(422, {"code": "import_spaces_changed"})
+    if preview:
+        creation_nonce = secrets.token_hex(16)
+    planned_spaces: dict[str, tuple[str, str]] = {}
+    if creation_nonce:
+        file_digest = hashlib.sha256(data).hexdigest()
+        prefix = f"{team_id}:{caller.id}:{role}:{creation_nonce}:{file_digest}:"
+        for entries in groups.values():
+            for entry in entries:
+                for space in entry.spaces:
+                    if space.key and not space.key.startswith("ws_") and space.key not in planned_spaces:
+                        workspace_id = "ws_" + hashlib.sha256((prefix + space.key).encode()).hexdigest()[:12]
+                        planned_spaces[space.key] = (space.name, workspace_id)
+    planned_names: set[str] = set()
     preview_checks: list[str] = []
     entitlements = getattr(request.app.state, "entitlements", None)
     max_seats = (await entitlements.get(team_id)).max_seats if entitlements is not None else team.max_seats
@@ -630,6 +643,7 @@ async def import_team_members(
                 space_alternatives=space_alternatives,
                 expected_space_check=space_checks[group_index] if not preview and space_checks is not None else None,
                 space_role=role,
+                planned_spaces=planned_spaces or None,
             )
             if preview and method in {"created", "joined", "invited"} and max_seats is not None:
                 if initial_seats + counts["created"] + counts["joined"] >= max_seats:
@@ -640,8 +654,6 @@ async def import_team_members(
                     for status, workspace_id in spaces.values()
                     if status == "space_invited" and workspace_id is not None
                 ]
-                if len(grants) > 20:
-                    raise HTTPException(422, {"code": "too_many_initial_workspace_grants"})
                 invite = await _invite_team_member(
                     TeamInviteBody(email=email, assignment_mode="spaces" if grants else "team_only", initial_workspace_grants=grants),
                     request,
@@ -684,8 +696,11 @@ async def import_team_members(
             preview_checks.append(member_import_space_check(spaces, role))
         counts[method if successful else "errors"] += 1
         if successful:
-            counts["spaces"] += sum(status in {"space_added", "space_invited"} for status, _ in spaces.values())
-            counts["skipped_spaces"] += sum(status not in {"space_added", "space_existing", "space_invited"} for status, _ in spaces.values())
+            planned_names.update(planned_spaces[key][0] for key, (status, _) in spaces.items() if status == "space_planned")
+            counts["spaces"] += sum(status in {"space_added", "space_invited", "space_planned"} for status, _ in spaces.values())
+            counts["skipped_spaces"] += sum(
+                status not in {"space_added", "space_existing", "space_invited", "space_planned"} for status, _ in spaces.values()
+            )
         seen: set[str] = set()
         for entry in entries:
             literal = entry.literal_space
@@ -713,7 +728,11 @@ async def import_team_members(
             results[entries[0].line]["invite_url"] = invite_url
 
     response.headers["Cache-Control"] = "no-store"
-    return {"counts": counts, "rows": list(results.values()), **({"space_checks": preview_checks} if preview else {})}
+    return {
+        "counts": counts,
+        "rows": list(results.values()),
+        **({"space_checks": preview_checks, "creation_nonce": creation_nonce, "planned_spaces": sorted(planned_names)} if preview else {}),
+    }
 
 
 @router.get("/api/v1/admin/members/invites")
@@ -1041,6 +1060,7 @@ async def list_member_workspace_grants(
         "items": await store.list_team_workspace_grants_for_user(
             team_id=caller.team_id,
             user_id=target_user_id,
+            status="all",
         ),
     }
 
@@ -1174,6 +1194,12 @@ async def deactivate_member(
     caller: User = Depends(_REQUIRE_TEAM_ADMIN_OR_CREATOR),
     store: UserStore = Depends(_store),
 ) -> dict:
+    return await remove_managed_team_member(target_user_id, request, caller, store)
+
+
+async def remove_managed_team_member(
+    target_user_id: str, request: Request, caller: User, store: UserStore, *, preserve_identity: bool = False
+) -> dict:
     """Remove another member from the caller's team and free that team's licensed seat.
 
     INV-2 (entitlement ≠ authz): this is an authz'd write bound to ``caller.team_id``, independent of any
@@ -1197,7 +1223,7 @@ async def deactivate_member(
     if target_user_id == caller.id:
         raise HTTPException(422, {"code": "cannot_self_deactivate"})
 
-    delete_identity = getattr(request.app.state, "deployment_mode", "local") == "local"
+    delete_identity = not preserve_identity and getattr(request.app.state, "deployment_mode", "local") == "local"
     if delete_identity:
         cleanup_task = getattr(request.app.state, "account_deletion_task", None)
         if getattr(request.app.state, "account_deletion_service", None) is None or cleanup_task is None or cleanup_task.done():

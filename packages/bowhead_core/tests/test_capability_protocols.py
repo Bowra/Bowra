@@ -44,6 +44,16 @@ def test_data_protocol_requires_the_data_tool() -> None:
     assert "# Delivery protocol" in without_data
 
 
+def test_only_limits_the_block_to_the_listed_modules_that_the_tools_select() -> None:
+    """compute's path: the block keeps only its Plugin's modules, and `only` never adds an unselected module."""
+    full = _headings(render_capability_protocols(_DATA_AGENT))
+    assert len(full) > 1, "positive control: these Tools select more than one module"
+    only_data = render_capability_protocols(_DATA_AGENT, only=("data-query-datarc-protocol@1",))
+    assert _headings(only_data) == {"# Data query protocol"}
+    assert render_capability_protocols(_DATA_AGENT, only=()) == ""
+    assert render_capability_protocols(["add_chart", "subagent_return"], only=("data-query-datarc-protocol@1",)) == ""
+
+
 def test_no_canvas_tools_means_no_protocol_at_all() -> None:
     """最硬的正对照：既不取数也不上画布 ⇒ 空串，调用方整段省略。"""
     assert render_capability_protocols(["kb_search", "subagent_return"]) == ""

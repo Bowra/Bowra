@@ -283,16 +283,29 @@ async def test_a_partial_helper_carries_the_gaps_of_its_accepted_review(collab, 
     assert result.reviewed_gaps == (("Sort stores by province",) if valid else None)
 
 
-@pytest.mark.parametrize("case", ["citable", "unreviewed", "complete"])
-async def test_the_spawn_result_names_a_partial_helper_gaps_and_is_not_delivered_directly(case):
+_CHAT_PAYLOAD = {"delivery_surface": "chat", "exec_summary": "The store table is delivered."}
+
+
+@pytest.mark.parametrize(
+    ("case", "payload", "expected"),
+    [
+        ("citable", _CHAT_PAYLOAD, {"unfulfilled": ["Sort stores by province"]}),
+        # B3: a partial return without a trusted review still delivered; its gaps are in its summary and caveats.
+        ("unreviewed", _CHAT_PAYLOAD, {"unfulfilled": [], "gaps_named": False}),
+        ("complete", _CHAT_PAYLOAD, None),
+        ("unreviewed_nothing_delivered", {"exec_summary": ""}, None),
+        ("unreviewed_bail", {"exec_summary": "", "error": {"kind": "domain_mismatch", "message": "No province field."}}, None),
+    ],
+)
+async def test_the_spawn_result_names_a_partial_helper_gaps_and_is_not_delivered_directly(case, payload, expected):
     class Child:
         async def run(self, **kwargs):
             return SubagentResult(
                 profile="compute",
                 subagent_id="sub_child",
                 ok=True,
-                final_answer="The store table is delivered.",
-                payload={"delivery_surface": "chat", "exec_summary": "The store table is delivered."},
+                final_answer="The store table is delivered." if payload is _CHAT_PAYLOAD else "",
+                payload=dict(payload),
                 completion="complete" if case == "complete" else "partial",
                 ordinary_completion_reason="completed",
                 reviewed_gaps=("Sort stores by province",) if case == "citable" else None,
@@ -306,8 +319,11 @@ async def test_the_spawn_result_names_a_partial_helper_gaps_and_is_not_delivered
     )
     invocation = await registry.execute("subagent_spawn", {"profile": "compute", "task": "Store table", "delegation_role": "primary"}, context)
     assert invocation.error is None
-    assert invocation.result.get("partial_delivery") == ({"unfulfilled": ["Sort stores by province"]} if case == "citable" else None)
+    if case.startswith("unreviewed_"):  # The ok=true delivery branch, which a bail or an empty delivery leaves uncitable.
+        assert invocation.result["ok"] is True and (invocation.result.get("delivered") == "none" or invocation.result.get("bail")), invocation.result
+    assert invocation.result.get("partial_delivery") == expected
     assert ("partial_delivery.unfulfilled" in invocation.result.get("directive", "")) is (case == "citable")
+    assert ("without a validated list of what is missing" in invocation.result.get("directive", "")) is (case == "unreviewed")
     assert ("_chat_direct_delivery" in invocation.result) is (case == "complete"), "Lead reviews a partial helper answer"
 
 
@@ -370,7 +386,8 @@ async def test_a_helper_that_closes_in_plain_text_reviews_its_failed_call(collab
     monkeypatch.setitem(PROFILES, "compute", replace(profile, tool_whitelist=tuple(t for t in profile.tool_whitelist if t != "subagent_return")))
     harness = RunnerFixture(collab, provider)
     harness.register("probe", save)
-    result = await harness.run(collab.requester, exact=False, context_changes={"role": "analyst"})
+    # The spawning context keeps Lead's role; each helper call is dispatched as analyst (116, 2026-12-07).
+    result = await harness.run(collab.requester, exact=False, context_changes={"role": "lead"})
     assert not harness.provider.failures, harness.provider.failures
     assert corrections and "Call review_delivery alone" in corrections[0] and "terminal payload" not in corrections[0]
     assert result.ok

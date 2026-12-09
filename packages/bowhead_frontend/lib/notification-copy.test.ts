@@ -51,7 +51,7 @@ describe("localizeNotification", () => {
       title: "访问申请未通过",
       body: "管理者附言：请用对外版",
     });
-    expect(localizeNotification(decided({ outcome: "approved" }, "/?session=s1"), tEn, "en-US")).toEqual({
+    expect(localizeNotification(decided({ outcome: "approved" }, "/s/s1/"), tEn, "en-US")).toEqual({
       title: "Access request approved",
       body: "A manager approved your request. You can open it now.",
     });

@@ -80,7 +80,6 @@ function mount(archivedTurns: ArchivedTurn[]) {
           artifact: null, source: null, summary: null, traceSteps: [],
           turnId: null, sessionId: "s_dup", sessionTitle: null,
           running: false, started: true, messages: [], userAttachments: [],
-          thinking: "", thinkingLength: 0, lastThinkingHintAttachedAt: "",
           clarifications: [], createToolOpen: null, subagentCreatorOpen: null,
           solidifyOpen: null, plan: null, archivedTurns,
         } as unknown as TurnRunnerState

@@ -168,11 +168,9 @@
 .listGroupToggle {
   display: flex;
   flex: 1 1 auto;
-  flex-wrap: wrap;
-  /* Lines sit in the middle of the 40 px head, level with 全选 beside it. */
-  align-content: center;
+  /* The chevron and the text sit in the middle of the 40 px head, level with 全选 beside it. */
   align-items: center;
-  gap: 2px 8px;
+  gap: 8px;
   min-width: 0;
   min-height: 40px;
   padding: 0;
@@ -185,6 +183,14 @@
 }
 .listGroupToggle:disabled {
   cursor: default;
+}
+/* Title and counts wrap under the title, not under the chevron. */
+.listGroupText {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
 }
 .listGroupTitle {
   font-weight: 600;

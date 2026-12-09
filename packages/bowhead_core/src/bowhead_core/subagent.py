@@ -27,7 +27,7 @@ import logging
 import os
 import re
 import time
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
@@ -39,6 +39,7 @@ from bowhead_router.retry import RetryNotice, attempt_fits, retry_observer_scope
 from bowhead_router.runtime_notes import (
     FINAL_REPLY_REVIEW_NOTE_NAME,
     OUTPUT_RECOVERY_STATE_NAME,
+    RETURN_REVIEW_NOTE_NAME,
     RUN_FILES_NOTE_NAME,
     RUNTIME_CORRECTION_NOTE_NAME,
     VISUAL_VIEW_NOTE_NAME,
@@ -80,7 +81,12 @@ from bowhead_core.agents.capability_protocols import render_capability_protocols
 # bi-hitl-cleanup B3 (2026-05-21): removed `is_clarification_sentinel` import.
 # Batch 2 (workspace-space-split): import REVIVED; c4 reintroduces a legitimate Shape-2 producer
 # (tool_context_select dispatch-gate sentinel), restoring loop break (see comment at :2246).
-from bowhead_core.agents.clarification_tool import collect_clarification_sentinels, is_clarification_sentinel, is_tool_context_selection
+from bowhead_core.agents.clarification_tool import (
+    collect_clarification_sentinels,
+    is_clarification_sentinel,
+    is_tool_context_selection,
+    membership_import_pause,
+)
 from bowhead_core.agents.plan_propose_tool import is_plan_propose_sentinel
 from bowhead_core.agents.response_kind_scanner import strip_response_kind_markers
 from bowhead_core.analysis_payload import is_short_answer_payload, strip_internal_object_ids
@@ -886,15 +892,17 @@ def _canvas_sections_from_invocations(invocations: Any) -> list[dict[str, Any]]:
     return [entry for entry in out if entry["id"] not in removed] if removed else out
 
 
-# Anchor syntax instructions: append **only when actual inlineable figures exist**, deliberately matching report-path
-# wording (report_writer_loop.py's available-figures/use-[figure:id] guidance):
-# one discipline described consistently across both surfaces, without two rules for models to learn.
+# Anchor syntax instructions: append **only when actual inlineable figures exist**.
+# The list holds no figure data, and Lead has no Tool that returns it (read_report gives figure sections no
+# content). Saying so keeps a Lead from writing the figure's values itself (116, 2026-12-09: a qwen3.6-flash
+# Lead wrote 11 of 12 table values that only the helper's table held).
 _FIGURE_DIRECTIVE = (
     "【图可以放进正文】本轮真实生成的图在本结果的 `available_figures` 字段（含真实 id 和标题）。"
     "**仅当本轮以 chat 答案为最终交付（没有画布报告）时**：想让某张图出现在某个论点旁边，"
     "就在该论点那段之后另起一行、整行只写 `[figure:<id>]`（该行不要有别的字），"
     "下一行照常继续写你的正文；**id 只能取自 `available_figures`，绝不编造**；"
     "不需要配图就一个都不写（不写 = 图照常出现在答案末尾，不会丢）。"
+    "`available_figures` 只有每张图的 id、类型和标题，不含图里的数据。"
     "若本轮已交画布报告，chat 答案照旧简短总结，**不要**写任何 `[figure:]`"
     "（报告轮的 chat 里锚点不生效，图已在报告中）。"
 )
@@ -976,6 +984,9 @@ class SubagentProfile:
     # Definition-owned opt-in for the capability protocol block (system manifest
     # field or team revision definition key). False keeps the prompt unchanged.
     capability_protocol_block: bool = False
+    # Prompt modules (``<id>@<version>``) of the general Plugins a system manifest declares. They
+    # render for this Agent, matched against its advertised Tools, even when the block above is off.
+    plugin_prompt_modules: tuple[str, ...] = ()
     # Team Agents with Plugins: where each Tool and Skill came from (resource_disable.ResourceProvenance),
     # set at run admission. None = no Plugin breakdown available.
     resource_provenance: Any | None = None
@@ -1280,7 +1291,18 @@ def _system_profile_snapshot(profile: SubagentProfile) -> dict[str, Any]:
         # field existed. Readers treat an absent key as "follow the current
         # manifest", see _snapshot_capability_protocol_block.
         **({"capability_protocol_block": True} if profile.capability_protocol_block else {}),
+        # Written only when present, for the same reason. An absent key reads as none: a snapshot
+        # frozen before the field still carries its own prompt text and must not gain a module.
+        **({"plugin_prompt_modules": list(profile.plugin_prompt_modules)} if profile.plugin_prompt_modules else {}),
     }
+
+
+def _snapshot_plugin_prompt_modules(definition: dict[str, Any]) -> tuple[str, ...]:
+    """Read the Plugin prompt modules from a system profile snapshot; absent means none."""
+    value = definition.get("plugin_prompt_modules", [])
+    if not isinstance(value, list) or not all(isinstance(item, str) and re.fullmatch(r"^[a-z0-9][a-z0-9-]*@[1-9][0-9]*$", item) for item in value):
+        raise ValueError("system Agent snapshot field shape is invalid")
+    return tuple(value)
 
 
 def _snapshot_capability_protocol_block(definition: dict[str, Any], *, expected_name: str) -> bool:
@@ -1386,6 +1408,7 @@ def _materialize_system_profile_snapshot(
             else primary_capability_ref == "cap_visualize@1" and "image_generate" in tool_whitelist
         ),
         capability_protocol_block=_snapshot_capability_protocol_block(definition, expected_name=expected_name),
+        plugin_prompt_modules=_snapshot_plugin_prompt_modules(definition),
     )
 
 
@@ -1720,6 +1743,9 @@ def get_compute_profile() -> SubagentProfile:
             "subagent_return",
         ),
         system_prompt=_build_compute_system_prompt(),
+        # compute.md points to the Data query protocol; the manifest gets it from the data-analysis
+        # Plugin (test_fallback_matches_manifest_plugin_prompt_modules keeps the two equal).
+        plugin_prompt_modules=("data-query-datarc-protocol@1",),
         max_iterations=100,
         # M137 follow-up: subagent_return payload includes 3–5 insights + recommendations,
         # with total JSON typically 3–6 KB ≈2500–5000 tokens. Old 2000 truncated it directly.
@@ -1836,6 +1862,8 @@ class SubagentResult:
     # The typed model failure behind a failed run (`llm_failure.LLM_REASON_CODES`), when the model call
     # itself failed; `error` stays the coarse code. Agent Eval reads it to say which cause it was.
     llm_reason_code: str | None = None
+    # A `subagent_source_unverified` failure: each listed page the helper did not read, with its attempts on it.
+    unread_sources: list[dict[str, Any]] = field(default_factory=list, repr=False, kw_only=True)
     # Run-local native facts for the terminal owner; never restored as authority.
     llm_failure: LLMFailureProjection | None = field(default=None, repr=False, kw_only=True)
 
@@ -2181,6 +2209,46 @@ def _unasked_resolve_question(payload: Any, invocations: list[ToolInvocation]) -
         **payload,
         "error": {"kind": "needs_user_input", "message": message, "clarification_payload": {"questions": questions}},
     }
+
+
+_UNREAD_SOURCE_ATTEMPTS = 3
+_UNREAD_SOURCE_ERROR_CHARS = 200
+
+
+def _unread_required_sources(source_urls: frozenset[str], invocations: list[ToolInvocation]) -> list[dict[str, Any]]:
+    """Each required page this run did not read, with the run's last read attempts on it.
+
+    An empty ``attempts`` list means the run never tried the page.
+    """
+    from bowhead_core.source_obligations import source_url_identity
+
+    unread = sorted(source_urls - _successful_web_fetch_urls(invocations))
+    attempts: dict[str, list[dict[str, str]]] = {url: [] for url in unread}
+    for invocation in invocations:
+        tool = canonical_tool_name(invocation.tool_name)
+        if tool not in {"web_fetch", "web_extract"}:
+            continue
+        result = invocation.result if isinstance(invocation.result, dict) else {}
+        if tool == "web_fetch":
+            requested = [invocation.arguments.get("url")]
+        else:
+            raw = invocation.arguments.get("urls")
+            requested = raw if isinstance(raw, list) else [raw]
+        failed_rows = {
+            source_url_identity(str(row.get("url") or "")): str(row.get("error") or "")
+            for row in result.get("failed") or []
+            if isinstance(row, dict) and urlsplit(str(row.get("url") or "")).scheme in {"http", "https"}
+        }
+        for value in requested:
+            url = str(value or "").strip()
+            if urlsplit(url).scheme not in {"http", "https"}:
+                continue
+            identity = source_url_identity(url)
+            if identity not in attempts:
+                continue
+            error = invocation.error or failed_rows.get(identity) or str(result.get("error") or "") or "no page content"
+            attempts[identity].append({"tool": tool, "error": str(error)[:_UNREAD_SOURCE_ERROR_CHARS]})
+    return [{"url": url, "attempts": attempts[url][-_UNREAD_SOURCE_ATTEMPTS:]} for url in unread]
 
 
 def _successful_web_fetch_urls(invocations: list[ToolInvocation]) -> frozenset[str]:
@@ -2556,6 +2624,11 @@ def _clamp_model_to_allowlist(model: str | None) -> str:
     if model and model in TEAM_SUBAGENT_ALLOWED_MODEL_ROLES:
         return model
     return TEAM_SUBAGENT_DEFAULT_MODEL_ROLE
+
+
+def _tool_dispatch_role(role: str | None, running_profile: str) -> str | None:
+    """Role a run's Tool calls are checked against: helpers call as analyst, Lead keeps its role (subagent_spawn)."""
+    return "analyst" if role is not None and running_profile != "lead" else role
 
 
 def _spawn_token_delta(inv: ToolInvocation) -> tuple[int, int, int]:
@@ -3629,6 +3702,37 @@ class SubagentRunner:
                     runtime_refusals[name] = access.refusal
                 _run_tool_deny |= {name}
 
+        if profile.name == "configuration-agent":
+            from bowhead_core.configuration_agent import _binding
+
+            configuration = _binding(parent_ctx)
+            if configuration is not None and configuration.membership_import:
+                if configuration.ignored_form:
+                    await parent_bus.emit(
+                        OrchestratorEvent(
+                            event_type="configuration.membership_dispatch",
+                            turn_id=parent_turn_id,
+                            payload={"outcome": "form_hint_ignored"},
+                        )
+                    )
+                blocked: dict[str, list[str]] = {}
+                for tool, refusal in runtime_refusals.items():
+                    if reason := refusal.outcome.reason:
+                        blocked.setdefault(reason, []).append(tool)
+                for reason, tools in blocked.items():
+                    await parent_bus.emit(
+                        OrchestratorEvent(
+                            event_type="configuration.membership_dispatch",
+                            turn_id=parent_turn_id,
+                            payload={"outcome": "tools_blocked", "reason": reason, "tools": sorted(tools)},
+                        )
+                    )
+                refusal = runtime_refusals.get("membership_import_preview")
+                if refusal is not None and isinstance(message := refusal.get("message"), str):
+                    extra_instructions = "\n\n".join(
+                        filter(None, (extra_instructions, f"Membership import preview was blocked before invocation. {message}"))
+                    )
+
         from bowhead_core import answer_cards
 
         parent_ctx.answer_card_entry = (
@@ -3901,7 +4005,8 @@ class SubagentRunner:
         if _plain_text_closeout and delivery_review_enabled() and LeadDeliveryReview.name not in _run_tool_deny and not terminal_review_advertised:
             delivery_review_carrier = LeadDeliveryReview(
                 reader_available=any(schema.name == "present_artifacts" for schema in filtered_schemas),
-                roles=frozenset({getattr(parent_ctx, "role", None) or "lead"}),
+                # parent_ctx still holds Lead's role here; the helper's calls are dispatched with the swapped role.
+                roles=frozenset({_tool_dispatch_role(getattr(parent_ctx, "role", None), profile.name) or "lead"}),
             )
             review_spec = delivery_review_carrier.tool_spec()
             effective = effective.clone_with_spec_override(review_spec)
@@ -3935,6 +4040,32 @@ class SubagentRunner:
                 profile = replace(profile, tool_whitelist=(*profile.tool_whitelist, VIEW_FILE_TOOL))
                 effective_whitelist.add(VIEW_FILE_TOOL)
                 filtered_schemas.append(view_spec.schema)
+        # On-demand Team Tools (docs/sprints/on-demand-team-tools-2026-12-07/tech-design.md §3.1): a built-in helper
+        # with the whole Team overlay keeps every loadable Tool in its Tool set (whitelist, resume names) and sees a
+        # catalog; each Tool is declared to the model once loaded. Other runs are unchanged.
+        from bowhead_core.team_tool_loading import LOAD_TEAM_TOOLS, plan_team_tool_loading
+
+        team_tool_loading = (
+            plan_team_tool_loading(
+                filtered_schemas,
+                effective,
+                team_tool_bundle=profile.team_tool_bundle,
+                reference_run=reference_read_question is not None
+                or required_model_input is not None
+                or getattr(parent_ctx, "reference_mcp_read_receipts", None) is not None,
+                source_labels=getattr(parent_ctx, "team_tool_source_labels", None),
+            )
+            if profile.name != "lead" and LOAD_TEAM_TOOLS not in _run_tool_deny
+            else None
+        )
+        if team_tool_loading is not None:
+            loader_spec = team_tool_loading.spec()
+            effective = effective.clone_with_spec_override(loader_spec)
+            parent_ctx = copy.copy(parent_ctx)
+            parent_ctx.tool_view = effective
+            profile = replace(profile, tool_whitelist=(*profile.tool_whitelist, LOAD_TEAM_TOOLS))
+            effective_whitelist.add(LOAD_TEAM_TOOLS)
+            filtered_schemas.append(loader_spec.schema)
         if not filtered_schemas:
             logger.warning("subagent.no_tools_whitelisted profile=%s", profile.name)
 
@@ -3956,7 +4087,7 @@ class SubagentRunner:
             _exact_refusals = tuple(
                 name
                 for name, refused in (
-                    ("tool_schemas", ordinary_checkpoint.tool_schema_hash != content_hash([asdict(schema) for schema in filtered_schemas])),
+                    ("tool_schemas", ordinary_checkpoint.tool_schema_hash != content_hash([schema.identity() for schema in filtered_schemas])),
                     ("step_limit", ordinary_checkpoint.max_iterations != profile.max_iterations + 1),
                     ("bi_workspace_continuation", bi_workspace_continuation is not None),
                     ("reference_read_question", reference_read_question is not None),
@@ -4257,9 +4388,14 @@ class SubagentRunner:
         # Do not probe connections again: unchanged Tool surfaces produce the same cacheable protocol bytes.
         # The opt-in is a property of the Agent definition (system manifest field or team revision key);
         # off by default → empty block → byte-identical prompt.
+        # A declared general Plugin renders only its own modules (compute holds data-analysis without
+        # the block); with the block on, its modules are already part of the full selection.
         _blk_capability = ""
-        if profile.capability_protocol_block:
-            _blk_capability = render_capability_protocols(tuple(schema.name for schema in filtered_schemas))
+        if profile.capability_protocol_block or profile.plugin_prompt_modules:
+            _blk_capability = render_capability_protocols(
+                tuple(schema.name for schema in filtered_schemas),
+                only=None if profile.capability_protocol_block else profile.plugin_prompt_modules,
+            )
 
         if any(schema.name == "add_chart" and "axes" in schema.input_schema.get("properties", {}) for schema in filtered_schemas):
             _blk_capability += (
@@ -4276,6 +4412,9 @@ class SubagentRunner:
 
         if _shared_kb and KNOWLEDGE_READ_TOOLS.intersection(schema.name for schema in filtered_schemas):
             _blk_capability += "\n\n" + SHARED_KNOWLEDGE_GUIDANCE
+        if team_tool_loading is not None:
+            # Stable for the run: it changes only when the Team's Tools change.
+            _blk_capability += ("\n\n" if _blk_capability else "") + team_tool_loading.catalog
 
         _split = split_system_for_prefix(
             profile_prompt=system,
@@ -4379,6 +4518,8 @@ class SubagentRunner:
         from bowhead_core.output_recovery import OutputRecovery, output_exhausted
 
         output_recovery = OutputRecovery.restore(messages)
+        if team_tool_loading is not None:
+            team_tool_loading.restore(messages)
         output_recovery.observe([inv for inv in invocations if not _is_inv_failure(inv)])
         if reference_read_question is not None:
             output_recovery.observe(reference_read_question.invocations())
@@ -4731,13 +4872,23 @@ class SubagentRunner:
         # System string rebuilds each iteration but contents barely change (date anchor + refs); memo by contents to avoid repeated tiktoken cost.
         _window_guard_sys_memo: tuple[int, int, int] | None = None  # (len, hash, tokens)
 
+        _window_guard_tools_key = 0
+
         def _window_guard_extra(system: str, extra_texts: tuple[str, ...]) -> int:
-            nonlocal _window_guard_tools_tokens, _window_guard_sys_memo
+            nonlocal _window_guard_tools_tokens, _window_guard_tools_key, _window_guard_sys_memo
             from bowhead_core.context_assembly import tool_schemas_tokens
             from bowhead_core.token_estimator import estimate_tokens as _est
 
-            if _window_guard_tools_tokens is None:
-                _window_guard_tools_tokens = tool_schemas_tokens(filtered_schemas)
+            _tools_key = len(team_tool_loading.loaded) if team_tool_loading is not None else 0
+            if _window_guard_tools_tokens is None or _window_guard_tools_key != _tools_key:
+                _window_guard_tools_key = _tools_key
+                _window_guard_tools_tokens = tool_schemas_tokens(
+                    [
+                        schema
+                        for schema in filtered_schemas
+                        if team_tool_loading is None or team_tool_loading.resolve(schema.name) is None or schema.name in team_tool_loading.loaded
+                    ]
+                )
             key = (len(system), hash(system))
             if _window_guard_sys_memo is None or _window_guard_sys_memo[:2] != key:
                 _window_guard_sys_memo = (*key, _est(system))
@@ -5154,6 +5305,9 @@ class SubagentRunner:
                     del properties["skills"]
                     schema = replace(schema, input_schema={**schema.input_schema, "properties": properties})
                 model_schemas.append(schema)
+        if team_tool_loading is not None:
+            # Loadable Team Tools are always sent as deferred declarations; the router projects them per route.
+            model_schemas = team_tool_loading.request_schemas(model_schemas)
 
         # Agent run limits: a subagent stopped at a limit makes one tool-free wrap-up call and
         # returns its partial work (phase 2). These are read from the latest step at call time.
@@ -5297,6 +5451,13 @@ class SubagentRunner:
             runtime_control.progress()
         if ordinary_checkpoint is not None:
             _history_sizes = list(ordinary_checkpoint.history_sizes)
+        if profile.name == "configuration-agent" and not forced_tool_calls and "membership_import_preview" in effective_whitelist:
+            from bowhead_core.configuration_agent import _membership_import_requested
+
+            if membership_resume := parent_ctx.membership_import_resume:
+                forced_tool_calls = [ToolCall(id="membership_import_resume", name="membership_import_preview", arguments=membership_resume)]
+            elif await _membership_import_requested(parent_ctx, cleanup_only=True):
+                forced_tool_calls = [ToolCall(id="membership_file_request", name="membership_import_preview", arguments={})]
         _forced_first_response = (
             LLMResponse(content="", tool_calls=list(forced_tool_calls), finish_reason="tool_use")
             if forced_tool_calls and ordinary_checkpoint is None
@@ -5735,6 +5896,8 @@ class SubagentRunner:
                         0, _window_budget(read_window, user_pref=user_pref, has_images=False) - _window_guard_extra(system, ())
                     )
 
+            if team_tool_loading is not None and (_load_marker := team_tool_loading.take_marker()) is not None:
+                messages.append(_load_marker)
             # Request projection is not the canonical schema fingerprint retained for resume.
             _request_schemas = model_schemas
             if document_state is not None:
@@ -5874,7 +6037,11 @@ class SubagentRunner:
                         _llm_messages = [*_llm_messages[:-1], _hint_message, _llm_messages[-1]]
                     else:
                         _llm_messages = [*_llm_messages, _hint_message]
-            parent_bus._team_operation_tool_loads = int(getattr(parent_bus, "_team_operation_tool_loads", 0)) + len(_request_schemas)
+            parent_bus._team_operation_tool_loads = int(getattr(parent_bus, "_team_operation_tool_loads", 0)) + sum(
+                1
+                for schema in _request_schemas
+                if not schema.defer_loading or (team_tool_loading is not None and schema.name in team_tool_loading.loaded)
+            )
             _precall_marks.append(("sources", time.perf_counter()))
 
             # turn-latency A (2026-08-24): **read-only** prompt-shape logging.
@@ -6940,6 +7107,16 @@ class SubagentRunner:
                         )
                     )
                     continue
+                if (
+                    team_tool_loading is not None
+                    and (_loadable_name := team_tool_loading.resolve(tc.name)) is not None
+                    and _loadable_name not in team_tool_loading.loaded
+                ):
+                    # The model never saw this Tool's schema: the call does not run, and the Tool is loaded now (D2).
+                    # It writes no step or event, so this log line is the only read-only count of such calls.
+                    logger.info("team_tool_loading.unloaded_call turn=%s profile=%s tool=%s", parent_turn_id, profile.name, _loadable_name)
+                    messages.append(Message(role="tool", content=team_tool_loading.refuse_unloaded(_loadable_name), tool_call_id=tc.id, name=tc.name))
+                    continue
                 if tc.name not in effective_whitelist:  # cca ③: profile ∪ team overlay
                     error = f"tool '{tc.name}' not in subagent '{profile.name}' whitelist"
                     if (refusal := runtime_refusals.get(tc.name)) is not None:
@@ -7652,6 +7829,22 @@ class SubagentRunner:
             # Temporary coordination messages enter the base transcript only
             # after every original native call has its actual Tool result.
             messages.extend(coordination_messages)
+            if team_tool_loading is not None and (_load_marker := team_tool_loading.take_marker()) is not None:
+                messages.append(_load_marker)
+            if profile.name != "lead" and "subagent_return" in effective_whitelist:
+                from bowhead_core.tool_delivery_review import adds_reviewed_failure, delivery_review_enabled, return_review_note
+
+                if delivery_review_enabled() and adds_reviewed_failure(invocations[_inv_baseline_iter:], terminal_tool="subagent_return"):
+                    # docs/sprints/helper-return-review-2026-12-08: a helper learned that a failed call makes the review
+                    # required only when its return was refused, and wrote the payload again. Stated after the failing
+                    # batch with the evidence IDs, its first return carries the review.
+                    messages.append(
+                        Message(
+                            role="user",
+                            name=RETURN_REVIEW_NOTE_NAME,
+                            content=return_review_note(invocations, tool="subagent_return", field="payload"),
+                        )
+                    )
             if (
                 delivery_review_carrier is not None
                 and any(
@@ -7791,9 +7984,13 @@ class SubagentRunner:
 
                 # Native questions were prepared before publication. Keep the
                 # existing boundary for other domain-owned pause sentinels.
+                import_question = membership_import_pause(invocations, tool_name="subagent_spawn") if ordinary_checkpoint is None else None
                 if (
                     ordinary_state is not None
-                    and any(is_clarification_sentinel(inv.result) and not is_tool_context_selection(inv.result) for inv in invocations)
+                    and any(
+                        is_clarification_sentinel(inv.result) and not is_tool_context_selection(inv.result) and inv.result is not import_question
+                        for inv in invocations
+                    )
                     and (
                         ordinary_checkpoint is not None
                         or (
@@ -7990,6 +8187,19 @@ class SubagentRunner:
                 )
 
         dur = int((time.perf_counter() - t0) * 1000)
+        if profile.name == "configuration-agent" and membership_import_pause(invocations, tool_name="membership_import_preview") is not None:
+            _ν_cleanup_ctx()
+            return SubagentResult(
+                profile=profile.name,
+                subagent_id=subagent_id,
+                ok=True,
+                final_answer="",
+                tool_invocations=invocations,
+                tokens_input=tokens_in,
+                tokens_output=tokens_out,
+                tokens_cached=tokens_cached,
+                duration_ms=dur,
+            )
         if profile.name != "lead" and document_state is not None and document_state.planning_result is not None:
             from bowhead_core.documents.agent_caller import DocumentAgentOutcome
 
@@ -8106,6 +8316,7 @@ class SubagentRunner:
                 ok=False,
                 final_answer="",
                 error="subagent_source_unverified",
+                unread_sources=_unread_required_sources(source_urls, invocations),
                 tool_invocations=invocations,
                 tokens_input=tokens_in,
                 tokens_output=tokens_out,
@@ -9310,6 +9521,50 @@ class SubagentRunner:
             # could not distinguish endless thinking, unfinished tool arguments (large code), or prose. Record only lengths and timestamps.
             _t_start = time.perf_counter()
             _deadline_stats: dict[str, Any] = {"chunks": 0, "first_s": None, "last_s": None, "tool_args_chars": 0, "tool_name": ""}
+            # The call's reasoning as it streams (`thinking.delta`): combined like streamed code and closed at the
+            # call's first text or Tool-argument chunk, or at the end of the stream.
+            _thinking: dict[str, Any] = {"pending": "", "last_send": 0.0, "started": None, "done": False}
+
+            async def _send_thinking(*, done: bool) -> None:
+                if bus is None or turn_id is None or subagent_id is None:
+                    _thinking["pending"] = ""
+                    return
+                now = time.perf_counter()
+                delta = _thinking["pending"]
+                _thinking["pending"] = ""
+                _thinking["last_send"] = now
+                payload: dict[str, Any] = {
+                    "card_id": turn_id,
+                    "delta": delta,
+                    "elapsed_ms": round((now - (_thinking["started"] or now)) * 1000),
+                }
+                if done:
+                    payload["done"] = True
+                peer_scope = subagent_id if profile_name != "lead" else None
+                try:
+                    await bus.emit(OrchestratorEvent(event_type="thinking.delta", turn_id=turn_id, payload=payload, parent_agent_id=peer_scope))
+                except Exception:
+                    raise_if_terminal_bus_failed(bus)
+                    logger.warning("thinking.delta_emit_failed turn=%s sub=%s", turn_id, subagent_id, exc_info=True)
+
+            async def _on_thinking(delta: str) -> None:
+                now = time.perf_counter()
+                if _thinking["started"] is None:
+                    _thinking["started"] = now
+                    _thinking["last_send"] = now
+                _thinking["pending"] += delta
+                if len(_thinking["pending"]) >= _WRITING_FLUSH_CHARS or now - _thinking["last_send"] >= _WRITING_FLUSH_SECONDS:
+                    await _send_thinking(done=False)
+
+            async def _close_thinking() -> None:
+                """The call's reasoning ended: send the rest with `done` once; reasoning that resumes later only appends."""
+                if _thinking["started"] is None:
+                    return
+                if not _thinking["done"]:
+                    _thinking["done"] = True
+                    await _send_thinking(done=True)
+                elif _thinking["pending"]:
+                    await _send_thinking(done=False)
 
             async def _on_writing_partial(raw_tool: str, call_id: str, partial: str) -> None:
                 """Open, fill and attribute the writing step of a call whose arguments are streaming.
@@ -9410,6 +9665,8 @@ class SubagentRunner:
                 discarded_step_ids = list(_lead_writing_started)
                 full_text = ""
                 thinking_text = ""
+                # The restart event names the call: views drop its reasoning, and the new attempt starts over.
+                _thinking.update(pending="", last_send=0.0, started=None, done=False)
                 provider_reasoning = None
                 visible_output_seen = False
                 accumulated_tool_calls.clear()
@@ -9509,6 +9766,10 @@ class SubagentRunner:
                         if chunk.tool_call_partial is not None:
                             _deadline_stats["tool_args_chars"] += len(chunk.tool_call_partial.get("partial_args_json") or "")
                             _deadline_stats["tool_name"] = chunk.tool_call_partial.get("tool_name") or _deadline_stats["tool_name"]
+                    if chunk.thinking_delta:
+                        await _on_thinking(chunk.thinking_delta)
+                    if chunk.delta or chunk.tool_call_partial is not None or chunk.tool_call_delta is not None:
+                        await _close_thinking()
                     # text delta → stream_callback in real-time
                     if chunk.delta:
                         if timing is not None and timing["first_text_ms"] is None:
@@ -9590,6 +9851,7 @@ class SubagentRunner:
             attempt_token = _STREAM_ATTEMPT.set(object())
             try:
                 await asyncio.wait_for(_drain(), timeout=timeout)
+                await _close_thinking()
                 # The arguments are complete: send what is still buffered before the call is dispatched.
                 for _writing_step in list(_writing_buffers):
                     await _send_writing(_writing_step, final=True)
@@ -10045,12 +10307,12 @@ class SubagentRunner:
             # the immutable role string differs, and the shared parent_ctx is untouched
             # (no restore, no race). running_profile=="lead" → no swap (subagent_spawn
             # is lead-only) → dispatch on the shared ctx unchanged.
-            should_swap = ctx.role is not None and running_profile != "lead"
+            dispatch_role = _tool_dispatch_role(ctx.role, running_profile)
             dispatch_ctx = scope_ctx
-            if should_swap:
+            if dispatch_role != ctx.role:
                 if dispatch_ctx is ctx:
                     dispatch_ctx = copy.copy(ctx)
-                dispatch_ctx.role = "analyst"
+                dispatch_ctx.role = dispatch_role
             # Lets a handler that waits for the requester attach its confirmation to this step.
             if dispatch_ctx is ctx:
                 dispatch_ctx = copy.copy(ctx)
@@ -13904,18 +14166,23 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
         # so Lead pauses immediately and its execution remains resumable. The
         # legacy picker resumes Lead, not this helper; close that helper as
         # blocked without claiming an analysis result or a failed Tool call.
-        _context_selection = next(
-            (inv.result for inv in result.tool_invocations if is_tool_context_selection(inv.result)),
-            None,
+        _membership_question = (
+            membership_import_pause(result.tool_invocations, tool_name="membership_import_preview") if profile == "configuration-agent" else None
+        )
+        _context_selection = _membership_question or next(
+            (inv.result for inv in result.tool_invocations if is_tool_context_selection(inv.result)), None
         )
         if result.ok and _context_selection is not None and not _reference_primary:
             from bowhead_core.agents._lead_context import publish_nested_invocations
 
-            publish_nested_invocations(ctx, list(result.tool_invocations))
+            if _membership_question is None:
+                publish_nested_invocations(ctx, list(result.tool_invocations))
             if _binding_lifecycle_store is not None:
                 await _binding_lifecycle_store.mark_terminal(_exact_binding.execution_id, status="blocked", failure_code="needs_clarification")
                 if isinstance(ctx.collaboration_runtime, CollaborationRuntime):
                     await ctx.collaboration_runtime.notify()
+            if _membership_question is not None:
+                return _membership_question
             return {
                 **_context_selection,
                 "subagent_id": result.subagent_id,
@@ -14380,12 +14647,21 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                     "resolve the specific gap if possible, or disclose it in the final answer. Do not claim complete delivery."
                 )
                 # Regression check N1: the helper's accepted review states its gaps; a bail or an empty delivery is not citable.
-                if result.reviewed_gaps is not None and payload.get("ok") is True and payload.get("delivered") != "none" and not payload.get("bail"):
+                _delivered = payload.get("ok") is True and payload.get("delivered") != "none" and not payload.get("bail")
+                if result.reviewed_gaps is not None and _delivered:
                     payload["partial_delivery"] = {"unfulfilled": list(result.reviewed_gaps)}
                     payload["directive"] += (
                         " partial_delivery.unfulfilled lists what the helper did not complete. In review_delivery you may cite this call "
                         "for requirements it delivered; list each unfulfilled item as an unfulfilled requirement and resolve this call's "
                         "issue as unfulfilled. Name these items in the answer instead of calling the whole delivery incomplete."
+                    )
+                elif _delivered and not result.stop_reason:
+                    # B3 (2026-12-08): a partial return without a trusted review (none, or one passed only by the refusal limit)
+                    # still delivered; its gaps are in its own summary and caveats, so it stays citable for what it delivered.
+                    payload["partial_delivery"] = {"unfulfilled": [], "gaps_named": False}
+                    payload["directive"] += (
+                        " The helper declared this delivery partial without a validated list of what is missing. Read its summary and "
+                        "caveats for the missing items, list each as an unfulfilled requirement, and cite this call only for what it delivered."
                     )
             if result.ordinary_completion_reason in {"model_unknown", "tool_unknown"}:
                 payload.pop("error_code", None)
@@ -14450,6 +14726,8 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                     )
                 if result.error == "subagent_source_unverified":
                     payload["failure_stage"] = "source_verification"
+                    if result.unread_sources:
+                        payload["unread_sources"] = result.unread_sources
                 if result.llm_reason_code is not None:
                     payload["llm_reason_code"] = result.llm_reason_code
                     payload["failure_stage"] = "model_request"
@@ -14915,8 +15193,9 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                         )
                         if str(result.error or "").startswith("peer_llm_deadline_exceeded")
                         else (
-                            "No successful read of a required source was established. Do not present generated prose as page evidence. "
-                            "This does not establish a failed fetch attempt. Recover independent retained file evidence when available, "
+                            "The helper's result was withheld because a page in required_source_urls was not read successfully; "
+                            "unread_sources lists each such page with the helper's attempts on it. "
+                            "Do not present generated prose as page evidence. Recover independent retained file evidence when available, "
                             "and distinguish the remaining source-verification requirement from completed work."
                         )
                         if result.error == "subagent_source_unverified"
@@ -15274,7 +15553,7 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                             "type": "array",
                             "maxItems": 16,
                             "items": {"type": "string", "maxLength": 4096},
-                            "description": "Exact HTTP(S) pages whose contents this assignment must read. Use [] for tasks with no page-reading requirement. Exclude addresses only written into code, examples or output links. Include an address used in both roles if its contents must also be read. Carry every explicit user source-reading requirement. This declares the assignment, never proof of reading.",
+                            "description": "Exact HTTP(S) pages whose contents this assignment must read. Use [] for tasks with no page-reading requirement. Exclude addresses only written into code, examples or output links. Include an address used in both roles if its contents must also be read. Carry every explicit user source-reading requirement. This declares the assignment, never proof of reading. A dispatch fails with subagent_source_unverified, and the helper's result is withheld, when any listed page is not read successfully, including a page that cannot be opened.",
                         },
                         "data_hint": {
                             "type": "array",

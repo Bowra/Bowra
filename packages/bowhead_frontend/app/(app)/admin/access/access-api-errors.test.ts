@@ -41,6 +41,7 @@ describe("admin access API errors", () => {
     [404, { detail: "group member not found" }, "error_not_found_member"],
     [422, { detail: { error: { code: "E_SKILL_APPROVAL_REQUIRED", message: "team skill not approved" } } }, "error_skill_approval_required"],
     [404, { detail: "workspace not found" }, "error_not_found_space"],
+    [409, { detail: { code: "workspace_archived" } }, "error_space_archived"],
     [404, { detail: "kb file not found" }, "error_not_found"],
     [422, { detail: "invalid principal_type" }, "error_invalid"],
     [500, { detail: "boom" }, "action_failed"],

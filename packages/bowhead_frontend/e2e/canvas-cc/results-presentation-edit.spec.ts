@@ -162,7 +162,7 @@ async function openDeck(page: Page, options: { table?: boolean; chart?: boolean;
       started_at: "2026-11-24T00:00:00Z", ended_at: "2026-11-24T00:00:01Z", final_answer: "报告已生成",
       trace_steps: [], summary: null }],
   } }));
-  await page.goto(`/?session=${sessionId}&result=art_deck_1&mode=preview`);
+  await page.goto(`/s/${sessionId}/?result=art_deck_1&mode=preview`);
   return state;
 }
 

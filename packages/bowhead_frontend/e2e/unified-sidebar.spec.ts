@@ -534,7 +534,7 @@ test.describe("Option A unified sidebar", () => {
 
     await expect(
       sidebar.getByRole("link", { name: /收入复盘报告/ }),
-    ).toHaveAttribute("href", "/?session=s_report&report=1");
+    ).toHaveAttribute("href", "/s/s_report/?report=1");
     await expect(
       sidebar.getByRole("link", { name: /收入确认政策\.md/ }),
     ).toHaveAttribute("href", "/knowledge/?file_id=kbf_1");
@@ -678,7 +678,7 @@ test.describe("Option A unified sidebar", () => {
       .and(page.locator(".unified-work-item-main"))
       .click();
 
-    await expect(page).toHaveURL(/\?session=s1$/);
+    await expect(page).toHaveURL(/\/s\/s1\/$/);
     const recent = page.getByRole("button", {
       name: /最近会话|Recent Sessions/,
     });
@@ -798,6 +798,6 @@ test.describe("Option A unified sidebar", () => {
       .fill("收入");
     await expect(
       drawer.getByRole("link", { name: /^旧收入分析/ }),
-    ).toHaveAttribute("href", "/?session=s_older");
+    ).toHaveAttribute("href", "/s/s_older/");
   });
 });

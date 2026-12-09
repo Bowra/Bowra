@@ -95,13 +95,14 @@ datarc async（5-15s 延迟）。`queries` 是 **list**（N=1 也写成 list）�
 ```
 # N ≥ 2（批量）
 {
+  data_source, batch_notes,        # 各条共有的工作区 / 提示只在顶层说一次（有则带）
   results: [                       # 与 queries 同序
     {
       ok: bool,
       query_text: str,
       _ref_artifact_id: "art_xxx",   # ★ 数据已存到 artifact —— sandbox inputs 用这个 id（不要用下标取 results[i]）
       sample_rows: list[dict],       # 预览 ≤10 行; 完整 rows 在 artifact 里
-      total_rows: int,
+      row_count, rows_shown: int,    # 全部行数 / 预览行数（total_rows 只在与 row_count 不同时出现）
       _parse: {tokens, unknown_words, half_match_values},   # datarc 怎么解析的（best-effort, 可能缺）; unknown_words 不空 = 本结果没按这些词筛选, 按 analyst-framework G2.7 处理（核对范围 / 解析或按常识展开 / 写明口径）
       _no_data / _no_data_hint / _preflight_hint   # 0 行 / 改写建议 / **时间区间被换掉的警告**（有则带, 见下）
     }, ...
@@ -111,8 +112,8 @@ datarc async（5-15s 延迟）。`queries` 是 **list**（N=1 也写成 list）�
 {
   columns: list[str],
   rows: list[dict],                # inline ≤30 行预览; 完整 rows 在 artifact 里
-  row_count, total_rows,
-  artifact_id: "art_xxx", _ref_artifact_id: "art_xxx",   # 同一个 id（后者是镜像, 两种形态都能用 _ref_artifact_id 取）
+  row_count,                       # total_rows 只在与 row_count 不同时出现
+  _ref_artifact_id: "art_xxx",     # 数据文件 id（两种形态都用它取）
   _parse / _no_data / ... 同上（有则带）
 }
 ```

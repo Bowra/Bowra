@@ -62,7 +62,7 @@ function runner(over: Partial<TurnRunnerState> = {}): TurnRunnerState {
   return {
     user: null, intent: null, complexity: null, chips: [], answer: "", artifact: null, source: null, summary: null,
     traceSteps: [], turnId: null, sessionId: "s_1", sessionTitle: null, running: false, started: true, messages: [],
-    userAttachments: [], thinking: "", thinkingLength: 0, lastThinkingHintAttachedAt: "", clarifications: [],
+    userAttachments: [], clarifications: [],
     createToolOpen: null, subagentCreatorOpen: null, solidifyOpen: null, plan: null,
     ...over,
   };

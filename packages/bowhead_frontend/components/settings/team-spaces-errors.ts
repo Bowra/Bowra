@@ -17,6 +17,7 @@ export type SpaceOperation =
   | "create_failed"
   | "archive_failed"
   | "restore_failed"
+  | "permanent_delete_failed"
   | "recovery_members_failed"
   | "drawer_load_failed"
   | "roster_load_failed"
@@ -51,6 +52,9 @@ export function spaceErrorReason(t: SpacesTranslator, caught: unknown): string |
     case "workspace_not_found": return t("err_workspace_not_found");
     case "workspace_archived": return t("err_workspace_archived");
     case "workspace_not_archived": return t("err_workspace_not_archived");
+    case "workspace_archive_retention": return t("err_workspace_archive_retention");
+    case "workspace_deletion_pending": return t("err_workspace_deletion_pending");
+    case "workspace_deletion_unavailable": return t("err_workspace_deletion_unavailable");
     // The person left the team (or belongs to another one) since the list was read.
     case "target_user_not_found":
     case "cross_team_target_not_allowed":

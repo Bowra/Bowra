@@ -252,14 +252,14 @@ describe("ReportsPage links", () => {
     renderIntl(<ReportsPage />);
     const title = await screen.findByRole("link", { name: "季度复盘" });
     const open = screen.getByRole("link", { name: "打开" });
-    expect(title.getAttribute("href")).toBe("/bowhead/?session=s_1&report=1");
-    expect(open.getAttribute("href")).toBe("/bowhead/?session=s_1&report=1");
+    expect(title.getAttribute("href")).toBe("/bowhead/s/s_1/?report=1");
+    expect(open.getAttribute("href")).toBe("/bowhead/s/s_1/?report=1");
     expect(open.className).toBe("settings-button settings-button--secondary settings-button--sm reports-row-open");
     // A modified click stays with the browser (new tab); a plain click navigates in the app.
     fireEvent.click(open, { metaKey: true });
     expect(routerPush).not.toHaveBeenCalled();
     fireEvent.click(open);
-    expect(routerPush).toHaveBeenCalledWith("/?session=s_1&report=1");
+    expect(routerPush).toHaveBeenCalledWith("/bowhead/s/s_1/?report=1");
   });
 });
 
@@ -388,18 +388,26 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
   const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => row(from + index));
   const empty = { items: [], total: 0, next_cursor: null, has_more: false };
 
-  /** Three batches of a 120-report library: 50 + 50 + 20; the first page also counts 8 hidden empty reports. */
-  function library(total = 120, overrides: Partial<Record<string, () => Promise<unknown>>> = {}) {
+  function library(batchSizes: number[], overrides: Partial<Record<string, () => Promise<unknown>>> = {}) {
     const calls: Opts[] = [];
+    const total = batchSizes.reduce((sum, size) => sum + size, 0);
+    let start = 0;
+    const batches = batchSizes.map((size, index) => {
+      const items = rows(start, start + size);
+      start += size;
+      const next = index + 1;
+      return { items, next_cursor: next < batchSizes.length ? `c${next}` : null, has_more: next < batchSizes.length };
+    });
     api.fetchReportsPage = (options: Record<string, unknown>) => {
       const opts = options as Opts;
       calls.push(opts);
       if (opts.scope === "shared") return Promise.resolve(empty);
-      const key = opts.cursor ?? "first";
-      if (overrides[key]) return overrides[key]!();
-      if (key === "first") return Promise.resolve({ items: rows(0, Math.min(50, total)), total, empty_total: opts.include_empty ? null : 8, next_cursor: total > 50 ? "c1" : null, has_more: total > 50 });
-      if (key === "c1") return Promise.resolve({ items: rows(50, Math.min(100, total)), total: null, next_cursor: total > 100 ? "c2" : null, has_more: total > 100 });
-      return Promise.resolve({ items: rows(100, total), total: null, next_cursor: null, has_more: false });
+      const override = overrides[opts.cursor ?? "first"];
+      if (override) return override();
+      if (!opts.cursor) return Promise.resolve({ ...batches[0], total, empty_total: opts.include_empty ? null : 8 });
+      const batch = batches[Number(opts.cursor.slice(1))];
+      if (!batch) throw new Error(`Unexpected report cursor ${opts.cursor}`);
+      return Promise.resolve({ ...batch, total: null });
     };
     return calls;
   }
@@ -416,7 +424,7 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
   const moreButton = () => document.querySelector<HTMLButtonElement>(".ui-load-more__button");
 
   it("a single batch shows only the toolbar count, and the empty-report count on its toggle", async () => {
-    library(3);
+    library([3]);
     renderIntl(<ReportsPage />);
     await screen.findByText("报告 2", {}, { timeout: 5000 });
     expect(screen.getByTestId("reports-total").textContent).toBe("共 3 份");
@@ -426,15 +434,15 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
 
   it("loads the next batch in place: busy button, focus on the first new row, progress announced", async () => {
     let releaseSecond: () => void = () => {};
-    const calls = library(120, {
+    const calls = library([50, 2, 1], {
       c1: () => new Promise((resolve) => {
-        releaseSecond = () => resolve({ items: rows(50, 100), total: null, next_cursor: "c2", has_more: true });
+        releaseSecond = () => resolve({ items: rows(50, 52), total: null, next_cursor: "c2", has_more: true });
       }),
     });
     renderIntl(<ReportsPage />);
     await screen.findByText("报告 49", {}, { timeout: 5000 });
-    expect(screen.getByTestId("reports-total").textContent).toBe("共 120 份");
-    expect(progressText()).toBe("显示 50 / 共 120 份");
+    expect(screen.getByTestId("reports-total").textContent).toBe("共 53 份");
+    expect(progressText()).toBe("显示 50 / 共 53 份");
 
     fireEvent.click(moreButton()!);
     const busy = moreButton()!;
@@ -445,58 +453,58 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
     expect(calls.filter((call) => call.cursor === "c1")).toHaveLength(1);
 
     await act(async () => releaseSecond());
-    await screen.findByText("报告 99", {}, { timeout: 5000 });
-    expect(progressText()).toBe("显示 100 / 共 120 份");
+    await screen.findByText("报告 51", {}, { timeout: 5000 });
+    expect(progressText()).toBe("显示 52 / 共 53 份");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("报告 50"));
-    expect(await screen.findByText("已加载 50 份，显示 100 / 共 120 份")).toBeTruthy();
+    expect(await screen.findByText("已加载 2 份，显示 52 / 共 53 份")).toBeTruthy();
 
     fireEvent.click(moreButton()!);
-    await screen.findByText("报告 119", {}, { timeout: 5000 });
-    expect(document.querySelector(".ui-load-more__end")?.textContent).toBe("已显示全部 120 份");
+    await screen.findByText("报告 52", {}, { timeout: 5000 });
+    expect(document.querySelector(".ui-load-more__end")?.textContent).toBe("已显示全部 53 份");
     expect(moreButton()).toBeNull();
   });
 
   it("a failed batch keeps the loaded rows and retries with the same cursor", async () => {
     let fail = true;
-    const calls = library(120, {
-      c1: () => (fail ? Promise.reject(Object.assign(new Error("reports: 500"), { status: 500 })) : Promise.resolve({ items: rows(50, 100), total: null, next_cursor: "c2", has_more: true })),
+    const calls = library([2, 2, 1], {
+      c1: () => (fail ? Promise.reject(Object.assign(new Error("reports: 500"), { status: 500 })) : Promise.resolve({ items: rows(2, 4), total: null, next_cursor: "c2", has_more: true })),
     });
     renderIntl(<ReportsPage />);
-    await screen.findByText("报告 49", {}, { timeout: 5000 });
+    await screen.findByText("报告 1", {}, { timeout: 5000 });
     fireEvent.click(moreButton()!);
     const error = await waitFor(() => {
       const line = document.querySelector<HTMLElement>(".ui-load-more__error");
       expect(line).not.toBeNull();
       return line!;
     }, { timeout: 5000 });
-    expect(error.textContent).toContain("没有加载出更多报告。已显示的 50 份不受影响。");
+    expect(error.textContent).toContain("没有加载出更多报告。已显示的 2 份不受影响。");
     expect(error.textContent).not.toMatch(/\b500\b/);
     expect(screen.getByText("报告 0")).toBeTruthy();
 
     fail = false;
     fireEvent.click(within(error).getByRole("button", { name: "重试" }));
-    await screen.findByText("报告 99", {}, { timeout: 5000 });
+    await screen.findByText("报告 3", {}, { timeout: 5000 });
     expect(calls.filter((call) => call.cursor === "c1")).toHaveLength(2);
   });
 
   it("search uses the found wording and a new condition restarts from the first batch", async () => {
-    const calls = library(74);
+    const calls = library([2, 1]);
     renderIntl(<ReportsPage />);
-    await screen.findByText("报告 49", {}, { timeout: 5000 });
+    await screen.findByText("报告 1", {}, { timeout: 5000 });
     fireEvent.change(screen.getByPlaceholderText("搜索标题或正文全文…"), { target: { value: "复盘" } });
-    await waitFor(() => expect(screen.getByTestId("reports-total").textContent).toBe("找到 74 份"));
-    expect(progressText()).toBe("显示 50 / 找到 74 份");
+    await waitFor(() => expect(screen.getByTestId("reports-total").textContent).toBe("找到 3 份"));
+    expect(progressText()).toBe("显示 2 / 找到 3 份");
     const searchCalls = calls.filter((call) => call.q === "复盘" && call.limit === 50 && call.scope !== "shared");
     expect(searchCalls[0].cursor).toBeUndefined();
   });
 
   it("a silent refresh merges the first batch on top and keeps later batches", async () => {
-    const calls = library(120);
+    const calls = library([2, 2, 1]);
     renderIntl(<ReportsPage />);
-    await screen.findByText("报告 49", {}, { timeout: 5000 });
+    await screen.findByText("报告 1", {}, { timeout: 5000 });
     fireEvent.click(moreButton()!);
-    await screen.findByText("报告 99", {}, { timeout: 5000 });
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("报告 50"));
+    await screen.findByText("报告 3", {}, { timeout: 5000 });
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("报告 2"));
     const firstBatchReads = () => calls.filter((call) => !call.cursor && call.limit === 50 && call.scope !== "shared").length;
     const readsBeforeChange = firstBatchReads();
 
@@ -504,7 +512,7 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
       window.dispatchEvent(new Event("bowhead.canvas.changed"));
     });
     await waitFor(() => expect(firstBatchReads()).toBe(readsBeforeChange + 1));
-    expect(screen.getByText("报告 99")).toBeTruthy();
-    expect(progressText()).toBe("显示 100 / 共 120 份");
+    expect(screen.getByText("报告 3")).toBeTruthy();
+    expect(progressText()).toBe("显示 4 / 共 5 份");
   });
 });

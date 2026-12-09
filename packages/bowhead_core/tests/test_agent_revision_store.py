@@ -1784,6 +1784,11 @@ async def test_shared_publish_waits_for_admin_then_activates_frozen_revision(tmp
         audience=audience,
         expected_row_version=None,
     )
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute(
+            "SELECT status FROM resource_dependency_subject_projection WHERE subject_kind='agent_working_copy' AND subject_ref=?",
+            (working.id,),
+        ).fetchone() == ("complete",)
     pending = await seed_legacy_publication(
         store, team_id="team_release", agent_id="osa_release", actor_user_id="user_owner", working_copy_id=working.id
     )
@@ -1807,6 +1812,15 @@ async def test_shared_publish_waits_for_admin_then_activates_frozen_revision(tmp
     )
     assert activated.state == "activated"
     with sqlite3.connect(db_path) as connection:
+        assert connection.execute(
+            """
+            SELECT projection.status
+            FROM team_subagent agent
+            JOIN resource_dependency_subject_projection projection
+              ON projection.subject_kind='agent_revision' AND projection.subject_ref=agent.live_revision_id
+            WHERE agent.id='osa_release'
+            """
+        ).fetchone() == ("complete",)
         aggregate = connection.execute(
             "SELECT display_name,audience_mode,live_release_id FROM team_subagent WHERE id='osa_release'",
         ).fetchone()

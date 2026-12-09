@@ -21,12 +21,17 @@ interface Batch {
 }
 
 export interface MembershipBatchPreview {
-  mode?: "add" | "sync";
+  mode?: "add" | "sync" | "replace" | "remove_team" | "remove_spaces";
+  archive_spaces?: string[];
+  source_proposal_id?: string | null;
+  deactivates_accounts?: boolean;
+  replace_from?: string;
   source_records?: number;
   source_sheet?: string | null;
   source_columns?: Partial<Record<"email" | "nickname" | "space", number[]>>;
+  planned_spaces?: string[];
   missing_spaces?: { name: string; rows: number }[];
-  counts?: { team_enrollments: number; space_grants: number; space_removals: number; space_retained: number };
+  counts?: Partial<{ team_enrollments: number; space_grants: number; space_removals: number; space_retained: number; team_removals: number; space_archives: number }>;
   seats?: { available: number; blocked: number } | null;
   space?: string;
   role?: "admin" | "member" | "viewer";
@@ -70,6 +75,7 @@ export function MembershipBatchReview({ review, rows, result }: Props) {
     total.retained += batch.retained ?? 0;
     total.removed += batch.removed ?? 0;
   }
+  const removal = review.mode === "remove_team" || review.mode === "remove_spaces";
   const failures = review.space ? result?.rows.filter((row) => row.code) : undefined;
 
   return (
@@ -77,8 +83,13 @@ export function MembershipBatchReview({ review, rows, result }: Props) {
       {review.source_sheet && <p className="ui-card__text">{review.source_sheet}</p>}
       {sourceColumns.length > 0 && <p className="ui-card__text">{sourceColumns.join(" · ")}</p>}
       {review.mode === "add" || review.mode === "sync" ? <p className="ui-card__text">{t(`mode_${review.mode}`)}</p> : null}
+      {review.mode === "replace" && <p className="ui-card__text">{t("mode_replace", { space: review.replace_from ?? "" })}</p>}
+      {removal && review.source_proposal_id && <p className="ui-card__text">{t("removal_source_receipt", { id: review.source_proposal_id })}</p>}
+      {removal && !result && review.deactivates_accounts && <p className="ui-card__text">{t("removal_local_accounts")}</p>}
       <p className="ui-card__text">
-        {review.space
+        {removal
+          ? t("removal_plan_totals", { space_archives: 0, team_removals: 0, space_removals: 0, ...review.counts, issues: review.issues.length })
+          : review.space
           ? t("space_add_totals", { space: review.space, role: t(review.role ?? "member"), added: review.added ?? 0, retained: review.retained ?? 0, batches: review.batches.length })
           : review.counts
             ? t("import_plan_totals", { ...review.counts, records: review.source_records ?? 0, batches: review.batches.length, issues: review.issues.length })
@@ -87,11 +98,37 @@ export function MembershipBatchReview({ review, rows, result }: Props) {
       {!!review.seats?.blocked && (
         <p className="ui-card__text">{t("import_seat_limit", { ...review.seats, canApply: rows.length ? "yes" : "no" })}</p>
       )}
-      {result?.counts && <p className="ui-card__text">{t("import_completed_totals", result.counts)}</p>}
+      {result?.counts && <p className="ui-card__text">{removal
+        ? t("removal_completed_totals", {
+          space_archives: result.counts.space_archives ?? 0,
+          team_removals: result.counts.team_removals ?? 0,
+          space_removals: result.counts.space_removals,
+          failed: result.counts.failed ?? 0,
+          skipped: result.counts.skipped ?? 0,
+        })
+        : t("import_completed_totals", result.counts)}</p>}
+      {!!review.archive_spaces?.length && (
+        <Disclosure summary={t("removal_archive_first")} appearance="row">
+          <ul className="ui-card-stack">
+            {result?.completed_batches?.includes(0)
+              ? result.rows.filter((row) => row.batch === 0).map((row, index) => (
+                <li key={index}><strong>{row.label}</strong>{" · "}{issueText(row.code ?? row.status)}</li>
+              ))
+              : review.archive_spaces.map((space) => <li key={space}>{space}</li>)}
+          </ul>
+        </Disclosure>
+      )}
       {!!failures?.length && (
         <Disclosure summary={t("space_add_failures", { count: failures.length })} appearance="row">
           <ul className="ui-card-stack">
             {failures.map((row, index) => <li key={index}><strong>{row.label}</strong> · {issueText(row.code ?? "", "unknown")}</li>)}
+          </ul>
+        </Disclosure>
+      )}
+      {!result && !!review.planned_spaces?.length && (
+        <Disclosure summary={t("planned_spaces_summary", { count: review.planned_spaces.length })} appearance="row">
+          <ul className="ui-card-stack">
+            {review.planned_spaces.map((name) => <li key={name}>{name}</li>)}
           </ul>
         </Disclosure>
       )}

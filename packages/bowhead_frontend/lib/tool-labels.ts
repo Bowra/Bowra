@@ -329,16 +329,6 @@ export function toolActionLine(toolName: string, argsPreview: string): string {
   return label;
 }
 
-/** Take thinking's first sentence (~80 characters), rendering gray text to explain the next tool call. */
-export function thinkingHint(thinking: string): string {
-  if (!thinking) return "";
-  const t = thinking.trim();
-  // Split at the first period/question/exclamation mark (Chinese/English), then cap at 80 characters.
-  const m = t.match(/^[^。.!?！？\n]{1,140}[。.!?！？]?/);
-  const head = (m ? m[0] : t).trim();
-  return clip(head, 80);
-}
-
 /** Build a one-line result summary from result preview. */
 export function toolResultLine(
   toolName: string,

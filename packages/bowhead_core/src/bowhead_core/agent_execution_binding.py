@@ -2176,6 +2176,7 @@ _SYSTEM_RELEASE_TEXT_FIELDS = frozenset(
         "max_output_tokens",
         "behavior_catalog_fingerprint",
         "capability_protocol_block",
+        "plugin_prompt_modules",
     }
 )
 

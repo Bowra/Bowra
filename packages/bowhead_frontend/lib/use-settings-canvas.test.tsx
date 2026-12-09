@@ -125,7 +125,7 @@ it("retains original settings controllers when another page opens in the backgro
 
 it("restores the selected settings page after reload without losing the conversation or entry prefix", () => {
   const general = { ...target, page: "space_general" as const };
-  window.history.replaceState(null, "", "/bowhead/?session=s_original&report=r_original#results");
+  window.history.replaceState(null, "", "/bowhead/s/s_original/?report=r_original#results");
   const view = renderHook(useSettingsCanvas, { initialProps: options() });
   act(() => {
     view.result.current.open(target, "t_preferences");
@@ -134,9 +134,8 @@ it("restores the selected settings page after reload without losing the conversa
   expect(view.result.current.targets).toEqual([target, general]);
   act(() => view.result.current.select(settingsCanvasKey(general)));
   expect(readSettingsCanvasTarget(new URLSearchParams(window.location.search))).toEqual(general);
-  expect(window.location.pathname).toBe("/bowhead/");
+  expect(window.location.pathname).toBe("/bowhead/s/s_original/");
   expect(window.location.hash).toBe("#results");
-  expect(new URLSearchParams(window.location.search).get("session")).toBe("s_original");
   expect(new URLSearchParams(window.location.search).get("report")).toBe("r_original");
   view.unmount();
   const restored = renderHook(useSettingsCanvas, { initialProps: options() });
@@ -189,7 +188,7 @@ it("respects a changed history selection for the same retained page and rejects 
 it("history removal hides the selected page without disposing its controller and Back restores it", () => {
   window.history.replaceState(null, "", settingsCanvasHref(target));
   const { result, rerender } = renderHook(useSettingsCanvas, { initialProps: options() });
-  window.history.pushState(null, "", "/?session=s_original");
+  window.history.pushState(null, "", "/s/s_original/");
   rerender(options());
   expect(result.current.selected).toBe(false);
   expect(result.current.targets).toEqual([target]);

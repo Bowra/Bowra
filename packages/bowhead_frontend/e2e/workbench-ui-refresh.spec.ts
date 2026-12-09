@@ -59,6 +59,22 @@ test("running band shows a 40px heartbeat bar and its agent groups; Stop is not 
   expect(await hitsItself(stop)).toBe(true);
 });
 
+for (const width of [412, 1440]) {
+  test(`helper trace starts live and can be expanded after completion at ${width}px`, async ({ page }) => {
+    await open(page, "/?scenario=peer", width);
+    const runningHelper = page.locator('[data-testid="run-group"][data-group-kind="helper"][data-status="run"]');
+    await expect(runningHelper).toContainText("营收分析专家");
+    const summary = page.getByTestId("step-summary").first();
+    await expect(summary).toHaveAttribute("data-state", "peer", { timeout: 15_000 });
+    await expect(page.locator('.bh-bot-block[data-archived="false"]')).toHaveCount(0);
+    const archived = page.locator('.bh-bot-block[data-archived="true"]').first();
+    await expect(archived.locator(".agb-name")).toHaveCount(0);
+    await summary.click();
+    const helper = archived.locator(".agb-head").filter({ hasText: "营收分析专家" });
+    await expect(helper.locator(".g-done")).toBeVisible();
+  });
+}
+
 test("completed summary and failure bar share a frame; latest-answer actions stay visible, 28 square and uncovered", async ({ page }) => {
   await open(page, "/?scenario=causal");
   const summary = page.getByTestId("step-summary").first();

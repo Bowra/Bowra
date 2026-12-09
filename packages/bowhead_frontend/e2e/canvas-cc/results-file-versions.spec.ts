@@ -90,7 +90,7 @@ test("each card of a revised file opens the version it delivered", async ({ page
   const viewer = page.locator(".v2-ws-right");
 
   for (const id of ["art_rv_2", "art_rv_1", "art_rv_3"]) {
-    await page.goto(`/?session=${sessionId}&result=${id}&mode=preview`);
+    await page.goto(`/s/${sessionId}/?result=${id}&mode=preview`);
     await expect(viewer.getByText(`content of ${id}`)).toBeVisible();
     await expect(viewer.locator(`a[href*="/api/v1/files/${id}"]`).first()).toBeVisible();
     for (const other of versions.filter((value) => value !== id)) {
@@ -109,7 +109,7 @@ test("phone history, exact-version download and the way back to the list use the
     })),
   } }));
   const sessionId = await openSession(page);
-  await page.goto(`/?session=${sessionId}&result=art_rv_2&mode=preview`);
+  await page.goto(`/s/${sessionId}/?result=art_rv_2&mode=preview`);
   const toolbar = page.locator(".result-file-toolbar");
   const back = toolbar.getByRole("button", { name: "返回成果列表", exact: true });
   const more = toolbar.getByRole("button", { name: "更多操作", exact: true });

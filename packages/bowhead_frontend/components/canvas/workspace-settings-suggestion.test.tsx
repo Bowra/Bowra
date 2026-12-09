@@ -95,6 +95,17 @@ it("does not let Chat confirmation bypass manual changes in the original page", 
   expect(vi.mocked(apiJson).mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
 });
 
+it("explains how to recover when the Space was archived after review", async () => {
+  await open();
+  vi.mocked(apiJson).mockImplementation(async (url) => {
+    if (String(url).endsWith("/apply")) throw new ApiError(409, "Archived", { code: "workspace_archived" });
+    return { ...proposal, owner_user_id: "u_1", status: "proposed" };
+  });
+  fireEvent.click(screen.getAllByRole("button", { name: messages.settings.config_copilot_lite.apply }).at(-1)!);
+  expect(await screen.findByText(messages.settings.workspaces.archived_settings_preview)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: messages.settings.config_copilot_lite.retry })).toBeNull();
+});
+
 it("keeps replayed old proposals detached after closing and reopening the same page", async () => {
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Close tab" }));

@@ -478,6 +478,7 @@
   --theme-composer-wrap-y: 12px;
   --theme-composer-wrap-x: 20px;
   --theme-composer-wrap-bottom: 20px;
+  --composer-content-max-width: 840px;
   --theme-composer-textarea-y: 14px;
   --theme-composer-textarea-x: 16px;
   --theme-composer-bottom-y: 6px;
@@ -5584,7 +5585,7 @@ textarea {
 }
 .v2-composer-wrap > .v2-composer {
   width: 100%;
-  max-width: 840px;
+  max-width: var(--composer-content-max-width);
 }
 .v2-ws-composer-wrap {
   /* chat-redesign p0-followup F6 (2026-05-24): same V2 dock chrome drop as above. */
@@ -12693,7 +12694,7 @@ textarea {
     bottom: var(--bh-kb-inset, 0px) !important;
     z-index: 50 !important;
     background: var(--c-bg) !important;
-    padding: 8px 14px calc(16px + env(safe-area-inset-bottom, 0)) !important;
+    padding: 8px var(--workbench-composer-gutter, 14px) calc(16px + env(safe-area-inset-bottom, 0)) !important;
     border-top: var(--rule-w, 1px) solid var(--c-line) !important;
   }
   /* Compact welcome inner, reserve composer room (mobile body scroll, no internal hijack) */

@@ -43,11 +43,15 @@ const nextConfig = {
         images: { unoptimized: true }, // Static export cannot use the next/image optimizer
       }
     : {
+        // Preserve authored page URLs without redirecting dev API proxy requests.
+        skipTrailingSlashRedirect: true,
         async rewrites() {
           const apiBase =
             process.env.BOWHEAD_DEV_PROXY_TARGET ||
             "http://localhost:8080";
           return [
+            // Production serves these URLs from the workbench's static export.
+            { source: "/s/:sessionId([A-Za-z0-9_-]+)/", destination: "/" },
             {
               // Runtime capability hooks intentionally use the same-origin
               // operational endpoint. In dev/SSE mode Next owns that origin,

@@ -28,9 +28,9 @@ export interface LiteActionReceipt {
   team_id?: string;
   owner_user_id?: string;
   membership_result?: {
-    rows: Array<{ label: string; status: string; code?: string; email_sent?: boolean; batch?: number }>;
+    rows: Array<{ label: string; status: string; code?: string; eligible_at?: string; next_attempt_at?: string; retry_code?: string; email_sent?: boolean; batch?: number }>;
     completed_batches?: number[];
-    counts?: { team_enrollments: number; invitations_pending: number; space_grants: number; space_removals: number };
+    counts?: { team_enrollments: number; invitations_pending: number; space_grants: number; space_removals: number; team_removals?: number; space_archives?: number; failed?: number; skipped?: number };
   };
 }
 type ProposalDto = LiteActionReceipt;
@@ -161,6 +161,10 @@ function liteErrorCode(error: ApiError): string | undefined {
 
 export function isLiteFormUnavailable(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409 && liteErrorCode(error) === "form_unavailable";
+}
+
+export function isLiteWorkspaceArchived(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && liteErrorCode(error) === "workspace_archived";
 }
 
 export function isLiteBaselineConflict(error: unknown): boolean {

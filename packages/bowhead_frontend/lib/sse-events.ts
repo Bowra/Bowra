@@ -148,6 +148,24 @@ export interface TurnFollowUpEvent {
 export interface NarrativeDeltaEvent {
   card_id: string;
   delta: string;
+  /** The model call that wrote the text (stamped by the backend on live and stored events). */
+  trace_call_id?: string;
+}
+
+/**
+ * thinking.delta — a model call's reasoning as it streams, raw. Lead's carries no `parent_agent_id`; a helper's
+ * carries its id. Deltas are combined every 0.25 s / 2,048 characters; the event with `done` closes the call's
+ * reasoning at its first text or Tool call (later reasoning in the same call may still append).
+ */
+export interface ThinkingDeltaEvent {
+  card_id: string;
+  delta: string;
+  /** Reasoning time of this call so far, measured by the server. */
+  elapsed_ms?: number;
+  done?: boolean;
+  parent_agent_id?: string | null;
+  /** The model call (stamped like `narrative.delta`). */
+  trace_call_id?: string;
 }
 
 /**

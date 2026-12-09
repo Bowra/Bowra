@@ -55,6 +55,11 @@ class FallbackRerankPairs(list[tuple[int, float]]):
     """
 
 
+def vector_order_pairs(count: int) -> FallbackRerankPairs:
+    """The first ``count`` candidates in vector order, with linearly decreasing rank scores."""
+    return FallbackRerankPairs((i, max(0.0, 1.0 - i * 0.01)) for i in range(count))
+
+
 def _parse_rerank_pairs(data: object, doc_count: int) -> list[tuple[int, float]]:
     """``[(index, relevance_score)]`` from a rerank response; malformed rows are skipped."""
     if not isinstance(data, dict):
@@ -211,4 +216,4 @@ class Reranker:
     @staticmethod
     def _fallback_cosine(top_k: int) -> list[tuple[int, float]]:
         """Linearly decreasing fallback (V1 接受质量降级). Scores are rank positions, not relevance."""
-        return FallbackRerankPairs((i, max(0.0, 1.0 - i * 0.01)) for i in range(top_k))
+        return vector_order_pairs(top_k)

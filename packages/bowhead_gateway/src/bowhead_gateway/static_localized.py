@@ -60,6 +60,7 @@ _NEXT_STATIC_PREFIX = "_next/static/"
 _NEXT_FLIGHT_PAYLOAD_SUFFIX = ".txt"
 _NEXT_FLIGHT_QUERY_PARAMETER = "_rsc"
 _NEXT_STATIC_CACHE_CONTROL = "private, max-age=31536000, immutable"
+_SESSION_DOCUMENT_PATH = re.compile(r"/s/([A-Za-z0-9_-]+)(/index\.txt|/)?")
 
 
 def frontend_static_app(app: ASGIApp) -> ASGIApp:
@@ -337,11 +338,28 @@ class RuntimeBasePathStaticFiles(StaticFiles):
         )
 
     async def get_response(self, path: str, scope: Scope) -> Response:
+        internal_path = _browser_internal_path(scope)
+        query_string = scope.get("query_string", b"")
+        # All conversations hydrate the exported workbench. Keep the requested
+        # path for prefix recovery and relative asset links in the HTML.
+        session_document = _SESSION_DOCUMENT_PATH.fullmatch(internal_path)
+        if session_document and scope.get("method") in {"GET", "HEAD"}:
+            session_id, suffix = session_document.groups()
+            if suffix is None:
+                query = query_string.decode("latin-1")
+                return RedirectResponse(f"{session_id}/" + (f"?{query}" if query else ""), status_code=307)
+            if suffix == "/index.txt":
+                headers = Headers(scope=scope)
+                if "rsc" not in headers and "text/html" in headers.get("accept", ""):
+                    query = _without_flight_query(query_string)
+                    return RedirectResponse(f"./?{query}" if query else "./", status_code=307)
+                return await super().get_response("index.txt", scope)
+            path = "index.html"
+
         page_redirect = self._flight_payload_page_redirect(path, scope)
         if page_redirect is not None:
             return page_redirect
         callback_headers = {}
-        query_string = scope.get("query_string", b"")
         if path.strip("/") in {"connect/bowra/callback", "connect/bowra/callback/index.html"}:
             callback_headers = {"cache-control": "no-store", "referrer-policy": "no-referrer"}
             # Response-time access logs must not retain authorization codes, including slash redirects.
@@ -353,7 +371,6 @@ class RuntimeBasePathStaticFiles(StaticFiles):
         # Browser-facing static URLs and directory redirects must never depend
         # on a proxy reporting its stripped URI prefix.  Keep them relative to
         # the current document for every request context.
-        internal_path = _browser_internal_path(scope)
         if 300 <= response.status_code < 400 and "location" in response.headers:
             # Starlette builds its directory-slash Location from ``scope``.  At
             # this point scope carries the reverse proxy's internal host (for

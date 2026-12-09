@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 
 import { Plus } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +37,7 @@ import {
   createTeamSpace,
   fetchTeamSpace,
   fetchTeamSpacesPage,
+  permanentlyDeleteTeamSpace,
   restoreTeamSpace,
   type TeamSpaceRow,
 } from "@/lib/admin-spaces-api";
@@ -74,6 +75,7 @@ function writeSpaceParam(id: string | null, mode: "push" | "replace") {
 export function TeamSpacesAdmin() {
   const t = useTranslations("settings.workspaces");
   const locale = useLocale();
+  const format = useFormatter();
   const spaceRoleLabel = useSpaceRoleLabel();
   const listLayout = useListRowsLayout();
   const copyDiagnosticsAction = useCopyDiagnosticsToastAction();
@@ -107,8 +109,12 @@ export function TeamSpacesAdmin() {
   const [actionFailure, setActionFailure] = useState<ActionFailure | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const busyRef = useRef(false);
+  const quietRefresh = useRef(false);
 
-  const reload = useCallback(() => setRefreshTick((value) => value + 1), []);
+  const reload = useCallback(() => {
+    quietRefresh.current = false;
+    setRefreshTick((value) => value + 1);
+  }, []);
   const resetPage = () => {
     setCursor(null);
     setPreviousCursors([]);
@@ -130,10 +136,14 @@ export function TeamSpacesAdmin() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    setItems([]);
-    setNextCursor(null);
+    const quietly = quietRefresh.current;
+    quietRefresh.current = false;
+    if (!quietly) {
+      setLoading(true);
+      setLoadError(null);
+      setItems([]);
+      setNextCursor(null);
+    }
     void fetchTeamSpacesPage({ status, q: query, pageSize, cursor })
       .then((result) => {
         if (cancelled) return;
@@ -152,7 +162,7 @@ export function TeamSpacesAdmin() {
           setPreviousCursors([]);
           return;
         }
-        setLoadError({ message: withHttpFailureReason(t("load_failed"), cause, { read: true }), cause });
+        if (!quietly) setLoadError({ message: withHttpFailureReason(t("load_failed"), cause, { read: true }), cause });
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -344,6 +354,31 @@ export function TeamSpacesAdmin() {
     }
   };
 
+  const deletionPending = items.some((item) => item.deletion_pending);
+  useEffect(() => {
+    if (!deletionPending) return;
+    const timer = window.setTimeout(() => {
+      quietRefresh.current = true;
+      setRefreshTick((value) => value + 1);
+    }, 3_000);
+    return () => window.clearTimeout(timer);
+  }, [deletionPending, refreshTick]);
+
+  const deletePermanently = async (target: TeamSpaceRow) => {
+    setActionFailure(null);
+    try {
+      const result = await permanentlyDeleteTeamSpace(target.workspace_id);
+      toast({
+        kind: result.status === "completed" ? "success" : "info",
+        text: t(result.status === "completed" ? "permanent_delete_completed" : "permanent_delete_started", { name: target.name }),
+      });
+      reload();
+    } catch (caught) {
+      setActionFailure({ message: failureMessage(t, "permanent_delete_failed", caught, { name: target.name }), cause: caught });
+      if (isStale(caught)) reload();
+    }
+  };
+
   const clearFilters = () => {
     setQueryInput("");
     setQuery("");
@@ -374,7 +409,20 @@ export function TeamSpacesAdmin() {
       ]
     : [
         { id: "open", label: t("open_details"), onSelect: () => openDrawer(item) },
-        { id: "restore", label: t("restore"), disabled: busy, onSelect: () => void openRestore(item) },
+        {
+          id: "restore",
+          label: t("restore"),
+          disabled: busy || item.deletion_pending || item.deletion_restore_blocked,
+          disabledReason: item.deletion_pending || item.deletion_restore_blocked ? t("err_workspace_deletion_pending") : undefined,
+          onSelect: () => void openRestore(item),
+        },
+        ...(item.can_permanently_delete ? [{
+          id: "permanent-delete",
+          label: t("permanent_delete"),
+          danger: true,
+          confirms: false,
+          onSelect: () => void deletePermanently(item),
+        }] : []),
       ];
   const membersSummary = (item: TeamSpaceRow) => t("members_summary", { members: item.member_count, admins: item.admin_count });
   // The caller's own role in the Space, from the list read (no extra request); "Not joined" when they are not in it.
@@ -383,8 +431,18 @@ export function TeamSpacesAdmin() {
   const name = (item: TeamSpaceRow) => (
     <span className="team-spaces-name" title={item.workspace_id}>
       {item.name}
+      <small>{item.workspace_id}</small>
       {/* Only archived rows carry a status; under the default filter every row is active. */}
       {item.status === "archived" ? <Badge tone="outline" size="sm">{t("status_archived")}</Badge> : null}
+      {item.deletion_failure ? <small role="status">{t("permanent_delete_failed", {
+        name: item.name,
+        err: item.deletion_failure.code === "workspace_archive_retention" && item.deletion_failure.eligible_at
+          ? t("workspace_archive_retry_after", { date: format.dateTime(new Date(item.deletion_failure.eligible_at), { dateStyle: "medium", timeStyle: "short" }) })
+          : spaceErrorReason(t, new AdminSpacesError(409, item.deletion_failure.code, "")) ?? t("err_generic"),
+      })}</small> : null}
+      {item.deletion_retry ? <small role="status">{t.has(item.deletion_retry.code) ? t(item.deletion_retry.code) : t("workspace_deletion_cleanup_retry")}{" "}
+        {t("deletion_next_attempt", { date: format.dateTime(new Date(item.deletion_retry.next_attempt_at), { dateStyle: "medium", timeStyle: "short" }) })}
+      </small> : item.deletion_retrying ? <small role="status">{t("permanent_delete_retrying")}</small> : null}
     </span>
   );
 
@@ -643,7 +701,7 @@ function CreateSpaceDialog({
     } catch (caught) {
       const code = caught instanceof AdminSpacesError ? caught.code : null;
       // Problems with the name itself are shown under the field, where they are fixed.
-      if (code === "duplicate_workspace_name" || code === "workspace_name_required" || code === "workspace_name_too_long") {
+      if (code === "workspace_name_required" || code === "workspace_name_too_long") {
         setNameError(spaceErrorReason(t, caught) ?? t("err_generic"));
         inputRef.current?.focus();
       } else {

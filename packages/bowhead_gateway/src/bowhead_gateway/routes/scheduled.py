@@ -602,7 +602,7 @@ class ScheduledJobRunDTO(BaseModel):
     id: str
     job_id: str
     turn_id: str | None = None
-    session_id: str | None = None  # Resolved from turn → View results deep link (/?session=).
+    session_id: str | None = None  # Resolved from turn for the View results link.
     started_at: str
     finished_at: str | None = None
     status: str
@@ -1344,7 +1344,7 @@ async def list_runs(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "scheduled_runs_load_failed",
         ) from exc
-    # resolve each run's session (turn → session) so the UI can deep-link the result (/?session=)
+    # Resolve each run's session so the UI can link directly to the result.
     sess_store = getattr(request.app.state, "session_store", None)
     sess_map: dict[str, str] = {}
     if sess_store is not None and hasattr(sess_store, "session_ids_for_turns"):

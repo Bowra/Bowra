@@ -53,6 +53,8 @@ from bowhead_gateway.terminal_protocol_rollout import (
 )
 from bowhead_gateway.turn_service import (
     clarification_requires_legacy_resume_fence,
+    membership_import_resume_for_clarification,
+    selected_membership_import_mode,
     wait_for_legacy_turn_resume_ready,
 )
 
@@ -1307,6 +1309,9 @@ async def resolve_for_user(
             422,
             "clarification_answer_required",
         )
+    if pre.status == "pending" and (question := (pre.resume_context or {}).get("membership_import_question")):
+        if selected_membership_import_mode(question, [answer.model_dump() for answer in semantic_answers], values) is None:
+            raise rule_clarification_http_error(422, "clarification_answer_required")
     primary = values[0]
     skip_resolve = _is_skip_value(primary)
     response_answers = [] if skip_resolve else (semantic_answers or _legacy_answers_from_values(values))
@@ -2561,9 +2566,13 @@ async def resume_for_user(request_id: str, request: Request, response: Response,
             )
             _datarc_helper_switch_resolution = DatarcHelperSwitchResolution.from_card(pre, source=_recovered_evidence, persistence=_persistence)
 
+        membership_resume = membership_import_resume_for_clarification(pre)
+        if rc.get("membership_import_question") and membership_resume is None:
+            raise rule_clarification_http_error(409, "clarification_resume_unavailable")
         turn_req = TurnRequest(
             session_id=rc_session_id,
             configuration_settings_target=unrestored_settings_target(rc),
+            membership_import_resume=membership_resume,
             workspace_id=workspace_id,
             active_datarc_project=datarc_ctx.active_datarc_project,
             datarc_binding=datarc_ctx.connection_binding,

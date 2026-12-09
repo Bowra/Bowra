@@ -1,7 +1,8 @@
 """A built-in Agent holds a Plugin's Tools only by recorded decision.
 
-Built-in Agents list their Tools by hand (``tools.allow``) and are deliberately
-narrower than the built-in Plugins whose Tools they hold, while Team Agents
+Built-in Agents list their Tools by hand (``tools.allow``, plus the Tools of any
+built-in Plugin they declare under ``plugins``) and are deliberately narrower than
+the built-in Plugins whose Tools they hold, while Team Agents
 built from a Plugin float to its latest version. When a newer Plugin version
 adds a Tool, nothing else asks whether the built-in Agents holding the rest of
 that Plugin should get it. This test fails until the Tool is granted in the
@@ -13,13 +14,12 @@ from __future__ import annotations
 
 from bowhead_core.agents.registry import AgentRegistry
 from bowhead_core.product_identity import product_name
-from bowhead_core.system_plugins import builtin_plugins, latest_builtin_plugin
+from bowhead_core.system_plugins import builtin_plugins, latest_builtin_plugin, manifest_tool_names
 
 # The sandbox Tool of the code-computation Plugin runs through these runtime entries.
 _SANDBOX_ENTRIES = frozenset({"python_exec", "skill_invoke"})
 
 _ANALYST_ROLE = "bound to the analyst role; Lead delegates this work"
-_WORKSPACE = "switching the Datarc workspace is left to Lead and compute; specialists work in the selected workspace"
 _CANVAS_BLOCKS = (
     "built-in Agents write report bodies with write_report and charts with add_chart; these Canvas section Tools reach Team Agents through the Plugin"
 )
@@ -31,7 +31,6 @@ _CANVAS_OMISSIONS = dict.fromkeys(
     ("canvas_add_external_iframe", "canvas_add_html_artifact", "canvas_add_insight", "canvas_add_spec_block"), _CANVAS_BLOCKS
 )
 _SPECIALIST_OMISSIONS = {
-    "tool_list_workspaces": _WORKSPACE,
     "add_image": _IMAGES,
     "edit_chart": _CHART_EDITS,
     "remove_chart": _CHART_EDITS,
@@ -105,7 +104,7 @@ def test_every_omitted_plugin_tool_is_a_recorded_decision() -> None:
     for name in sorted(names):
         if product_name() == "Bowra" and name == "consultant":
             continue
-        actual = _omitted_plugin_tools(frozenset(registry.get(name).tools.allow))
+        actual = _omitted_plugin_tools(frozenset(manifest_tool_names(registry.get(name))))
         recorded = set(OMITTED_PLUGIN_TOOLS.get(name, {}))
         assert not actual - recorded, (
             f"{name} holds part of a built-in Plugin but not {sorted(actual - recorded)}. "
@@ -118,7 +117,7 @@ def test_every_omitted_plugin_tool_is_a_recorded_decision() -> None:
 
 def test_an_unrecorded_omission_is_reported() -> None:
     """Control: a Plugin Tool the Agent does not hold and nobody recorded shows up as unrecorded."""
-    allow = frozenset(AgentRegistry.bootstrap().get("business-analyst").tools.allow)
+    allow = frozenset(manifest_tool_names(AgentRegistry.bootstrap().get("business-analyst")))
     recorded = set(OMITTED_PLUGIN_TOOLS["business-analyst"])
     assert _omitted_plugin_tools(allow) == recorded
     assert _omitted_plugin_tools(allow - {"read_chart"}) - recorded == {"read_chart"}

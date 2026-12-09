@@ -18,16 +18,16 @@ afterEach(() => window.history.replaceState(null, "", "/"));
 it("restores an exact settings target alongside the existing conversation and Agent draft", () => {
   const href = settingsCanvasHref(
     target,
-    "/?session=s_original&agent_draft=sad_original",
+    "/s/s_original/?agent_draft=sad_original",
   );
   const params = new URL(href, window.location.origin).searchParams;
   expect(readSettingsCanvasTarget(params)).toEqual(target);
-  expect(params.get("session")).toBe("s_original");
+  expect(new URL(href, window.location.origin).pathname).toBe("/s/s_original/");
   expect(params.get("agent_draft")).toBe("sad_original");
   window.history.replaceState(null, "", `${href}#section`);
   clearSettingsCanvasTargetInUrl();
   expect(window.location.search).toBe(
-    "?session=s_original&agent_draft=sad_original",
+    "?agent_draft=sad_original",
   );
   expect(window.location.hash).toBe("#section");
 });

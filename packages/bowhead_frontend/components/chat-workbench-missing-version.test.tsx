@@ -215,7 +215,7 @@ beforeEach(() => {
   queries.length = 0;
   // Recently viewed is kept per tab in memory; each test starts without it.
   resetRecentResultsForTests();
-  window.history.replaceState(null, "", "/?session=s_1");
+  window.history.replaceState(null, "", "/s/s_1/");
   store = new Map<string, string>([["bowhead.results_open.v1", JSON.stringify({ s_1: { state: "open", at: 1 } })]]);
   Object.defineProperty(window, "localStorage", {
     configurable: true,

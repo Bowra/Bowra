@@ -146,7 +146,9 @@ def test_registry_bootstrap_loads_compute() -> None:
     # delivery-surface M-C: compute uses report-writer (data discipline stays read-mostly; guarded writing).
     assert m.trust_class == "report-writer"
     assert m.max_iterations == 100
-    assert "bi_query" in m.tools.allow
+    # The Datarc Tools and their guidance come from the built-in data-analysis Plugin.
+    assert m.plugins == ["builtin:data-analysis@1"]
+    assert "bi_query" not in m.tools.allow
     assert "subagent_return" in m.tools.allow
     # Manifest `skills:` block is deprecated and empty (G3/G6 terminal state; skill awareness uses prompt text).
     assert m.skills.framework == []

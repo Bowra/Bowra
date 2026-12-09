@@ -461,6 +461,24 @@ describe("★ 散文尾巴：归属组当前行下面", () => {
     expect(container.querySelector('[data-testid="running-band-prose"]')!.textContent).toContain("正在核对口径");
   });
 
+  it("a helper reasoning now shows its newest reasoning in its prose's place, and its prose once reasoning ends", () => {
+    const props = {
+      steps: [step("a", { state: "active", subagentId: "p1" })],
+      running: true, startedAt: null, peerNames, peerDisplayNames,
+      peerProse: { p1: "上一轮写的话" },
+    };
+    const { container, rerender } = render(
+      <RunningBand {...props} peerThinking={{ p1: { callId: "h2", text: "Group sales by brand next.", done: false } }} />,
+    );
+    const prose = container.querySelector('[data-testid="running-band-prose"]');
+    expect(prose!.textContent).toContain("Group sales by brand next.");
+    expect(prose!.classList.contains("bh-band__foot-prose--thinking")).toBe(true);
+    rerender(<RunningBand {...props} peerThinking={{ p1: { callId: "h2", text: "Group sales by brand next.", done: true } }} />);
+    const after = container.querySelector('[data-testid="running-band-prose"]');
+    expect(after!.textContent).toContain("上一轮写的话");
+    expect(after!.classList.contains("bh-band__foot-prose--thinking")).toBe(false);
+  });
+
   it("★ 无名 peer 不出现编造的名字", () => {
     // Before agent_spawned names it, the group uses the generic helper label, never Lead's or an empty name.
     const { container } = render(

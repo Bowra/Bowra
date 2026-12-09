@@ -262,6 +262,22 @@ async def test_manual_maintenance_works_with_auto_off_and_one_decision(context_c
     assert len(case.sent) == 1
 
 
+async def test_manual_request_does_not_spend_a_call_on_a_range_within_the_summary_budget(context_case):
+    # After a compaction only the earlier summary and a short exchange fall outside the recent tail:
+    # a summary may be as long as its output target, so this range cannot be assured to shrink.
+    case = context_case
+    old = [Message(role="user" if i % 2 == 0 else "assistant", content="evidence " * 40) for i in range(3)]
+    old.append(Message(role="assistant", content="evidence " * 1500))
+    request = replace(case.request, messages=old + case.current)
+    controller = Decisions()
+    result = await ContextMaintenance().prepare(request, **{**case.args, "controller": controller, "protected_from": len(old), "trigger": "manual"})
+    assert result.request is request and result.skipped == "covered_range_within_summary_budget"
+    assert not result.attempted and controller.used == 0
+    assert case.sent == []
+    case.args["started"].assert_not_awaited()
+    case.args["commit"].assert_not_awaited()
+
+
 async def test_selected_small_fallback_is_summarized_on_fitting_admitted_primary(context_case):
     case = context_case
     case.registry.definition_for("provider")["models"].append({"id": "small", "context_window": 8000, "context_policy": {"keep_recent_tokens": 1000}})

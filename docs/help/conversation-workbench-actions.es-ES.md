@@ -18,7 +18,7 @@ Si no se pueden comprobar las preguntas anteriores, selecciona **Reintentar** pa
 
 ## Compactar una conversación larga
 
-Abre el menú **⋯** del título de la conversación y selecciona **Compactar contexto** cuando la conversación esté inactiva. Bowra resume el material anterior que corresponda para el siguiente mensaje y mantiene visible la conversación original. Una línea de actividad discreta muestra el progreso y el resultado; el control de detención existente cancela la operación. Tu borrador sin enviar permanece en el cuadro de redacción.
+Abre el menú **⋯** del título de la conversación y selecciona **Compactar contexto** cuando la conversación esté inactiva. Bowra resume el material anterior que corresponda para el siguiente mensaje y mantiene visible la conversación original. Una línea de actividad discreta muestra el progreso y el resultado; el control de detención existente cancela la operación. Tu borrador sin enviar permanece en el cuadro de redacción. Mientras se compacta puedes seguir escribiendo el siguiente mensaje y enviarlo cuando termine.
 
 La compactación manual funciona incluso si **Compactación automática** del modelo está desactivada y no cambia ese ajuste. Puede consumir créditos del modelo. Si no hay nada útil que reducir, no se hace ninguna llamada de resumen. Espera a que terminen el trabajo activo o las decisiones pendientes; puede que no estén disponibles los flujos de recuperación específicos.
 

@@ -57,7 +57,7 @@ test("the recipient opens a shared HTML result from the notification center", as
     });
   });
 
-  const ownerPath = "/?session=s_shared_html&result=art_shared_html&mode=preview";
+  const ownerPath = "/s/s_shared_html/?result=art_shared_html&mode=preview";
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(ownerPath);
   const toolbar = page.locator(".artifact-viewer-head").last();

@@ -6,8 +6,8 @@
  * and the bell reads the count from here.
  */
 
+import { sessionIdFromPath } from "@/lib/session-path";
 import type { NotificationCountDTO } from "@/lib/api";
-import { unprefixAppPath } from "@/lib/base-path";
 
 export const VISIBLE_POLL_MS = 15_000;
 export const HIDDEN_POLL_MS = 60_000;
@@ -29,8 +29,7 @@ export interface TurnCompletion {
 /** The session the user is looking at, when the chat page is in the foreground. */
 export function viewedSessionId(): string | null {
   if (typeof document === "undefined" || document.visibilityState !== "visible") return null;
-  if (unprefixAppPath(window.location.pathname) !== "/") return null;
-  return new URLSearchParams(window.location.search).get("session");
+  return sessionIdFromPath(window.location.pathname);
 }
 
 export function readOffer(): string | null {

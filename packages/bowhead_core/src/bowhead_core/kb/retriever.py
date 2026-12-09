@@ -28,7 +28,7 @@ import anyio
 from bowhead_core.kb.document import is_parse_failure_placeholder
 from bowhead_core.kb.eligibility import FileAuthorizer, KbUseEligibility
 from bowhead_core.kb.generations import use_guard_enabled
-from bowhead_core.kb.reranker import FallbackRerankPairs
+from bowhead_core.kb.reranker import FallbackRerankPairs, vector_order_pairs
 from bowhead_core.kb.retrieval_policy import DEFAULT_TOP_K, MAX_TOP_K, retrieval_top_k
 from bowhead_core.kb.schemas import KbFileDTO, KbSearchResult, KbSearchResultChunk
 from bowhead_core.kb.splitter.paragraph_aware import count_tokens, truncate_to_tokens
@@ -307,7 +307,7 @@ class KbRetriever:
         self,
         embedder: Embedder,
         store: KbStore,
-        reranker: Reranker,
+        reranker: Reranker | None,
         *,
         files_store: Any = None,
         artifact_store: Any = None,
@@ -520,11 +520,16 @@ class KbRetriever:
         # (companies' chronological ledgers have identical structures); cross-encoder using content alone cannot distinguish 谊慧 vs 上海
         # 熊熊; entity/file-level signals live in file_name, feed reranker as first-class retrieval signals
         # (title prefix is standard doc retrieval practice).
-        rerank_pairs = await self._reranker.rerank(
-            query=query,
-            documents=[_rerank_doc(c) for c in candidates],
-            top_k=rerank_oversample,
-        )
+        if self._reranker is None:
+            # The Team has no rerank model, so the runtime built no reranker: keep the vector order, as a failed rerank
+            # request does, and report the result as not reranked.
+            rerank_pairs = vector_order_pairs(min(rerank_oversample, len(candidates)))
+        else:
+            rerank_pairs = await self._reranker.rerank(
+                query=query,
+                documents=[_rerank_doc(c) for c in candidates],
+                top_k=rerank_oversample,
+            )
 
         # ─── Stage 4: client-side post-process ──────────────
         # α-3 / α-4: pre-compute query tokens (env-flag gated for eval baseline)

@@ -1,3 +1,5 @@
+import { sessionIdFromPath, sessionHref } from "./session-path";
+import { unprefixAppPath } from "./base-path";
 import { withoutNextRouterHistoryMarkers } from "./url-session-nav";
 
 /** A page selection describes an existing settings surface, not a new domain draft. */
@@ -53,15 +55,15 @@ export function settingsCanvasHref(
   workRoute = "/",
 ): string {
   const url = new URL(workRoute, "https://canvas.invalid");
-  // The page host is on the conversation root; retain a root conversation's query only.
-  const params =
-    url.pathname === "/" ? url.searchParams : new URLSearchParams();
+  const sessionId = sessionIdFromPath(url.pathname);
+  const pathname = sessionId ? sessionHref(sessionId) : "/";
+  const params = sessionId || unprefixAppPath(url.pathname) === "/" ? url.searchParams : new URLSearchParams();
   params.set(PARAMS[0], target.page);
   params.set(PARAMS[1], target.userId);
   params.set(PARAMS[2], target.teamId);
   params.set(PARAMS[3], target.workspaceId);
   params.delete(ACTIVE_PARAM);
-  return `/?${params}`;
+  return `${pathname}?${params}`;
 }
 
 export function clearSettingsCanvasTargetInUrl(): void {

@@ -109,4 +109,30 @@ describe("app navigation href", () => {
     expect(push).toHaveBeenCalledWith("/reports/");
     expect(replace).toHaveBeenCalledWith("/settings/profile/");
   });
+
+  it.each(["/s", "/s/s_abc"])("preserves conversation URLs when the deployment prefix is %s", async (prefix) => {
+    window.__BOWHEAD_BASE_PATH__ = prefix;
+    const { sessionHref, sessionIdFromPath, setSessionPath } = await import("./session-path");
+    const { normalizeAppActionUrl } = await import("./legacy-app-links");
+    const { exportHistoryHref, reportExportHrefForSession } = await import("./report-share");
+    const { appDocumentHref, appNavigationHref, useAppRouter } = await import("./use-app-router");
+    const url = new URL(`https://deployment.example${prefix}/?report=1#results`);
+    const expected = `${prefix}/s/s_abc/`;
+
+    setSessionPath(url, "s_abc");
+    expect(url.pathname).toBe(expected);
+    expect(url.search + url.hash).toBe("?report=1#results");
+    expect(sessionIdFromPath(url.pathname)).toBe("s_abc");
+    expect(sessionIdFromPath(`${prefix}/`)).toBeNull();
+    expect(appDocumentHref(`${url.pathname}${url.search}`)).toBe(`${expected}?report=1`);
+    expect(reportExportHrefForSession("s_abc", "pdf")).toBe(`${expected}?report=1&export=pdf`);
+    expect(exportHistoryHref("/s/s_abc/?report=1", "c_test")).toBe(`${expected}?report=1&exports=c_test`);
+    expect(appNavigationHref(`${prefix}/login/`)).toBe("/login/");
+
+    const { result } = renderHook(() => useAppRouter());
+    act(() => result.current.push(sessionHref("s_abc")));
+    act(() => result.current.replace(normalizeAppActionUrl("/s/s_abc/?report=1#results")));
+    expect(push).toHaveBeenCalledWith(expected);
+    expect(replace).toHaveBeenCalledWith(`${expected}?report=1#results`);
+  });
 });

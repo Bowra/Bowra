@@ -1,5 +1,4 @@
-// @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   clearResultsRoute,
@@ -10,6 +9,9 @@ import {
   writeResultsExplorerRoute,
   writeResultsRoute,
 } from "./results-workspace-route";
+
+beforeEach(() => { window.__BOWHEAD_BASE_PATH__ = "/bowhead"; });
+afterEach(() => { delete window.__BOWHEAD_BASE_PATH__; });
 
 describe("Results Workspace canonical route", () => {
   it("parses report, code, and artifact routes", () => {
@@ -63,10 +65,10 @@ describe("Results Workspace canonical route", () => {
 
   it("normalizes the canonical URL without rewriting legacy read state", () => {
     const missing = normalizeCanonicalResultsUrl(
-      new URL("https://bowhead.test/?session=s_1&result=art_1"),
+      new URL("https://bowhead.test/s/s_1/?result=art_1"),
     );
     expect(missing.search).toBe(
-      "?session=s_1&result=art_1&mode=preview",
+      "?result=art_1&mode=preview",
     );
 
     const invalid = normalizeCanonicalResultsUrl(
@@ -121,30 +123,28 @@ describe("Results Workspace canonical route", () => {
   });
 
   it("moves the address to the version a save made, keeping the rest of the route", () => {
-    const current = new URL("https://bowhead.test/bowhead/?session=s_1&result=art_v8&mode=preview&locale=zh");
+    const current = new URL("https://bowhead.test/bowhead/s/s_1/?result=art_v8&mode=preview&locale=zh");
     const next = savedVersionLocation(current, "art_v9");
     expect(next?.searchParams.get("result")).toBe("art_v9");
     expect(next?.searchParams.get("mode")).toBe("preview");
-    expect(next?.searchParams.get("session")).toBe("s_1");
     expect(next?.searchParams.get("locale")).toBe("zh");
-    expect(next?.pathname).toBe("/bowhead/");
+    expect(next?.pathname).toBe("/bowhead/s/s_1/");
     expect(savedVersionLocation(next!, "art_v9")).toBeNull();
-    expect(savedVersionLocation(new URL("https://bowhead.test/?session=s_1&result=report"), "art_v9")).toBeNull();
-    expect(savedVersionLocation(new URL("https://bowhead.test/?session=s_1"), "art_v9")).toBeNull();
+    expect(savedVersionLocation(new URL("https://bowhead.test/s/s_1/?result=report"), "art_v9")).toBeNull();
+    expect(savedVersionLocation(new URL("https://bowhead.test/s/s_1/"), "art_v9")).toBeNull();
     expect(savedVersionLocation(current, "not a token")).toBeNull();
   });
 
   it("writes canonical state while preserving session and report intent", () => {
     const current = new URL(
-      "https://bowhead.test/bowhead/?session=s_old&report=1&tab=data&focus=art_old&locale=zh",
+      "https://bowhead.test/bowhead/s/s_old/?report=1&tab=data&focus=art_old&locale=zh",
     );
     const next = writeResultsRoute(
       current,
       { type: "artifact", artifactId: "art_new", mode: "details" },
       "s_new",
     );
-    expect(next.pathname).toBe("/bowhead/");
-    expect(next.searchParams.get("session")).toBe("s_new");
+    expect(next.pathname).toBe("/bowhead/s/s_new/");
     expect(next.searchParams.get("report")).toBe("1");
     expect(next.searchParams.get("locale")).toBe("zh");
     expect(next.searchParams.get("result")).toBe("art_new");
@@ -167,10 +167,11 @@ describe("Results Workspace canonical route", () => {
 
   it("writes Explorer root and Viewer routes without leaking transient state", () => {
     const current = new URL(
-      "https://bowhead.test/bowhead/?session=s_old&result=art_old&mode=raw&tab=data&focus=legacy&keep=1",
+      "https://bowhead.test/bowhead/s/s_old/?result=art_old&mode=raw&tab=data&focus=legacy&keep=1",
     );
     const root = writeResultsExplorerRoute(current, null, "s_new");
-    expect(root.search).toBe("?session=s_new&keep=1&results=all");
+    expect(root.pathname).toBe("/bowhead/s/s_new/");
+    expect(root.search).toBe("?keep=1&results=all");
 
     const viewer = writeResultsExplorerRoute(root, {
       type: "artifact",
@@ -178,28 +179,27 @@ describe("Results Workspace canonical route", () => {
       mode: "preview",
     });
     expect(viewer.search).toBe(
-      "?session=s_new&keep=1&results=all&result=art_new&mode=preview",
+      "?keep=1&results=all&result=art_new&mode=preview",
     );
     expect(writeResultsRoute(viewer, { type: "report" }).search).toBe(
-      "?session=s_new&keep=1&result=report",
+      "?keep=1&result=report",
     );
   });
 
-  it("never adds a session to a clean URL (the page owns ?session=)", () => {
+  it("never adds a session to a clean URL (the page owns the session path)", () => {
     const clean = new URL("https://bowhead.test/bowhead/?keep=1");
-    expect(writeResultsRoute(clean, { type: "report" }, "s_stale").searchParams.has("session")).toBe(false);
-    expect(writeResultsExplorerRoute(clean, null, "s_stale").searchParams.has("session")).toBe(false);
-    expect(clearResultsRoute(clean, "s_stale").searchParams.has("session")).toBe(false);
+    expect(writeResultsRoute(clean, { type: "report" }, "s_stale").pathname).toBe("/bowhead/");
+    expect(writeResultsExplorerRoute(clean, null, "s_stale").pathname).toBe("/bowhead/");
+    expect(clearResultsRoute(clean, "s_stale").pathname).toBe("/bowhead/");
   });
 
   it("clears canonical and legacy result state without dropping unrelated intent", () => {
     const current = new URL(
-      "https://bowhead.test/bowhead/?session=s_old&report=1&result=art_old&mode=raw&tab=data&focus=legacy&locale=zh",
+      "https://bowhead.test/bowhead/s/s_old/?report=1&result=art_old&mode=raw&tab=data&focus=legacy&locale=zh",
     );
     const next = clearResultsRoute(current, "s_new");
 
-    expect(next.pathname).toBe("/bowhead/");
-    expect(next.searchParams.get("session")).toBe("s_new");
+    expect(next.pathname).toBe("/bowhead/s/s_new/");
     expect(next.searchParams.get("report")).toBe("1");
     expect(next.searchParams.get("locale")).toBe("zh");
     expect(next.searchParams.has("result")).toBe(false);

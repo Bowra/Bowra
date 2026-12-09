@@ -272,7 +272,7 @@ async def update_workspace_metadata(
             description=(body.description if "description" in body.model_fields_set else _UNSET),
         )
     except SpaceGovernanceError as exc:
-        status_code = 409 if exc.code in {"stale_workspace_update", "duplicate_workspace_name"} else 422
+        status_code = 409 if exc.code in {"stale_workspace_update", "duplicate_workspace_name", "workspace_archived"} else 422
         raise HTTPException(status_code, {"code": exc.code}) from exc
     return WorkspaceMetadata(
         **page_field_contract("workspace_metadata"),

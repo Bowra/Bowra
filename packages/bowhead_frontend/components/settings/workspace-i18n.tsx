@@ -37,6 +37,8 @@ interface WorkspaceI18nPageProps {
   onLifecycleChange?: (state: WorkspaceI18nLifecycle) => void;
   onAgentInterfaceChange?: (api: WorkspaceI18nAgentInterface | null) => void;
   onAccessDenied?: () => void;
+  readOnly?: boolean;
+  onArchived?: () => void;
   /**
    * Rendered inside a Space settings Canvas object (M6). `section` adds the “Preferences” section heading
    * (inside 常规); the standalone preferences page already carries that title in its object header.
@@ -51,7 +53,7 @@ export function SettingsWorkspaceI18n(props: WorkspaceI18nPageProps) {
 /**
  * Space administration preferences for language and the first day of the week.
  */
-function WorkspaceI18nPage({ workspaceId, workspaceName, onLifecycleChange, onAgentInterfaceChange, onAccessDenied, hosted = false }: WorkspaceI18nPageProps) {
+function WorkspaceI18nPage({ workspaceId, workspaceName, onLifecycleChange, onAgentInterfaceChange, onAccessDenied, hosted = false, readOnly, onArchived }: WorkspaceI18nPageProps) {
   const t = useTranslations("settings.workspace_i18n");
   const [contract, setContract] = useState<FieldContract>();
   const [settings, setSettings] = useState<WorkspaceSettings>({});
@@ -173,6 +175,7 @@ function WorkspaceI18nPage({ workspaceId, workspaceName, onLifecycleChange, onAg
   }, [workspaceId, onLifecycleChange, hydrated, savedSettings, settings, editGeneration, pendingWrites, err]);
 
   const update = async (key: string, value: string) => {
+    if (readOnly) return;
     generation.current += 1;
     const edit = generation.current;
     localEdits.current.set(key, { generation: edit, value });
@@ -202,7 +205,8 @@ function WorkspaceI18nPage({ workspaceId, workspaceName, onLifecycleChange, onAg
       }
     } catch (e) {
       if (mounted.current) {
-        setErr((e as Error).message);
+        if (e instanceof ApiError && e.code === "workspace_archived" && onArchived) onArchived();
+        else setErr((e as Error).message);
         if (e instanceof ApiError && [401, 403, 404].includes(e.status)) denyAccess();
       }
     } finally {
@@ -227,7 +231,7 @@ function WorkspaceI18nPage({ workspaceId, workspaceName, onLifecycleChange, onAg
           <LoadingSkeletonFallback label={t("loading")} />
         ) : (
           <div>
-            <WorkspaceI18nFields contract={contract} settings={settings} variant="segmented" fields={HOSTED_FIELDS} onChange={(key, value) => void update(key, value)} />
+            <WorkspaceI18nFields contract={contract} settings={settings} variant="segmented" fields={HOSTED_FIELDS} readOnly={readOnly} onChange={(key, value) => void update(key, value)} />
             {savedFlag ? <div role="status" aria-live="polite" className="ui-ws-i18n-saved">{savedFlag}</div> : null}
           </div>
         )}
@@ -256,7 +260,7 @@ function WorkspaceI18nPage({ workspaceId, workspaceName, onLifecycleChange, onAg
         <LoadingSkeletonFallback label={t("loading")} />
       ) : (
         <div className="legacy-ws-i18n-card ui-group-card ui-ws-i18n-card">
-          <WorkspaceI18nFields contract={contract} settings={settings} onChange={(key, value) => void update(key, value)} />
+          <WorkspaceI18nFields contract={contract} settings={settings} readOnly={readOnly} onChange={(key, value) => void update(key, value)} />
 
           {savedFlag ? (
             <div role="status" aria-live="polite" className="legacy-ws-i18n-saved ui-ws-i18n-saved">

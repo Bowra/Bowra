@@ -1483,6 +1483,7 @@ def build_tool_exec_ctx(
         config_lite_supported=bool(getattr(request, "config_lite_supported", False)),  # Config copilot batch0.5 (sync both mirrors).
         scheduled_run=getattr(request, "scheduled_run", None),
         configuration_settings_target=getattr(request, "configuration_settings_target", None),
+        membership_import_resume=getattr(request, "membership_import_resume", None),
         coach_canvas_target=getattr(request, "coach_canvas_target", None),
         document_revision_target=getattr(request, "document_revision_target", None),
         member_uid=getattr(request, "member_uid", None),
@@ -2700,6 +2701,7 @@ class TurnRunner:
             config_lite_supported=bool(getattr(request, "config_lite_supported", False)),  # Config copilot batch0.5 (sync both mirrors).
             scheduled_run=getattr(request, "scheduled_run", None),
             configuration_settings_target=getattr(request, "configuration_settings_target", None),
+            membership_import_resume=getattr(request, "membership_import_resume", None),
             coach_canvas_target=getattr(request, "coach_canvas_target", None),
             document_revision_target=getattr(request, "document_revision_target", None),
             member_uid=getattr(request, "member_uid", "") or "",

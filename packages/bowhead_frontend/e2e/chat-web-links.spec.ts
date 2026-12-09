@@ -225,7 +225,7 @@ for (const width of [320, 412, 1440]) {
           },
         }),
     );
-    await page.goto("/?session=s_long_messages");
+    await page.goto("/s/s_long_messages/");
     await expect(page.getByTestId("user-msg")).toHaveCount(3);
     for (const [index, [original]] of samples.entries()) {
       expect(await page.getByTestId("user-msg").nth(index).textContent()).toContain(original);

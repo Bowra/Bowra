@@ -789,23 +789,22 @@ export function PluginEditorForm(props: EditorProps) {
     </>
   );
 
-  const panelHead = (
-    <>
-      <span className={styles.panelTitle}>{pe("panel_title", { count: selectionCount })}</span>
-      <span className={styles.panelSummary}>{pe("panel_summary", { tools: tools.length, skills: skills.length })}</span>
-    </>
-  );
+  const panelTitle = <span className={styles.panelTitle}>{pe("panel_title", { count: selectionCount })}</span>;
+  const panelSummary = pe("panel_summary", { tools: tools.length, skills: skills.length });
 
   const panel = (
     <aside className={styles.aside} aria-label={pe("panel_label")}>
       {failureNotice}
       {phone ? (
-        <Disclosure appearance="row" summary={panelHead} data-testid="plugin-editor-panel">
+        <Disclosure appearance="row" summary={panelTitle} meta={panelSummary} data-testid="plugin-editor-panel">
           <div className={styles.panelBody}>{catalog ? panelItems : <LoadingSkeleton rows={2} label={t("resources_loading")} />}</div>
         </Disclosure>
       ) : (
         <section className={styles.card} data-testid="plugin-editor-panel">
-          <div className={styles.cardHead}>{panelHead}</div>
+          <div className={styles.cardHead}>
+            {panelTitle}
+            <span className={styles.panelSummary}>{panelSummary}</span>
+          </div>
           <div className={styles.panelBody}>{catalog || readOnly ? panelItems : <LoadingSkeleton rows={3} label={t("resources_loading")} />}</div>
         </section>
       )}
@@ -876,8 +875,10 @@ export function PluginEditorForm(props: EditorProps) {
                 <div className={styles.listGroupHead}>
                   <button type="button" className={styles.listGroupToggle} aria-expanded={open} onClick={() => setOpen(group.key)(!open)} disabled={filtering}>
                     <DisclosureChevron open={open} />
-                    <span className={styles.listGroupTitle}>{group.title}</span>
-                    <span className={styles.listGroupMeta}>{[group.kind, groupCount(group, selectedTools), group.note].filter(Boolean).join(" · ")}</span>
+                    <span className={styles.listGroupText}>
+                      <span className={styles.listGroupTitle}>{group.title}</span>
+                      <span className={styles.listGroupMeta}>{[group.kind, groupCount(group, selectedTools), group.note].filter(Boolean).join(" · ")}</span>
+                    </span>
                   </button>
                   {group.kept ? null : groupAction(selectableRefs(group), selectedTools, setGroup(group))}
                 </div>
@@ -1036,8 +1037,10 @@ export function PluginEditorForm(props: EditorProps) {
                 <div className={styles.listGroupHead}>
                   <button type="button" className={styles.listGroupToggle} aria-expanded={open} onClick={() => setOpen(group.key)(!open)} disabled={filtering}>
                     <DisclosureChevron open={open} />
-                    <span className={styles.listGroupTitle}>{group.title}</span>
-                    <span className={styles.listGroupMeta}>{groupCount(group, selectedSkills)}</span>
+                    <span className={styles.listGroupText}>
+                      <span className={styles.listGroupTitle}>{group.title}</span>
+                      <span className={styles.listGroupMeta}>{groupCount(group, selectedSkills)}</span>
+                    </span>
                   </button>
                   {group.kept ? null : groupAction(group.ids, selectedSkills, setGroup(group))}
                 </div>

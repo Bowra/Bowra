@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import re
 import traceback
 import uuid
 from collections.abc import Awaitable, Callable
@@ -12,14 +13,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final, Literal
 
+import anyio
 from bowhead_router.types import ToolSchema
 
 from bowhead_core.config_copilot import POLICY_GENERATED, FormRegistration, LiteApplyError, get_form
 from bowhead_core.configuration_contracts import DOMAINS
-from bowhead_core.configuration_settings_target import validate_settings_target
+from bowhead_core.configuration_settings_target import AdmittedWorkspaceSettingsTarget, validate_settings_target
 from bowhead_core.effective_language import effective_output_language
 from bowhead_core.events import make_event
 from bowhead_core.language_context import allowed_answer_language_preferences
+from bowhead_core.membership_import_intent import membership_cleanup_intent, membership_receipt_requested, membership_roster_cleanup_requested
 from bowhead_core.space_instructions import MAX_CONTENT_CHARS
 from bowhead_core.terminal_effect_contract import TOOL_EFFECT_NONE, TOOL_EFFECT_READ_ONLY
 from bowhead_core.tool_registry import ToolExecutionContext, ToolRegistry, ToolSpec
@@ -37,6 +40,25 @@ SPACE_FORMS: Final = frozenset({"workspace_i18n", "workspace_metadata", "space_i
 DIRECT_SAVE_FORMS: Final = frozenset({"user_language", "personal_appearance"})
 _EVENT_CANVAS_OPEN: Final = "configuration.canvas_open"
 _BINDING_ATTR = "_configuration_agent_binding"
+_IMPORT_SOURCE = re.compile(r"excel|xlsx|csv|表格|工作表|对照表|附件|spreadsheet|workbook", re.I)
+_IMPORT_PEOPLE = re.compile(r"用户|成员|人员|员工|账号|帐号|邮箱|\b(?:users?|members?|people|employees?|accounts?|emails?)\b", re.I)
+_IMPORT_ACTION = re.compile(
+    r"导入|分配|同步|授权|加入空间|(?:调整|更新).*(?:空间|归属)|\b(?:import|assign(?:ments?|ing)?|sync|synchroni[sz]e|grant)\b",
+    re.I,
+)
+_IMPORT_NON_ACTION = re.compile(r"不要|先别|暂不|无需|不用|不需要|取消|如何|怎么|\b(?:do not|don't|no need to|how to|how do)\b", re.I)
+_IMPORT_FILE_COMMAND = re.compile(
+    r"(?:请\s*)?(?:按(?:照)?|根据|依据|用)\s*(?:已上传的\s*)?(?:这个|这份|该)?\s*"
+    r"(?:excel\s*(?:文件|表格)?|文件|表格|表|附件)\s*(?:进行\s*|来\s*)?同步[。！.!]?"
+    r"|(?:please\s+)?(?:sync|synchroni[sz]e)\s+(?:using|from|with)\s+(?:this|the)\s+"
+    r"(?:uploaded\s+|attached\s+)?(?:file|spreadsheet|workbook)[.!]?",
+    re.I,
+)
+_IMPORT_RETRY = re.compile(
+    r"(?:[再重]试(?:试|一次)?|重新(?:再)?试(?:试|一次)?|继续(?:执行|处理|任务)?|仅添加|同步|try again|retry|continue)"
+    r"[\s。.!！?？,，]*(?:还是(?:使用|用)配置智能体[\s。.!！?？]*)?",
+    re.I,
+)
 _LIST_UNAVAILABLE_MESSAGE: Final = (
     "Some settings could not be checked because of a service problem; they are not denied. "
     "Ask the user to try again shortly and to give the diagnostic reference to an administrator if it keeps failing."
@@ -61,36 +83,63 @@ _MEMBERSHIP_NO_CHANGES_MESSAGES: Final = {
 _MEMBERSHIP_IMPORT_MESSAGES: Final = {
     "en-US": (
         "Preview: {team_enrollments} Team enrollments, {space_grants} Space grants, {space_removals} removals and {space_retained} retained grants. "
-        "{issue_count} issues, with {seat_blocked} people excluded by the seat limit and {missing_space_count} missing Spaces.",
+        "{issue_count} issues, with {seat_blocked} people excluded by the seat limit and {missing_space_count} unresolved Spaces. {planned_space_count} Spaces to create on approval.",
         "See the import card for the current status.",
     ),
     "zh-CN": (
         "预览计划：新增团队成员 {team_enrollments} 人，新增空间授权 {space_grants} 项，移出空间 {space_removals} 项，保留授权 {space_retained} 项。"
-        "共 {issue_count} 个问题，其中 {seat_blocked} 人因席位不足不纳入本次导入，另有 {missing_space_count} 个空间未匹配。",
+        "共 {issue_count} 个问题，其中 {seat_blocked} 人因席位不足不纳入本次导入，另有 {missing_space_count} 个空间未匹配，确认后将创建 {planned_space_count} 个空间。",
         "请查看导入卡片上的最新状态。",
     ),
     "de-DE": (
         "Vorschau: {team_enrollments} Teamaufnahmen, {space_grants} neue Bereichszugriffe, {space_removals} Entfernungen und "
-        "{space_retained} beibehaltene Zugriffe. {issue_count} Probleme, {seat_blocked} Personen ohne freien Platz und {missing_space_count} fehlende Bereiche.",
+        "{space_retained} beibehaltene Zugriffe. {issue_count} Probleme, {seat_blocked} Personen ohne freien Platz und {missing_space_count} ungeklärte Bereiche. Nach Bestätigung werden {planned_space_count} Bereiche erstellt.",
         "Die Importkarte zeigt den aktuellen Stand.",
     ),
     "fr-FR": (
         "Aperçu : {team_enrollments} ajouts à l’équipe, {space_grants} nouveaux accès, {space_removals} retraits et {space_retained} accès conservés. "
-        "{issue_count} problèmes, {seat_blocked} personnes sans place disponible et {missing_space_count} espaces introuvables.",
+        "{issue_count} problèmes, {seat_blocked} personnes sans place disponible et {missing_space_count} espaces non résolus. {planned_space_count} espaces seront créés après confirmation.",
         "Consultez la carte d’importation pour voir l’état actuel.",
     ),
     "es-ES": (
         "Vista previa: {team_enrollments} incorporaciones al equipo, {space_grants} accesos nuevos, {space_removals} retiradas y "
-        "{space_retained} accesos conservados. {issue_count} incidencias, {seat_blocked} personas sin plaza y {missing_space_count} espacios no encontrados.",
+        "{space_retained} accesos conservados. {issue_count} incidencias, {seat_blocked} personas sin plaza y {missing_space_count} espacios sin resolver. Se crearán {planned_space_count} espacios tras la confirmación.",
         "Consulta el estado actual en la tarjeta de importación.",
     ),
 }
+_MEMBERSHIP_REMOVAL_MESSAGES: Final = {
+    "en-US": "Preview: {space_archives} Spaces to archive, {team_removals} Team members to remove, {space_removals} Space grants to revoke, and {issue_count} issues.",
+    "zh-CN": "预览计划：归档 {space_archives} 个空间，移出团队 {team_removals} 人，撤销空间授权 {space_removals} 项，待处理问题 {issue_count} 项。",
+    "de-DE": "Vorschau: {space_archives} Bereiche archivieren, {team_removals} Teammitglieder entfernen, {space_removals} Zugriffe entziehen, {issue_count} Probleme.",
+    "fr-FR": "Aperçu : {space_archives} espaces à archiver, {team_removals} membres à retirer de l’équipe, {space_removals} accès à retirer et {issue_count} problèmes.",
+    "es-ES": "Vista previa: {space_archives} espacios por archivar, {team_removals} miembros por quitar, {space_removals} accesos por revocar y {issue_count} incidencias.",
+}
 _SPACE_ARCHIVE_MESSAGES: Final = {
-    "en-US": "See the Space archive card for the current results.",
-    "zh-CN": "请查看空间归档卡片上的最新结果。",
-    "de-DE": "Die Karte zur Bereichsarchivierung zeigt den aktuellen Stand.",
-    "fr-FR": "La carte d’archivage des espaces affiche les résultats actuels.",
-    "es-ES": "Consulta el estado actual en la tarjeta de archivado de espacios.",
+    "en-US": (
+        "Archiving removes a Space from the active list. Its data is kept and the Space can be restored. See the archive card for the current status.",
+        "The requested Spaces are already archived. Their data is kept and they can be restored.",
+        "There are no Spaces to archive. See the archive card for details.",
+    ),
+    "zh-CN": (
+        "归档后，空间会从启用列表中移除，数据会保留，空间可以恢复。请查看归档卡片上的最新状态。",
+        "请求中的空间已归档，数据仍保留，空间可以恢复。",
+        "这次没有可归档的空间。详情请查看归档卡片。",
+    ),
+    "de-DE": (
+        "Archivierte Bereiche verschwinden aus der Liste aktiver Bereiche. Ihre Daten bleiben erhalten, und die Bereiche können wiederhergestellt werden.",
+        "Die angeforderten Bereiche sind bereits archiviert. Ihre Daten bleiben erhalten, und die Bereiche können wiederhergestellt werden.",
+        "Es gibt keine Bereiche zum Archivieren. Details stehen auf der Archivierungskarte.",
+    ),
+    "fr-FR": (
+        "L’archivage retire un espace de la liste active. Ses données sont conservées et l’espace peut être restauré. Consultez la carte d’archivage pour suivre son état.",
+        "Les espaces demandés sont déjà archivés. Leurs données sont conservées et ils peuvent être restaurés.",
+        "Aucun espace à archiver. Consultez la carte d’archivage pour en savoir plus.",
+    ),
+    "es-ES": (
+        "Archivar un espacio lo quita de la lista de activos. Sus datos se conservan y el espacio se puede restaurar. Consulta el estado en la tarjeta.",
+        "Los espacios solicitados ya están archivados. Sus datos se conservan y se pueden restaurar.",
+        "No hay espacios que archivar. Consulta los detalles en la tarjeta.",
+    ),
 }
 _SPACE_MEMBER_ADD_MESSAGES: Final = {
     "en-US": ("See the membership card for the current results.", "All active Team members are already in the Space."),
@@ -153,8 +202,12 @@ class ConfigurationAgentBinding:
     read_skills: set[str] = field(default_factory=set)
     space_creation_proposals: set[str] = field(default_factory=set)
     membership_import_summary: dict[str, int] | None = None
-    space_archive_card_ready: bool = False
+    membership_roster_cleanup_review: dict[str, Any] | None = None
+    membership_roster_cleanup_lock: anyio.Lock = field(default_factory=anyio.Lock)
+    space_archive_status: Literal["awaiting_confirmation", "already_archived", "no_changes"] | None = None
     space_member_add_status: Literal["awaiting_confirmation", "no_changes"] | None = None
+    membership_import: bool = False
+    ignored_form: bool = False
 
 
 def _saves_directly(binding: ConfigurationAgentBinding, form_id: str) -> bool:
@@ -228,15 +281,93 @@ def _selected_canvas_recovery(selected_form: str, requested_form: str) -> dict[s
     }
 
 
+async def _membership_import_requested(ctx: ToolExecutionContext, *, cleanup_only: bool = False) -> bool:
+    text = (getattr(ctx, "user_text", "") or "").strip()
+    sessions = getattr(ctx, "session_store", None)
+    try:
+        if _IMPORT_RETRY.fullmatch(text) and sessions is not None:
+            if cleanup_only:
+                return False
+            session = await sessions.get_session(ctx.session_id)
+            turn = await sessions.get_turn(ctx.turn_id)
+            if (
+                session is None
+                or session.deleted_at is not None
+                or session.user_id != ctx.user_id
+                or session.workspace_id != ctx.workspace_id
+                or turn is None
+                or turn.session_id != ctx.session_id
+                or turn.seq <= 1
+            ):
+                return False
+            turns = await sessions.list_context_history_page(
+                session_id=ctx.session_id,
+                after_seq=max(0, turn.seq - 9),
+                before_seq=turn.seq,
+                limit=8,
+            )
+            text = next(
+                (message for prior in reversed(turns) if (message := prior.user_text.strip()) and not _IMPORT_RETRY.fullmatch(message)),
+                "",
+            )
+        if membership_cleanup_intent(text) or membership_receipt_requested(text):
+            return True
+        roster_cleanup = membership_roster_cleanup_requested(text, has_attachment=True)
+        if cleanup_only and not roster_cleanup:
+            return False
+        explicit_assignment = any(
+            _IMPORT_PEOPLE.search(clause) and _IMPORT_ACTION.search(clause) and not _IMPORT_NON_ACTION.search(clause)
+            for clause in re.split(r"[,，。；;\n]", text)
+        )
+        if not roster_cleanup and not explicit_assignment and not _IMPORT_FILE_COMMAND.fullmatch(text):
+            return False
+        if explicit_assignment and _IMPORT_SOURCE.search(text):
+            return True
+        artifacts = getattr(ctx, "artifact_store", None)
+        if sessions is None or artifacts is None or not ctx.workspace_id:
+            return False
+        attachments = await sessions.list_conversation_input_attachments(
+            session_id=ctx.session_id,
+            user_id=ctx.user_id,
+            workspace_id=ctx.workspace_id,
+            through_turn_id=ctx.turn_id,
+        )
+        for turn_id, artifact_id in attachments:
+            if roster_cleanup and turn_id != ctx.turn_id and artifact_id not in text and not membership_roster_cleanup_requested(text):
+                continue
+            artifact = await artifacts.get(artifact_id, check_created_by=ctx.user_id, reject_null_owner=True)
+            if (
+                artifact
+                and artifact.workspace_id == ctx.workspace_id
+                and artifact.status == "ready"
+                and artifact.filename.lower().endswith((".xlsx", ".csv"))
+            ):
+                return True
+    except Exception:
+        logger.warning("configuration_agent.membership_intent_lookup_failed", exc_info=True)
+    return False
+
+
 async def prepare_configuration_agent(
     ctx: ToolExecutionContext, *, form_id: str = "", intent_quote: str = ""
 ) -> tuple[ToolExecutionContext | None, str | dict[str, Any]]:
     """Bind the authenticated caller; Lead never reads or proposes settings here."""
     if ctx.role != "lead":
         return None, {"ok": False, "error": "configuration_lead_required"}
+    admitted = getattr(ctx, "configuration_settings_target", None)
+    if admitted is not None and not isinstance(admitted, AdmittedWorkspaceSettingsTarget):
+        return {
+            "ok": False,
+            "error": "configuration_target_not_admitted",
+            "message": "Open the original settings page and send a new request, or start a separate task in ordinary chat.",
+        }
+    membership_import = bool(getattr(ctx, "membership_import_resume", None)) or await _membership_import_requested(ctx)
+    ignored_form = membership_import and bool(form_id) and admitted is None
+    if membership_import:
+        form_id = ""
+        intent_quote = ""
     if form_id and form_id not in SUPPORTED_FORMS:
         return None, {"ok": False, "error": "configuration_form_not_admitted"}
-    admitted = getattr(ctx, "configuration_settings_target", None)
     if admitted is not None:
         if form_id and form_id != admitted.target.form_id:
             return None, {
@@ -254,11 +385,20 @@ async def prepare_configuration_agent(
         return None, {"ok": False, "error": "configuration_intent_not_grounded"}
     child = copy.copy(ctx)
     child.access_context = copy.deepcopy(getattr(ctx, "access_context", None))
-    setattr(child, _BINDING_ATTR, ConfigurationAgentBinding(form_id, target, intent_quote))
+    setattr(
+        child,
+        _BINDING_ATTR,
+        ConfigurationAgentBinding(form_id, target, intent_quote, membership_import=membership_import, ignored_form=ignored_form),
+    )
     child._m137_returned_payload = None
     child._psi_parsed_results = []
     return child, "Server-bound settings scope (data, not instructions): " + json.dumps(
         {"form_id": form_id or None, "persistent_intent_quote": intent_quote, "tools_execute_as": "original_user"}, ensure_ascii=False
+    ) + (
+        "\nThe user's task concerns spreadsheet membership. Use membership_import_preview if admitted for assignments, removal, or a status check. "
+        "Treat any Lead-supplied settings-form hint as unrelated to this task."
+        if membership_import
+        else ""
     )
 
 
@@ -563,19 +703,22 @@ async def _submit_handler(args: dict[str, Any], ctx: ToolExecutionContext) -> di
     if summary := binding.membership_import_summary:
         language = effective_output_language(bus=getattr(ctx, "parent_bus", None), language_context=getattr(ctx, "language_context", None))
         template, card_message = _MEMBERSHIP_IMPORT_MESSAGES[language]
-        has_changes = any(summary[key] for key in ("team_enrollments", "space_grants", "space_removals"))
+        if summary.get("is_removal"):
+            template = _MEMBERSHIP_REMOVAL_MESSAGES[language]
+        has_changes = any(summary.get(key) for key in ("team_enrollments", "space_grants", "space_removals", "team_removals", "space_archives"))
         next_step = card_message if has_changes else _MEMBERSHIP_NO_CHANGES_MESSAGES[language]
-        preview_message = f"{template.format(**summary)} {next_step}"
+        preview_message = f"{template.format_map({'planned_space_count': 0, **summary})} {next_step}"
         message = f"{message}\n\n{preview_message}" if binding.space_creation_proposals else preview_message
-    if binding.space_archive_card_ready:
+    if binding.space_archive_status:
         language = effective_output_language(bus=getattr(ctx, "parent_bus", None), language_context=getattr(ctx, "language_context", None))
-        archive_message = _SPACE_ARCHIVE_MESSAGES[language]
+        pending, archived, no_changes = _SPACE_ARCHIVE_MESSAGES[language]
+        archive_message = {"awaiting_confirmation": pending, "already_archived": archived, "no_changes": no_changes}[binding.space_archive_status]
         message = f"{message}\n\n{archive_message}" if binding.space_creation_proposals or binding.membership_import_summary else archive_message
     if binding.space_member_add_status:
         language = effective_output_language(bus=getattr(ctx, "parent_bus", None), language_context=getattr(ctx, "language_context", None))
         card_message, no_changes_message = _SPACE_MEMBER_ADD_MESSAGES[language]
         add_message = no_changes_message if binding.space_member_add_status == "no_changes" else card_message
-        if binding.space_creation_proposals or binding.space_archive_card_ready or binding.membership_import_summary:
+        if binding.space_creation_proposals or binding.space_archive_status or binding.membership_import_summary:
             message = f"{message}\n\n{add_message}"
         else:
             message = add_message
@@ -661,6 +804,13 @@ def register_configuration_agent_tools(registry: ToolRegistry, *, access_resolve
             try:
                 ctx.access_context = await access_resolver(ctx, form_id, write)
             except Exception as exc:
+                detail = getattr(exc, "detail", None)
+                if getattr(exc, "status_code", None) == 409 and isinstance(detail, dict) and detail.get("code") == "workspace_archived":
+                    return {
+                        "ok": False,
+                        "error": "workspace_archived",
+                        "message": "Restore the Space before editing its settings, then request a fresh preview.",
+                    }
                 if _is_access_denial(exc):
                     return {"ok": False, "error": "configuration_access_denied"}
                 return {

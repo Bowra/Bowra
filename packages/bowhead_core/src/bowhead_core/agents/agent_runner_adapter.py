@@ -111,7 +111,7 @@ def _chapter_block(deliverable: str) -> str:
     ★章名由写手按本章实际内容起，`deliverable` 只当**产出形态**下发（2026-09-25 用户拍板）。
     planner 的约定里步级 `deliverable` 就是「期望产出形态 (insight/表/章节)」（`plan_authoring.SYSTEM_PROMPT`），
     此前这里却把它当章名，只靠一张形态词表猜哪些不是章名——116 上先后出现 `## insight`（an observed task）、
-    `## 表+图+insight`（1.3.47 `s_6f8297c12cd1`）、`## 章节(表+图+关键指标)`（1.3.51 `s_bb8f798ebe34`），
+    `## 表+图+insight`（1.3.47 `an observed conversation`）、`## 章节(表+图+关键指标)`（1.3.51 `an observed conversation`），
     planner 换个写法词表就漏；同名的章在续轮修订时也点不中。
 
     ⚠ 决议 #4：**不给位次**。腿看不到前文（上游只喂 payload 摘要，不喂
@@ -321,7 +321,7 @@ def manifest_to_profile(
 
     if body and not language_decision_v2_enabled():
         body = body + "\n\n" + _LANGUAGE_RULE
-    from bowhead_core.system_plugins import resolve_system_plugins
+    from bowhead_core.system_plugins import general_plugin_prompt_modules, resolve_system_plugins
 
     resolved_tools, resolved_grants = resolve_system_plugins(manifest.plugins, manifest.tools.allow, manifest.skill_grants)
     from bowhead_core.resource_disable import system_plugin_provenance
@@ -380,6 +380,8 @@ def manifest_to_profile(
         legacy_image_deliverable_authority=(primary_capability_ref == "cap_visualize@1" and "image_generate" in tool_whitelist),
         # Declared in the manifest, never derived from the routing name.
         capability_protocol_block=bool(getattr(manifest, "capability_protocol_block", False)),
+        # A declared general Plugin brings its own guidance even when the full block is off.
+        plugin_prompt_modules=general_plugin_prompt_modules(manifest.plugins),
     )
 
 

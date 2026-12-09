@@ -46,7 +46,7 @@ test("FR-1.7b: live report projection == F5-hydrate projection (diff==0)", async
   expect(liveStats.lastDiff).toBe(0);
 
   // F5 on the session → the app hydrates canvas from GET /canvas/by-session (server DTO).
-  await page.goto("/?session=s_e2e");
+  await page.goto("/s/s_e2e/");
   await expect.poll(() => sectionCount(page), { timeout: 20_000 }).toBe(4);
   const afterF5 = await projection(page);
 

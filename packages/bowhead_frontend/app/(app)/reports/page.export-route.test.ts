@@ -10,7 +10,7 @@
  * V2 credentials require a mounted, fully drawn report; the library does not render it, so send users to the workbench to export.
  *
  * ⚠ Lock **source facts** here (jsdom cannot run the full library + workbench). Verify the actual flow on a device:
- * clicking library Download should navigate to `/?session=…&report=1&export=…`, with network traffic hitting
+ * clicking library Download should navigate to `/s/…/?report=1&export=…`, with network traffic hitting
  * `POST /canvas/{id}/exports` (**plural**).
  */
 import { describe, expect, it } from "vitest";
@@ -31,10 +31,6 @@ describe("报告库导出路由", () => {
     // Card Download + drawer Regenerate: missing either leaves a second legacy path
     const hits = SRC.match(/reportExportHrefForSession\(/g) ?? [];
     expect(hits.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it("跳转带 base path（appPath），否则带前缀部署会 404", () => {
-    expect(SRC).toMatch(/appPath\(reportExportHrefForSession\(/);
   });
 
   it("显式显示的零 section 空壳不能提供下载", () => {

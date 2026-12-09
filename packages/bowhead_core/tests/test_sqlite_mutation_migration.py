@@ -14,7 +14,6 @@ from bowhead_core.sqlite_domains import DOMAIN_TARGET_FILES
 from bowhead_core.sqlite_upgrade import database_head
 from test_sqlite_domain_upgrade import _advance
 from test_sqlite_domain_upgrade import directory as directory
-from test_sqlite_domain_upgrade import legacy_source as legacy_source
 
 
 def evidence(directory):

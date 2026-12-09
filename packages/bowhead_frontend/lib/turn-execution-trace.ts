@@ -15,6 +15,8 @@ export interface TraceRow {
   active?: boolean;
   toolOnly?: boolean;
   failed?: boolean;
+  request?: Pick<TurnPromptPreviewDTO, "tool_names" | "tool_choice">;
+  membershipDispatch?: { outcome: "form_hint_ignored" | "tools_blocked"; reason?: string; tools?: string[] };
 }
 
 const PREVIEW_LIMIT = 600;
@@ -124,6 +126,20 @@ export function buildTurnExecutionTrace(events: readonly TurnEventDTO[]) {
         started = true;
         start = traceTime(payload.started_at) ?? at;
         row("input", { start, text: preview(payload.user_text) });
+      }
+      continue;
+    }
+    if (type === "configuration.membership_dispatch") {
+      const { outcome, reason, tools } = payload;
+      if (outcome === "form_hint_ignored" || outcome === "tools_blocked") {
+        row("event", {
+          failed: outcome === "tools_blocked",
+          membershipDispatch: {
+            outcome,
+            reason: typeof reason === "string" ? reason : undefined,
+            tools: Array.isArray(tools) ? tools.filter((tool): tool is string => typeof tool === "string") : undefined,
+          },
+        });
       }
       continue;
     }
@@ -266,7 +282,11 @@ export function withTracePromptRows(
   const byCall = new Map<number, TurnPromptPreviewDTO[]>();
   for (const prompt of prompts) {
     const existing = byCall.get(prompt.call_seq) ?? [];
-    if (!existing.some((entry) => entry.fingerprint === prompt.fingerprint)) existing.push(prompt);
+    if (!existing.some((entry) =>
+      entry.fingerprint === prompt.fingerprint
+      && entry.tool_choice === prompt.tool_choice
+      && JSON.stringify(entry.tool_names) === JSON.stringify(prompt.tool_names)
+    )) existing.push(prompt);
     byCall.set(prompt.call_seq, existing);
   }
 
@@ -284,6 +304,7 @@ export function withTracePromptRows(
         start: row.start ?? traceTime(attempt.sent_at),
         label: row.label ?? attempt.model,
         text: attempt.preview ?? undefined,
+        request: { tool_names: attempt.tool_names, tool_choice: attempt.tool_choice },
       })),
       row,
     ];

@@ -89,6 +89,7 @@ KB_OPERATION_STATUS = "kb_operation_status"
 KB_QUERY_RECORDS = "kb_query_records"
 KB_REMOVE_FILE = "kb_remove_file"
 KB_SEARCH = "kb_search"
+LOAD_TEAM_TOOLS = "load_team_tools"
 PLAN_PROPOSE = "plan_propose"
 PRESENT_ARTIFACTS = "present_artifacts"
 PYTHON_EXEC = "python_exec"
@@ -208,6 +209,7 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset({
     "kb_query_records",
     "kb_remove_file",
     "kb_search",
+    "load_team_tools",
     "plan_propose",
     "present_artifacts",
     "python_exec",

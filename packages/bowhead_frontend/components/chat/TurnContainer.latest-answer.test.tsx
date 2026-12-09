@@ -32,8 +32,8 @@ function runner(over: Partial<TurnRunnerState>): TurnRunnerState {
   return {
     user: "当前问题", intent: null, complexity: null, chips: [], answer: "当前回答", artifact: null, source: null,
     summary: null, traceSteps: [], turnId: "t_now", sessionId: "s1", sessionTitle: null,
-    running: false, started: true, messages: [], userAttachments: [], thinking: "", thinkingLength: 0,
-    lastThinkingHintAttachedAt: "", clarifications: [], createToolOpen: null, subagentCreatorOpen: null,
+    running: false, started: true, messages: [], userAttachments: [],
+    clarifications: [], createToolOpen: null, subagentCreatorOpen: null,
     solidifyOpen: null, plan: null, errorReason: null, terminalStatus: "completed",
     ...over,
   } as TurnRunnerState;

@@ -205,6 +205,7 @@ class DomainConnection(DiagnosticConnection):
         self._cleanup_events: set[tuple[str, str]] = set()
         self._draining_cleanup = False
         self._mutation_guards = False
+        self._space_erasure_manifest = False
         self._query_only = False
         self._unprotected_snapshot = False
         # The lease the last refused acquisition asked for, read only when a statement starts to wait.
@@ -595,9 +596,32 @@ class DomainConnection(DiagnosticConnection):
             raise sqlite3.OperationalError("Unknown SQLite domain guard")
         return int(self._scalar(spec["predicate"], values))
 
+    def _space_erasure_allowed(self, table: str, row_key: str) -> int:
+        return int(
+            self._scalar(
+                "SELECT EXISTS(SELECT 1 FROM space_deletion_rows r "
+                "JOIN space_deletion_jobs j ON j.workspace_id=r.workspace_id "
+                "JOIN workspaces w ON w.id=j.workspace_id AND w.team_id=j.team_id "
+                "WHERE r.table_name=? AND r.row_key=? AND j.state='running' AND w.status='archived')",
+                (table, row_key),
+            )
+        )
+
+    def _space_artifact_fenced(self, artifact_id: str) -> int:
+        if not self._space_erasure_manifest:
+            return 0
+        return int(
+            self._scalar(
+                "SELECT EXISTS(SELECT 1 FROM space_deletion_rows WHERE table_name='artifacts' AND row_key=json_array(?))",
+                (artifact_id,),
+            )
+        )
+
     def _file_retention_unavailable(self, artifact_id: str) -> int:
         if self._domain not in {"files", "execution", "core"}:
             raise sqlite3.OperationalError("Invalid file retention reference domain")
+        if self._space_artifact_fenced(artifact_id):
+            return 1
         return int(
             self._scalar(
                 """SELECT EXISTS(SELECT 1 FROM file_retention_state r
@@ -611,7 +635,7 @@ class DomainConnection(DiagnosticConnection):
         # File pins resolve the newest live member even after its first version was pruned.
         if self._scalar(
             """SELECT EXISTS(SELECT 1 FROM artifacts a WHERE (a.id=? OR a.lineage_id=?)
-            AND a.deleted_at IS NULL AND a.status='ready' AND NOT EXISTS(
+            AND a.deleted_at IS NULL AND a.status='ready' AND NOT bowhead_space_artifact_fenced_v1(a.id) AND NOT EXISTS(
                 SELECT 1 FROM artifact_purge_claims p WHERE p.artifact_id=a.id))""",
             (root, root),
         ):
@@ -933,6 +957,11 @@ def guard_connection(connection: DomainConnection, core_path: Path, domain: str)
     connection.create_function("bowhead_domain_authority_v1", 1, connection._authority)
     connection.create_function("bowhead_domain_mutation_v2", 2, connection._mutation)
     connection.create_function("bowhead_domain_predicate_v1", -1, connection._predicate)
+    core_schema = "main" if domain == "core" else "domain_core"
+    with connection.execute(f"SELECT 1 FROM {core_schema}.sqlite_schema WHERE type='table' AND name='space_deletion_rows'") as cursor:
+        connection._space_erasure_manifest = cursor.fetchone() is not None
+    connection.create_function("bowhead_space_erasure_allowed_v1", 2, connection._space_erasure_allowed)
+    connection.create_function("bowhead_space_artifact_fenced_v1", 1, connection._space_artifact_fenced)
     connection.create_function("bowhead_file_retention_unavailable_v1", 1, connection._file_retention_unavailable)
     connection.create_function("bowhead_file_retention_lineage_unavailable_v1", 1, connection._file_retention_lineage_unavailable)
     connection.create_function("bowhead_workspace_team_v1", 1, connection._workspace_team)

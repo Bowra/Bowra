@@ -18,6 +18,7 @@ from bowhead_core.artifact_store import _open_db
 from bowhead_core.artifact_views import delete_views
 from bowhead_core.documents.retention import active_ref_sql
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active
+from bowhead_core.sqlite_readable_schema import readable_table_exists
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -77,6 +78,13 @@ async def claim_artifact_purge(
     db_path = domain_database_path(db_path, "content")
     async with _open_db(db_path) as db:
         await db.execute("BEGIN IMMEDIATE")
+        if await readable_table_exists(db, "space_deletion_rows"):
+            async with db.execute(
+                "SELECT 1 FROM space_deletion_rows WHERE table_name='artifacts' AND row_key=json_array(?) LIMIT 1",
+                (artifact_id,),
+            ) as cursor:
+                if await cursor.fetchone() is not None:
+                    return None
         async with db.execute(
             "SELECT artifact_id,path,created_by,completed_at FROM artifact_purge_claims WHERE artifact_id=?",
             (artifact_id,),

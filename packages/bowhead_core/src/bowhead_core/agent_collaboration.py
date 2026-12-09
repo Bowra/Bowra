@@ -24,7 +24,11 @@ from bowhead_core.agent_run_limits import MAX_MODEL_CALL_LIMIT, MAX_TOOL_CALL_LI
 from bowhead_core.chat_reference_scope import ReferenceRequestScope, require_reference_request_scope
 from bowhead_core.chat_reference_storage import ReferenceCipher, ReferenceScope
 from bowhead_core.document_chat_continuation import DocumentTurnOwner
-from bowhead_core.ordinary_lead_continuation import OrdinaryContinuationUnavailable, ordinary_question_wait_in_tx, require_live_worker_in_tx
+from bowhead_core.ordinary_lead_continuation import (
+    OrdinaryContinuationUnavailable,
+    lead_question_waits_in_tx,
+    require_live_worker_in_tx,
+)
 from bowhead_core.sqlite_domains import domain_database_path
 from bowhead_core.sqlite_readable_schema import readable_table_exists
 
@@ -1135,8 +1139,11 @@ class CollaborationStore:
         deadline stays immutable. A wait ends no later than now, so one that
         began after the deadline cannot move it past now and revive the task.
         """
-        window = await ordinary_question_wait_in_tx(db, turn_id=turn_id, now=self.clock())
-        return admitted if window is None else admitted + window[1] - window[0]
+        for start, end in await lead_question_waits_in_tx(db, turn_id=turn_id, now=self.clock()):
+            if start >= admitted:
+                break
+            admitted += end - start
+        return admitted
 
     async def _task(self, db: aiosqlite.Connection, worker: DocumentTurnOwner) -> tuple[dict, CollaborationPolicy]:
         row = await _row(db, "SELECT * FROM agent_collaboration_turn WHERE turn_id=?", (worker.turn_id,))

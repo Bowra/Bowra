@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from bowhead_core.access_request_store import DecisionDetails
 from bowhead_core.audit_actions import AuditAction
+from bowhead_core.session_path import session_path
 from bowhead_core.subagent_creator_trigger import subagent_creator_enabled
 from bowhead_core.subagent_write_boundary import reject_obsolete_team_subagent_write
 from bowhead_core.workflow_creator_trigger import workflow_creator_enabled
@@ -52,7 +53,7 @@ async def _is_admin(user_store: Any, user: User) -> bool:
 
 
 def _report_link(resource_id: str) -> str:
-    return f"/?session={resource_id}"
+    return session_path(resource_id)
 
 
 async def _resolve_owner_nudge(notify: Any, team_id: str, request_id: str, reason: str) -> None:

@@ -83,7 +83,7 @@ describe("页头（Page Layout Spec「页头固定四件」）", () => {
       "components/capabilities/capability-center.tsx",
       // Marketplace, My agents and Top Charts share AgentPageHeader (polish spec D1), now a PageHeader.
       "components/agents/agent-page-frame.tsx",
-      "app/(app)/knowledge/page.tsx",
+      "app/(app)/knowledge/knowledge-page.tsx",
       "components/settings/skills-settings-content.tsx",
     ]) {
       expect(read(file), file).toContain("<PageHeader");
@@ -152,7 +152,7 @@ describe("acceptance B: main pages use classes instead of inline styles", () => 
     const expectations: [string, string[], RegExp[]][] = [
       // Share icon <ShIcon style> is a component parameter (shared palette constant), not a page inline style.
       ["app/(app)/reports/page.tsx", ["legacy-reports-shared-row", "legacy-reports-delete-session", "legacy-reports-download"], [/^(?!.*<ShIcon).*style=\{\{/m]],
-      ["app/(app)/knowledge/page.tsx", ["legacy-kb-page-loading", "legacy-kb-space-access", "legacy-kb-space-select"], [/style=\{\{/]],
+      ["app/(app)/knowledge/knowledge-page.tsx", ["legacy-kb-page-loading", "legacy-kb-space-access", "legacy-kb-space-select"], [/style=\{\{/]],
       ["components/capabilities/personal-capability-page.tsx", ["PageFrame"], [/style=\{\{/]],
       ["components/agents/agent-management.tsx", ["legacy-am-muted-block"], [/style=\{\{/]],
       ["components/agents/agent-management-route.tsx", ["legacy-am-legacy-editor-intro"], [/style=\{\{/]],

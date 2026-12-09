@@ -22,13 +22,10 @@ system:
 tools:
   default_enabled: false
   allow:
-    - bi_query
-    - bi_schema
     # subagent-unification Phase 3: method-skills fetch detail rows → python_sandbox
     # for deterministic ratio/QoE compute (mirrors compute.yaml; needed by the
     # analyst-method-* scripts). MCP data sources (e.g. external peer multiples)
     # are reached via mcp.<server>.<tool> when allowed_roles includes "analyst".
-    - bi_concept_resolve
     - skill_read
     - skill_invoke
     # Flat sandbox entry: code stays a top-level argument instead of a string nested in skill_invoke's input.
@@ -44,6 +41,12 @@ tools:
     - remove_report_section
     - read_report
     - subagent_return
+
+# Datarc Tools (bi_query, bi_schema, bi_concept_resolve, tool_list_workspaces) and their query
+# guidance come from the built-in data-analysis Plugin, the same bundle custom Agents select
+# (docs/sprints/datarc-plugin-unification-2026-12-07/).
+plugins:
+  - builtin:data-analysis@1
 
 output_schema:
   type: object

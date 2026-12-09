@@ -2779,7 +2779,7 @@ async def me(
     # team row is missing.
     current_team = await store.get_team(user.team_id)
     credit_capabilities = credit_capabilities_for_role(team_role).to_dict()
-    member_rows = await store.list_member_workspaces(user.id)
+    member_rows = await store.list_workspaces_for_user(user.id, team_id=user.team_id)
     # workflow-solidify surfaces B/C gate: FE shows the Save-workflow chip + /settings/workflows
     # route only when the single BOWHEAD_CCA_WORKFLOW_CREATOR switch is on (same flag that
     # mounts the distill/team-skill routes + registers the trigger; no FE/BE drift).
@@ -3146,6 +3146,16 @@ async def update_workspace(
         current = await store.get_workspace(workspace_id)
         if current is None or current["team_id"] != user.team_id:
             raise SpaceGovernanceError("workspace_not_found")
+        updates_metadata = body.name is not None or "description" in body.model_fields_set
+        if updates_metadata:
+            if normalize_workspace_role(await store.get_member_role(workspace_id, user.id)) != "ws_admin":
+                raise SpaceGovernanceError("not_workspace_admin")
+            if current["status"] == "archived":
+                raise SpaceGovernanceError("workspace_archived")
+            if body.status == "archived":
+                raise HTTPException(
+                    409, {"code": "workspace_archive_metadata_conflict", "message": "Save Space details separately before archiving."}
+                )
         result: dict[str, Any] | None = None
         if body.status is not None:
             if not await store.is_team_admin(user.id, user.team_id):
@@ -3170,12 +3180,7 @@ async def update_workspace(
                 from bowhead_gateway.routes.admin_spaces import resume_restored_space_jobs
 
                 await resume_restored_space_jobs(request.app, workspace_id=workspace_id)
-        if body.name is not None or "description" in body.model_fields_set:
-            role = normalize_workspace_role(
-                await store.get_member_role(workspace_id, user.id),
-            )
-            if role != "ws_admin":
-                raise SpaceGovernanceError("not_workspace_admin")
+        if updates_metadata:
             expected_revision = int(result["revision"]) if result is not None else int(current["revision"] or 1)
             result = await store.update_governed_workspace(
                 team_id=user.team_id,
@@ -3195,6 +3200,7 @@ async def update_workspace(
             "workspace_not_archived": 409,
             "last_active_space": 409,
             "restore_admin_required": 409,
+            "workspace_deletion_pending": 409,
             "duplicate_workspace_name": 409,
             "stale_workspace_update": 409,
         }.get(exc.code, 422)
@@ -3445,7 +3451,7 @@ async def onboarding_status(
     path 'invitee' = 受邀加入 (已有 workspace_member row).
     """
     is_admin = await store.is_team_admin(user.id, user.team_id)
-    members = await store.list_member_workspaces(user.id)
+    members = await store.list_workspaces_for_user(user.id, team_id=user.team_id)
     if is_admin:
         path = "admin"
         next_step = "add_workspace" if not members else "invite_members"

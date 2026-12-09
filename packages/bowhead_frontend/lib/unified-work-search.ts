@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionHref } from "@/lib/session-path";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { appFetch, appPath } from "@/lib/base-path";
@@ -309,11 +310,11 @@ export function useUnifiedWorkSearch(
 
 export function unifiedWorkResultHref(item: UnifiedWorkSearchItem): string {
   if (item.kind === "session") {
-    return `/?session=${encodeURIComponent(item.session_id ?? item.id)}`;
+    return sessionHref(item.session_id ?? item.id);
   }
   if (item.kind === "report") {
     if (!item.session_id) return "/reports/";
-    return `/?session=${encodeURIComponent(item.session_id)}&report=1`;
+    return `${sessionHref(item.session_id)}?report=1`;
   }
   if (item.kind === "file") {
     return `/files/?focus=${encodeURIComponent(item.id)}`;

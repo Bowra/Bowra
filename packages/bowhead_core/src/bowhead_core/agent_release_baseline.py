@@ -39,6 +39,7 @@ from bowhead_core.agent_behavior_materializer import AgentBehaviorMaterializer, 
 from bowhead_core.agent_listing_safety import scan_agent_listing
 from bowhead_core.agents.exceptions import ManifestSecurityError
 from bowhead_core.agents.manifest_security import lint_user_append
+from bowhead_core.resource_dependency_projection import project_imported_agent_revision_conn
 from bowhead_core.sqlite_domains import domain_database_path
 from bowhead_core.team_subagent_store import (
     AGENT_RELEASE_COMPATIBILITY_VERSION,
@@ -217,6 +218,19 @@ class AgentReleaseBaselineStore:
             if completed is not None:
                 return completed
             return await self._summary_skipped(("release_semantics_active_without_run",))
+
+        async with (
+            open_shared_ctx(self.db_path) as db,
+            db.execute("SELECT id,expected_digest FROM agent_release_baseline_run WHERE state='importing'") as cursor,
+        ):
+            importing = await cursor.fetchone()
+        if importing is not None:
+            return await self.apply(
+                run_id=str(importing[0]),
+                expected_digest=str(importing[1]),
+                writer_stopped=True,
+                batch_size=batch_size,
+            )
 
         snapshot_at = self._now()
         async with open_shared_ctx(self.db_path) as db:
@@ -1125,6 +1139,15 @@ class AgentReleaseBaselineStore:
             ),
         )
         definition = json.loads(compiled.definition_json)
+        await project_imported_agent_revision_conn(
+            db,
+            team_id=compiled.team_id,
+            agent_id=compiled.agent_id,
+            revision_id=revision_id,
+            definition_hash=compiled.definition_hash,
+            definition=definition,
+            created_at=applied_at,
+        )
         behavior = self._behavior_materializer.compile_legacy_team_revision(
             revision_id=revision_id,
             definition=definition,

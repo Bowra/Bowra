@@ -249,34 +249,59 @@ async def test_turn_prompt_reader_projects_effective_instructions_and_checks_own
     records = [
         replace(
             _entry(
-                {"messages": [{"role": "system", "content": "Lead instructions"}, {"role": "user", "content": "Private transcript"}]}, created_at=now
+                {
+                    "messages": [{"role": "system", "content": "Lead instructions"}, {"role": "user", "content": "Private transcript"}],
+                    "tools": [{"type": "function", "function": {"name": "subagent_spawn", "description": "Private tool schema"}}],
+                    "tool_choice": "auto",
+                },
+                created_at=now,
             ),
             trace_call_id="lead-call",
         ),
         replace(
             _entry(
-                {"instructions": "Lead retry", "input": [{"role": "developer", "content": "Exact follow-up instruction"}]},
+                {"instructions": "Lead retry", "input": [{"role": "developer", "content": "Exact follow-up instruction"}], "tool_choice": "none"},
                 created_at=now + timedelta(seconds=1),
             ),
             trace_call_id="lead-call",
         ),
         replace(
             _entry(
-                {"system": [{"type": "text", "text": "Peer instructions"}], "messages": [{"role": "user", "content": "Private peer input"}]},
+                {
+                    "system": [{"type": "text", "text": "Peer instructions"}],
+                    "messages": [{"role": "user", "content": "Private peer input"}],
+                    "tools": [{"name": "membership_import_preview", "input_schema": {"description": "Private tool schema"}}],
+                    "tool_choice": {"type": "tool", "name": "membership_import_preview", "extra": "private"},
+                },
                 created_at=now + timedelta(seconds=3),
+            ),
+            subagent_id="sub_peer",
+        ),
+        replace(
+            _entry(
+                {"system": "Peer instructions", "tools": [{"name": "large_tool", "description": "x" * OMIT_CHUNK_BYTES}]},
+                created_at=now + timedelta(seconds=4),
             ),
             subagent_id="sub_peer",
         ),
         replace(_entry({"system": "Expired"}, created_at=now - timedelta(days=15)), trace_call_id="lead-call"),
         replace(_entry({"system": "Different Turn"}, turn_id="t_2", created_at=now), trace_call_id="lead-call"),
     ]
-    assert await _write(core_db, cipher, records) == 5
+    assert await _write(core_db, cipher, records) == 6
     async with aiosqlite.connect(core_db) as db:
         prompts = await read_turn_prompts(db, cipher, scope=owner, turn_id="t_1", calls=calls)
         assert [(entry.call_seq, entry.instructions) for entry in prompts] == [
             (2, (PromptInstruction("system", "Lead instructions"),)),
             (2, (PromptInstruction("system", "Lead retry"), PromptInstruction("developer", "Exact follow-up instruction"))),
             (8, (PromptInstruction("system", "Peer instructions"),)),
+            (8, (PromptInstruction("system", "Peer instructions"),)),
         ]
+        assert [(entry.tool_names, entry.tool_choice) for entry in prompts] == [
+            (("subagent_spawn",), "auto"),
+            ((), "none"),
+            (("membership_import_preview",), "tool: membership_import_preview"),
+            (None, "not_sent"),
+        ]
+        assert "Private tool schema" not in repr(prompts)
         other = owner.model_copy(update={"user_id": "another_user"})
         assert await read_turn_prompts(db, cipher, scope=other, turn_id="t_1", calls=calls) == []

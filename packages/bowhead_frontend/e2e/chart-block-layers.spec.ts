@@ -153,7 +153,7 @@ async function mockReport(page: Page) {
 
 async function openReport(page: Page) {
   await mockReport(page);
-  await page.goto("/?session=s_chart&report=1");
+  await page.goto("/s/s_chart/?report=1");
   await expect(page.getByRole("heading", { name: "零售经营分析", level: 1 })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("figure", { name: /月度营业额趋势/ }).locator("canvas")).toBeVisible();
   // Report first frame rerenders with result list (chart remount); wait for stability before measuring.

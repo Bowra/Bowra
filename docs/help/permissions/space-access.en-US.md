@@ -46,7 +46,7 @@ Check the member's identity and existing permissions, choose **Add space**, sear
 
 ## Leave a space yourself
 
-Open the space switcher at the top and choose **More Space Settings → Leave Current Space…**. Check the space name and consequences, then confirm **Leave Current Space**. Follow any unsaved-content prompt before continuing; canceling does not remove your access.
+Open the space switcher and choose **Current Space Settings** above the space list, then **Leave Current Space…**. Check the space name and consequences, then confirm **Leave Current Space**. Follow any unsaved-content prompt before continuing; canceling does not remove your access.
 
 Members, viewers, and administrators with another active administrator can leave. The last active administrator sees a disabled action and an explanation. Assign another active team member as administrator in **Space Access** before leaving. The server checks again when you confirm, so simultaneous departures cannot leave the space without an administrator.
 

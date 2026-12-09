@@ -307,7 +307,7 @@ test("G5 session switch closes navigation before hydrate and drops source Result
     await expect(page.getByTestId("session-loading")).toBeVisible();
     await expect(page.getByText("Target persisted answer", { exact: true })).toBeVisible();
     await expect.poll(() => turnEventsRequested).toBe(true);
-    await expect(page).toHaveURL(new RegExp(`session=${targetSessionId}`));
+    await expect(page).toHaveURL(new RegExp(`/s/${targetSessionId}/`));
     await expect(page).not.toHaveURL(/[?&](result|mode|tab|focus)=/);
   } finally {
     releaseTurnEvents();
@@ -421,7 +421,7 @@ test("G5 latest session transition wins when an older hydrate resolves last", as
     await recentButton.click();
     await page.getByRole("button", { name: /^Fast session/ }).click();
     await expect(page.getByText("Latest fast answer", { exact: true })).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`session=${fastSessionId}`));
+    await expect(page).toHaveURL(new RegExp(`/s/${fastSessionId}/`));
 
     const slowDetailResponse = page.waitForResponse(
       (response) => response.url().includes(`/sessions/${slowSessionId}`),
@@ -434,7 +434,7 @@ test("G5 latest session transition wins when an older hydrate resolves last", as
 
     await expect(page.getByText("Stale slow answer", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Latest fast answer", { exact: true })).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`session=${fastSessionId}`));
+    await expect(page).toHaveURL(new RegExp(`/s/${fastSessionId}/`));
   } finally {
     releaseSlow();
   }

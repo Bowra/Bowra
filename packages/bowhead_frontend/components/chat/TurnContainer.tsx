@@ -156,6 +156,7 @@ import { AgentTrace } from "./step-list/AgentTrace";
 import { PendingToolConfirmations } from "./tool-confirmation/PendingToolConfirmations";
 import { CollaborationTraceProvider } from "./step-list/collaboration-trace-state";
 import { FoldedNotesProvider, foldNarrative } from "./step-list/folded-notes";
+import { ThinkingBlock } from "./step-list/ThinkingBlock";
 import { ContextActivityProvider, useContextActivities } from "./step-list/ContextActivity";
 import { CleanedFilesProvider } from "./step-list/cleaned-files";
 import { StepRecoveryProvider } from "./step-list/step-recovery";
@@ -1830,6 +1831,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
                   peerDisplayNames={turnStoreState?.peerDisplayNames}
                   peerTerminalById={turnStoreState?.peerTerminalById}
                   peerProse={turnStoreState?.peerProse}
+                  peerThinking={turnStoreState?.peerThinking}
                   peerTasks={turnStoreState?.peerTasks}
                   elapsedKey={elapsedAnchorKey}
                   transport={runner.transportRef?.current ?? null}
@@ -1882,6 +1884,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
                     narrativeStreaming={(segId) =>
                       runner.running && isNarrativeSegActive(runner.turnId ?? "", segId)
                     }
+                    thinkingLive={runner.running}
                     answerText={(b) => answerTextFromBeat(b, runner)}
                     answerStreaming={runner.running}
                     inlineArtifacts={inlineArtifacts}
@@ -2226,6 +2229,8 @@ interface TurnBeatFlowProps {
   traceEnabled?: boolean;
   suppressedSegIds: Set<string>;
   narrativeStreaming: (segId: string) => boolean;
+  /** The Turn is running: Lead's reasoning that has not closed shows live; otherwise as its closed line. */
+  thinkingLive?: boolean;
   answerText: (b: Extract<TurnBeat, { kind: "answer" }>) => string;
   answerStreaming: boolean;
   inlineArtifacts: import("./step-list/ChatBubbleNew").ChatInlineArtifact[];
@@ -2303,6 +2308,7 @@ function TurnBeatFlow({
   traceEnabled = true,
   suppressedSegIds,
   narrativeStreaming,
+  thinkingLive = false,
   answerText,
   answerStreaming,
   inlineArtifacts,
@@ -2408,6 +2414,10 @@ function TurnBeatFlow({
       out.push(
         <Fragment key={`${kp}draft-${b.draftId}`}>{renderDraft(b.draftId)}</Fragment>,
       );
+    } else if (b.kind === "thinking") {
+      // Lead's reasoning sits above the text its call wrote; reasoning that folded into the card is not in `beats`.
+      if (b.text.trim() === "") return;
+      out.push(<ThinkingBlock key={`${kp}think-${b.key}`} beat={b} live={thinkingLive && !b.done} />);
     } else if (b.kind === "steer") {
       // While the Turn runs, an instruction taken after the first step shows below the running band
       // (`splitBeatsAroundBand`). The completed summary row takes the band's place, so it stays above that instruction.
@@ -2732,6 +2742,7 @@ function BeatStream({
         narrativeStreaming={(segId) =>
           runner.running && isNarrativeSegActive(turnIdForCursor, segId)
         }
+        thinkingLive={runner.running}
         answerText={(b) => answerTextFromBeat(b, runner)}
         answerStreaming={runner.running}
         inlineArtifacts={inlineArtifacts}
@@ -2870,7 +2881,7 @@ const EMPTY_SEG_IDS: Set<string> = new Set();
 
 /**
  * With running band present, split beats around the first step beat into above/below-band segments.
- * Move only prose, answers and taken instructions (which sit between prose in time order); retain step beats above
+ * Move only prose, Lead's reasoning, answers and taken instructions (which sit between prose in time order); retain step beats above
  * (already suppressed during takeover), preserving plans/confirmation and all other beats. No split without band
  * (pre-execution, completed, clarification, error); share replay's iteration path.
  */
@@ -2881,7 +2892,7 @@ function splitBeatsAroundBand(
   const firstStep = bandSlotOwnsDisclosure ? beats.findIndex((b) => b.kind === "step") : -1;
   if (firstStep < 0) return { aboveBand: beats, belowBand: [] };
   const movable = (b: TurnBeat, i: number) =>
-    i > firstStep && (b.kind === "narrative" || b.kind === "answer" || b.kind === "steer");
+    i > firstStep && (b.kind === "narrative" || b.kind === "thinking" || b.kind === "answer" || b.kind === "steer");
   return {
     aboveBand: beats.filter((b, i) => !movable(b, i)),
     belowBand: beats.filter((b, i) => movable(b, i)),

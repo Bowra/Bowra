@@ -148,7 +148,7 @@ describe("syncActiveSessionSearchParams", () => {
   };
 
   it.each(["s_b", null])("clears the previous draft pointer when leaving for %s", (activeSessionId) => {
-    const current = new URLSearchParams({ session: "s_a", ...documentParams, keep: "1" });
+    const current = new URLSearchParams({ ...documentParams, keep: "1" });
     const next = syncActiveSessionSearchParams({
       current,
       activeSessionId,
@@ -156,14 +156,14 @@ describe("syncActiveSessionSearchParams", () => {
       clearSessionScopedResults: true,
     });
 
-    expect(next.get("session")).toBe(activeSessionId);
+    expect(next.has("session")).toBe(false);
     expect([...next.keys()].filter((key) => key.startsWith("canvas_doc"))).toEqual([]);
     expect(next.get("keep")).toBe("1");
     expect(current.get("canvas_document")).toBe("djob_a");
   });
 
   it.each(["editor", "background", "results"])("preserves a same-session %s draft deep link without reset intent", (mode) => {
-    const current = new URLSearchParams({ session: "s_a", ...documentParams, canvas_doc_view: mode });
+    const current = new URLSearchParams({ ...documentParams, canvas_doc_view: mode });
     const next = syncActiveSessionSearchParams({
       current,
       activeSessionId: "s_a",
@@ -172,7 +172,7 @@ describe("syncActiveSessionSearchParams", () => {
     });
 
     expect(next.toString()).toBe(current.toString());
-    expect(readDocumentCanvasRoute(next)).toEqual({
+    expect(readDocumentCanvasRoute(next, "/s/s_a/")).toEqual({
       target: { jobId: "djob_a", sessionId: "s_a", userId: "usr_a", teamId: "org_a", workspaceId: "ws_a" },
       mode,
     });
@@ -181,14 +181,14 @@ describe("syncActiveSessionSearchParams", () => {
   it("clears source-session Results state on an accepted session switch", () => {
     const next = syncActiveSessionSearchParams({
       current: new URLSearchParams(
-        "session=s_a&results=all&result=code&mode=raw&tab=data&focus=art_a&keep=1",
+        "results=all&result=code&mode=raw&tab=data&focus=art_a&keep=1",
       ),
       activeSessionId: "s_b",
       reportLinkSessionId: null,
       clearSessionScopedResults: true,
     });
 
-    expect(next.get("session")).toBe("s_b");
+    expect(next.has("session")).toBe(false);
     expect(next.get("result")).toBeNull();
     expect(next.get("results")).toBeNull();
     expect(next.get("mode")).toBeNull();
@@ -199,7 +199,7 @@ describe("syncActiveSessionSearchParams", () => {
 
   it("preserves an explicit initial result deep link without a reset intent", () => {
     const next = syncActiveSessionSearchParams({
-      current: new URLSearchParams("session=s_b&result=artifact%3Aart_b&mode=preview"),
+      current: new URLSearchParams("result=artifact%3Aart_b&mode=preview"),
       activeSessionId: "s_b",
       reportLinkSessionId: null,
       clearSessionScopedResults: false,
@@ -372,29 +372,33 @@ describe("resolveUrlSessionNavAgainstLocation — 页面守卫的真实入口", 
   it("快照晚一拍带着 report=1、live URL 已切回对话 → ignore（会话一致也要比 report）", () => {
     expect(resolveUrlSessionNavAgainstLocation({
       ...base,
-      snapshot: new URLSearchParams("session=s3&report=1"),
-      location: "https://bowhead.example/bowhead/?session=s3",
+      snapshotPath: "/s/s3/",
+      snapshot: new URLSearchParams("report=1"),
+      location: "https://bowhead.example/s/s3/",
     })).toBe("ignore");
   });
 
   it("快照晚一拍停在上一条会话 → ignore", () => {
     expect(resolveUrlSessionNavAgainstLocation({
       ...base,
-      snapshot: new URLSearchParams("session=s2"),
-      location: "https://bowhead.example/?session=s3",
+      snapshotPath: "/s/s2/",
+      snapshot: new URLSearchParams(""),
+      location: "https://bowhead.example/s/s3/",
     })).toBe("ignore");
   });
 
   it("negative control：快照与 live URL 一致 → 同步报告视图 / 打开新目标", () => {
     expect(resolveUrlSessionNavAgainstLocation({
       ...base,
-      snapshot: new URLSearchParams("session=s3&report=1"),
-      location: "https://bowhead.example/?session=s3&report=1",
+      snapshotPath: "/s/s3/",
+      snapshot: new URLSearchParams("report=1"),
+      location: "https://bowhead.example/s/s3/?report=1",
     })).toBe("sync-report");
     expect(resolveUrlSessionNavAgainstLocation({
       ...base,
-      snapshot: new URLSearchParams("session=s2"),
-      location: "https://bowhead.example/?session=s2",
+      snapshotPath: "/s/s2/",
+      snapshot: new URLSearchParams(""),
+      location: "https://bowhead.example/s/s2/",
     })).toBe("hydrate");
   });
 });

@@ -76,6 +76,9 @@ const MANAGER: AgentEvalManager = {
   release_gate: { required: true, ready: false, reason: "platform_contract_not_current" },
 };
 
+beforeEach(() => setAgentEvalAlignmentCapabilityForTest(true));
+afterEach(() => setAgentEvalAlignmentCapabilityForTest(null));
+
 describe("AgentEvalPanel", () => {
   beforeEach(() => {
     vi.mocked(getAgentEvalManager).mockResolvedValue(MANAGER);
@@ -636,8 +639,12 @@ describe("AgentEvalPanel · redesigned 测试用例 (FEATURE_AGENT_RELEASE_BAR)"
     fireEvent.click(screen.getByRole("button", { name: "添加用例" }));
     const menu = await screen.findByRole("menu", { name: "添加用例" });
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["手写一条", "从对话起草", "自动建议用例"]);
+    const scrollIntoView = vi.fn();
+    document.getElementById("agent-eval-builder-title")!.scrollIntoView = scrollIntoView;
     fireEvent.click(within(menu).getByRole("menuitem", { name: "手写一条" }));
-    expect(await screen.findByLabelText("测试用例 2")).toBeTruthy();
+    const draft = await screen.findByLabelText("测试用例 2");
+    await waitFor(() => expect(document.activeElement).toBe(draft));
+    expect(scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it("tests on the released version from the suite ⋯ with target live", async () => {

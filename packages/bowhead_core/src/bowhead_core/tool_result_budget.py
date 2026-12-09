@@ -139,7 +139,7 @@ def rows_truncation_note(shown: int, full: Any, *, has_file: bool = True) -> str
     ★ 末尾那句「再查一次结果一样」是**防重试循环**用的，不是废话：
     `row_count` 改成全量（`19fee1bbe`，2026-09-15）之后，模型看到
     `rows_shown=10 / row_count=358` 会合理地认为「数据没取全，再要一次」。
-    116 实测 `t_a091c1b59a78`：同一参数的 `bi_query` **连发 21 次、其中 16 次逐字节相同**，
+    116 实测 `an observed task`：同一参数的 `bi_query` **连发 21 次、其中 16 次逐字节相同**，
     每次各建一个 artifact，51 秒全耗在这上面。它缺的不是数据，是「这是展示上限」这句话。
 
     Without a data file the rest of the rows cannot be read at all. Regression check (the original regression): told the rows
@@ -165,8 +165,8 @@ def unsorted_window_note(metric: str) -> str:
 
     Regression check（1.3.46 真机）A/B，同一天同一个库：
 
-      · `t_669060c7504f` 38 行按 `营业额` **降序** ⇒ 内联 10 行里就有真前三 ⇒ 答案全对。
-      · `t_f4edf5b877b3` 390 行**没排序**（内联值 0.0, 0.009, 0.499, 0.0 …）⇒ 模型把窗口里
+      · `an observed task` 38 行按 `营业额` **降序** ⇒ 内联 10 行里就有真前三 ⇒ 答案全对。
+      · `an observed task` 390 行**没排序**（内联值 0.0, 0.009, 0.499, 0.0 …）⇒ 模型把窗口里
         最大的内暖衣(4988万)、厨房用具(773万)写成「绝对的销售支柱」，而真第一名
         女装(62.49 亿，大一个数量级)整段正文一次没提。
 
@@ -219,12 +219,25 @@ def _replace_truncation_note(hint: Any, shown: int, full: Any, *, has_file: bool
     return "\n".join(kept)
 
 
+def without_preview_note(hint: Any) -> str:
+    """The hint without the handler's preview sentence, in either form it takes: joined to other notes with "; ",
+    or split into lines by the trimmer, which cuts notes at "; " (the sentence contains one)."""
+    text = str(hint or "")
+    split_form = PREVIEW_NOTE.replace("; ", "\n")
+    for piece in (f"{PREVIEW_NOTE}; ", f"; {PREVIEW_NOTE}", PREVIEW_NOTE, split_form):
+        text = text.replace(piece, "")
+    return "\n".join(line for line in text.split("\n") if line.strip())
+
+
+def has_preview_note(hint: Any) -> bool:
+    text = str(hint or "")
+    return PREVIEW_NOTE in text or PREVIEW_NOTE.replace("; ", "\n") in text
+
+
 def without_data_file_hint(hint: Any, *, truncated: bool, shown: Any, full: Any) -> str:
     """Rewrite a hint for a result whose data file was removed: drop the handler's pointer to the file and, when
     rows were cut, say that the rest cannot be read."""
-    text = str(hint or "")
-    for piece in (f"{PREVIEW_NOTE}; ", f"; {PREVIEW_NOTE}", PREVIEW_NOTE):
-        text = text.replace(piece, "")
+    text = without_preview_note(hint)
     lines = [line for line in text.split("\n") if line.strip() and TRUNCATION_NOTE_MARK not in line]
     if truncated:
         lines.append(rows_truncation_note(shown, full, has_file=False))
@@ -384,7 +397,7 @@ def _cap_bi_query_batch(r: dict, cap_tok: int) -> dict:
         # to dropping: **measured the whole subresult (query_explain / _parse / lengthy _preflight_hint included),
         # but dropped only rows**, retaining all over-budget metadata and losing the only useful data.
         #
-        # 116 `t_664e64068487` (1.3.56): three queries together; `2026年各省营业额` had just **5 rows**,
+        # 116 `an observed task` (1.3.56): three queries together; `2026年各省营业额` had just **5 rows**,
         # (Shanghai 37.71 亿 / Beijing 36.64 亿 / …), yet exceeded 500 tokens and was emptied.
         # compute peer therefore **never saw any rows**; server artifact-based chart was correct, but body could only fabricate:
         # provinces became `A省 / B省 / C省`; leader claimed `0.71 亿元、占 48.6%、独占鳌头`

@@ -93,6 +93,29 @@ async def test_final_preparation_cannot_replace_retained_source_evidence(monkeyp
 
 
 @pytest.mark.unit
+async def test_final_preparation_joins_two_views_of_an_unchanged_source(monkeypatch):
+    from bowhead_core.context_dependencies import ContextSourceValidator, PreparedContextSourceValidator
+    from bowhead_core.kb.source_navigation import MIXED_VIEWS_TOKEN
+
+    from bowhead_core import knowledge_source_runtime
+
+    monkeypatch.setattr(knowledge_source_runtime, "validate_retained_sources", AsyncMock())
+    proof = {"file_id": "file_original", "generation_id": "kbg_a", "membership_revision": 1, "view_token": "a" * 64}
+    ctx = SimpleNamespace(
+        knowledge_scope=None, knowledge_source_uses={}, knowledge_navigation_uses={"file_original": proof}, ordinary_lead_state=None
+    )
+    prepared = PreparedContextSourceValidator(ContextSourceValidator(ctx))
+    await prepared.collect([])
+    # The description changed between two listings; the source did not.
+    ctx.knowledge_navigation_uses["file_original"] = {**proof, "view_token": "b" * 64}
+    await prepared.collect([])
+    assert prepared.retained_navigation["file_original"] == {**proof, "view_token": MIXED_VIEWS_TOKEN}
+    ctx.knowledge_navigation_uses["file_original"] = {**proof, "generation_id": "kbg_b"}
+    with pytest.raises(KnowledgeAccessError, match="knowledge_source_changed"):
+        await prepared.collect([])
+
+
+@pytest.mark.unit
 async def test_prepared_adoption_rechecks_all_current_and_retained_sources_together(monkeypatch):
     from bowhead_core.context_dependencies import ContextSourceValidator, PreparedContextSourceValidator
 

@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import pytest
-from bowhead_bi_bridge.types import CutResult, DownloadDataResult
+from bowhead_bi_bridge.types import CutResult, DownloadDataResult, MeasureMeta
 from bowhead_core.tool_registry import ToolExecutionContext, build_default_registry
 
 from bowhead_core import tool_registry as tr
@@ -32,6 +32,20 @@ class _StubDatarc:
 
     async def cut_question(self, *_a, **_kw):
         return CutResult()
+
+
+class _StubDatarcWithMeasures(_StubDatarc):
+    """Also serves the workspace schema the failure note reads."""
+
+    def __init__(self, behaviour, measures: list[MeasureMeta]) -> None:
+        super().__init__(behaviour)
+        self._measures = measures
+
+    async def list_measures(self, *_a, **_kw):
+        return list(self._measures)
+
+    async def list_dimensions(self, *_a, **_kw):
+        return []
 
 
 def _ctx(dc, turn_id: str) -> ToolExecutionContext:
@@ -115,6 +129,72 @@ async def test_non_throttle_datarc_error_is_not_retried(monkeypatch) -> None:
     assert [r["ok"] for r in results] == [False, False]
     assert {r["error_kind"] for r in results} == {"datarc_error"}
     assert len(calls) == 2  # One attempt per query
+    # This stub serves no schema, so the measure read fails and the message is Datarc's alone.
+    assert {r["error_message"] for r in results} == {"维度不存在: 特殊采购"}
+
+
+_MEASURES = [
+    MeasureMeta(id=1, names=["销售金额"], time_series=True),
+    MeasureMeta(id=2, names=["有效门店数", "门店数"], time_series=False),
+    MeasureMeta(id=3, names=["利润率"]),
+]
+
+
+async def _run_with_measures(behaviour, turn_id: str):
+    dc = _StubDatarcWithMeasures(behaviour, _MEASURES)
+    out = await build_default_registry().get("bi_query").handler({"queries": list(_QUERIES)}, _ctx(dc, turn_id))
+    return out["results"]
+
+
+async def test_failed_query_names_measures_without_a_time_series() -> None:
+    """116: 有效门店数 with 同比 failed the whole query; the failure states which measures cannot take a period."""
+
+    def behaviour(q: str, nth: int):
+        raise RuntimeError("查询失败")
+
+    results = await _run_with_measures(behaviour, "t_case_untimed")
+    assert {r["error_kind"] for r in results} == {"datarc_error"}
+    for r in results:
+        assert r["error_message"].startswith("查询失败")
+        assert "without a time series: 有效门店数." in r["error_message"]
+        assert "销售金额" not in r["error_message"] and "利润率" not in r["error_message"]
+
+
+@pytest.mark.parametrize("throttled", [False, True])
+async def test_a_failed_single_query_names_measures_without_a_time_series(throttled: bool) -> None:
+    """116 1.8.48: a single merged string failed with only Datarc's own text; one query raises through the executor."""
+    from bowhead_bi_bridge import BIQueryFailedError
+
+    message = "查询过于频繁，请稍后再试" if throttled else "用户问题无法搜索出有效结果"
+
+    def behaviour(q: str, nth: int):
+        raise BIQueryFailedError(message, errcode=3, errmsg=message, throttled=throttled)
+
+    dc = _StubDatarcWithMeasures(behaviour, _MEASURES)
+    with pytest.raises(BIQueryFailedError) as raised:
+        await (
+            build_default_registry()
+            .get("bi_query")
+            .handler({"queries": ["2026年11月 各品牌 有效门店数 营业额 同比"]}, _ctx(dc, f"t_case_untimed_single_{throttled}"))
+        )
+    # The error keeps its type and fields, so the executor classifies the failure as before.
+    assert raised.value.errcode == 3 and str(raised.value).startswith(message)
+    assert ("without a time series: 有效门店数." in str(raised.value)) is not throttled
+
+
+async def test_throttled_failure_and_timed_workspaces_get_no_time_series_sentence() -> None:
+    def throttled(q: str, nth: int):
+        raise RuntimeError("查询过于频繁，请稍后再试")
+
+    results = await _run_with_measures(throttled, "t_case_untimed_throttled")
+    assert all("time series" not in r["error_message"] for r in results)
+
+    def failing(q: str, nth: int):
+        raise RuntimeError("查询失败")
+
+    dc = _StubDatarcWithMeasures(failing, [MeasureMeta(id=1, names=["销售金额"], time_series=True)])
+    out = await build_default_registry().get("bi_query").handler({"queries": list(_QUERIES)}, _ctx(dc, "t_case_all_timed"))
+    assert all(r["error_message"] == "查询失败" for r in out["results"])
 
 
 async def test_retries_can_be_disabled(monkeypatch) -> None:

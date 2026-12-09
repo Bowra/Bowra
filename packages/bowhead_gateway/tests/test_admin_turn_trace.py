@@ -44,7 +44,7 @@ async def test_trace_download_observes_the_same_prompt_scope_as_replay(
         db_path = ":memory:"
 
         async def get_turn(self, _turn_id):
-            return SimpleNamespace(session_id="s_sales")
+            return SimpleNamespace(session_id="s_sales", started_at="2026-12-04T00:00:00Z")
 
         async def get_session(self, _session_id):
             return SimpleNamespace(id="s_sales", user_id="u_owner", workspace_id="ws_a", deleted_at=None)
@@ -52,7 +52,10 @@ async def test_trace_download_observes_the_same_prompt_scope_as_replay(
     class Users:
         async def get_workspace(self, workspace_id):
             assert workspace_id == "ws_a"
-            return {"team_id": "team_a"}
+            return {"team_id": "team_a", "name": "Sales"}
+
+        async def get_user(self, user_id):
+            return User(id=user_id, team_id="team_a", email="owner@example.test", email_verified=True, display_name="Owner")
 
         async def log_audit(self, **kwargs):
             assert kwargs["event_type"] == "admin.turn.trace.downloaded"
@@ -80,7 +83,11 @@ async def test_trace_download_observes_the_same_prompt_scope_as_replay(
     async def read_prompts(_db, _cipher, *, scope, turn_id, calls: list):
         assert scope.user_id == "u_owner"
         assert turn_id == "t_sales" and [call.call_id for call in calls] == ["actual_call"]
-        return [RecordedPrompt(7, "lrq_actual", "2026-12-04T00:00:00Z", "deepseek", (PromptInstruction("system", "x" * 700),))]
+        return [
+            RecordedPrompt(
+                7, "lrq_actual", "2026-12-04T00:00:00Z", "deepseek", (PromptInstruction("system", "x" * 700),), ("team_member_list",), "auto"
+            )
+        ]
 
     async def track_prompt_access(*args, **kwargs):
         calls.append(viewer)
@@ -102,12 +109,24 @@ async def test_trace_download_observes_the_same_prompt_scope_as_replay(
     assert summary.headers["cache-control"] == download.headers["cache-control"] == "private, no-store"
     assert download.headers["content-disposition"] == 'attachment; filename="bowhead-turn-t_sales.jsonl"'
     exported = [json.loads(line) for line in download.text.splitlines()]
+    assert summary.json()["context"] == {
+        "session_id": "s_sales",
+        "user_id": "u_owner",
+        "user_email": "owner@example.test",
+        "user_display_name": "Owner",
+        "workspace_id": "ws_a",
+        "space_name": "Sales",
+        "started_at": "2026-12-04T00:00:00Z",
+    }
+    assert exported[0]["session_id"] == "s_sales"
     assert exported[0]["prompt_status"] == summary.json()["prompt_status"] == prompt_status
     assert exported[1]["seq"] == summary.json()["events"][0]["seq"] == 7
     if prompt_status == "available":
         assert exported[0]["unavailable_prompt_call_seqs"] == []
         assert len(summary.json()["prompts"][0]["preview"]) == 600
         assert exported[2]["instructions"] == [{"role": "system", "text": "x" * 700}]
+        assert summary.json()["prompts"][0]["tool_names"] == exported[2]["tool_names"] == ["team_member_list"]
+        assert summary.json()["prompts"][0]["tool_choice"] == exported[2]["tool_choice"] == "auto"
         assert calls == ["u_owner", "u_owner"]
     else:
         assert exported[0]["unavailable_prompt_call_seqs"] == [7]

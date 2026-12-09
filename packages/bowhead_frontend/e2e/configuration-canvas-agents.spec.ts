@@ -40,7 +40,7 @@ for (const width of [390, 1440]) test(`Coach opens the requested second original
         }],
       } } } });
   });
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await composerInput(page).fill("Show the first accepted original result");
   await composerInput(page).press("Enter");
   if (width < 1024) await mobilePaneTab(page).click();
@@ -386,7 +386,7 @@ for (const width of [390, 1440]) test(`a saved case receipt keeps the original r
     }
     return route.fulfill({ status: 404, json: { detail: "unavailable" } });
   });
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await composerInput(page).fill("Save one original case suggestion");
   await composerInput(page).press("Enter");
   await expect(page.getByText("用例建议待审阅", { exact: true })).toBeVisible();
@@ -479,7 +479,7 @@ const backTo = (page: Page, editor: string, parent: string) =>
 test("same-name drafts remain distinguishable after an acknowledged rename", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const fixture = await mockDrafts(page);
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   await expect(displayName(page)).toHaveValue("Agent A");
   await displayName(page).fill("Agent B");
   // D4: the draft saves itself; there is no save button.
@@ -496,7 +496,7 @@ test("same-name drafts remain distinguishable after an acknowledged rename", asy
 test("keyboard closing the selected draft leaves focus on the surviving object", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await mockDrafts(page);
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   await expect(displayName(page)).toHaveValue("Agent A");
   await openB(page);
   await page.getByRole("tab", { name: "Agent A", exact: true }).click();
@@ -511,7 +511,7 @@ test("closing a background Agent preserves the visible settings page and its rel
   await mockDrafts(page);
   await page.route("**/api/v1/workspace-settings/ws_smoke/metadata", (route) => route.fulfill({ json: { name: "Original Space", description: "", revision: 1 } }));
   await page.route("**/api/v1/workspace-settings/ws_smoke", (route) => route.fulfill({ json: { settings: { week_start_day: "monday" } } }));
-  await page.goto("/?session=s_browser&agent_draft=sad_a&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke&canvas_settings_active=0");
+  await page.goto("/s/s_browser/?agent_draft=sad_a&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke&canvas_settings_active=0");
   await expect(displayName(page)).toHaveValue("Agent A");
   await openB(page);
   await page.getByRole("tab", { name: "空间偏好", exact: true }).click();
@@ -532,7 +532,7 @@ test("closing a background Agent preserves the visible settings page and its rel
 test("a denied canonical read clears the original draft fields and target", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const fixture = await mockDrafts(page);
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   await expect(displayName(page)).toHaveValue("Agent A");
   fixture.denyReads();
   await page.getByRole("button", { name: "根据新的描述重新生成…", exact: true }).first().click();
@@ -545,7 +545,7 @@ test("a denied canonical read clears the original draft fields and target", asyn
 test("the compact title switcher exposes unsaved status during a pending original save", async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 1000 });
   const fixture = await mockDrafts(page);
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   await expect(displayName(page)).toHaveValue("Agent A");
   fixture.hold();
   try {
@@ -562,7 +562,7 @@ test("the compact title switcher exposes unsaved status during a pending origina
 test("a delayed close preserves the newly selected draft and its URL", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const fixture = await mockDrafts(page);
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   await expect(displayName(page)).toHaveValue("Agent A");
   fixture.hold();
   try {
@@ -592,7 +592,7 @@ for (const width of [412, 1440]) {
     const compact = width < 480;
     await page.setViewportSize({ width, height: 1000 });
     const fixture = await mockDrafts(page);
-    await page.goto("/?session=s_browser&agent_draft=sad_a");
+    await page.goto("/s/s_browser/?agent_draft=sad_a");
     await expect(displayName(page)).toHaveValue("Agent A");
     const original = await instructions(page).elementHandle();
     fixture.hold();
@@ -645,7 +645,7 @@ test("generating and adopting a suggestion keep the continuous editor and existi
 }) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
   const fixture = await mockDrafts(page);
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   await expect(displayName(page)).toHaveValue("Agent A");
   await page.getByRole("button", { name: "根据新的描述重新生成…", exact: true }).first().click();
   await page.getByRole("textbox", { name: /新的描述/ }).fill("Improve this task");
@@ -701,7 +701,7 @@ test("the first accepted conversation retains the home draft editor and its orig
     agent_draft_id: "sad_a",
     agent_draft_version: "1",
   });
-  await expect(page).toHaveURL(/session=s_browser/);
+  await expect(page).toHaveURL(/\/s\/s_browser\//);
   await expect(displayName(page)).toHaveValue("Agent A");
   expect(await instructions(page).evaluate((element, first) => element === first, firstEditor)).toBe(true);
 });
@@ -750,7 +750,7 @@ test("a late settings Tool opening preserves the newly selected Agent and its in
     },
   );
   try {
-    await page.goto("/?session=s_browser&agent_draft=sad_a");
+    await page.goto("/s/s_browser/?agent_draft=sad_a");
     await expect(displayName(page)).toHaveValue("Agent A");
     const composer = composerInput(page);
     await composer.fill("Open Space preferences");
@@ -811,7 +811,7 @@ test("original Coach results preserve another editor and refresh reads without r
     } });
   });
   try {
-    await page.goto("/?session=s_browser&agent_draft=sad_a");
+    await page.goto("/s/s_browser/?agent_draft=sad_a");
     await expect(displayName(page)).toHaveValue("Agent A");
     const composer = composerInput(page);
     await composer.fill("Show the Skill result");
@@ -890,7 +890,7 @@ test(`original Skill Canvas preserves parent and child input and replays only au
       ok: true, schema_version: 1, reference, parent, editor_kind: "skill", title: "Browser method", read_only: false, target: { kind: "skill", skill: detail },
     } });
   });
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   await expect(displayName(page)).toHaveValue("Agent A");
   const composer = composerInput(page);
   if (width < 1024) await page.getByRole("tab", { name: "对话", exact: true }).click();
@@ -983,7 +983,7 @@ for (const width of [412, 1440]) {
     });
     // Hosted Plugin editors save through the shared save bar (C9), shown only with unsaved changes.
     const save = page.getByRole("button", { name: "保存", exact: true });
-    await page.goto("/?session=s_browser&agent_draft=sad_a");
+    await page.goto("/s/s_browser/?agent_draft=sad_a");
     await expect(displayName(page)).toHaveValue("Agent A");
     await instructions(page).fill("retained-parent");
     await chooseObject(page, compact, "资源编辑器");
@@ -1088,7 +1088,7 @@ for (const width of [412, 1440]) {
       await editor.getByRole("button", { name: "更多操作", exact: true }).click();
       await page.getByRole("menuitem", { name: "载入已保存版本…", exact: true }).click();
     };
-    await page.goto("/?session=s_browser&agent_draft=sad_a");
+    await page.goto("/s/s_browser/?agent_draft=sad_a");
     await expect(displayName(page)).toHaveValue("Agent A");
     await instructions(page).fill("retained-parent");
     await chooseObject(page, compact, "资源编辑器");
@@ -1156,7 +1156,7 @@ for (const width of [412, 1440]) {
 test("original draft requests ignore ambient Space and Team changes", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const fixture = await mockDrafts(page);
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   await expect(displayName(page)).toHaveValue("Agent A");
   await page.evaluate(() => {
     localStorage.setItem("bowhead.team_id", "team_other");
@@ -1178,7 +1178,7 @@ test("original draft requests ignore ambient Space and Team changes", async ({ p
 test("failed-save input and Chat input survive desktop and compact transitions", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const fixture = await mockDrafts(page);
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   const name = displayName(page);
   await expect(name).toHaveValue("Agent A");
   const composer = composerInput(page);
@@ -1211,7 +1211,7 @@ for (const width of [412, 1440]) for (const locale of ["zh-CN", "en-US"]) {
     const objectName = (label: string) => compact
       ? page.getByRole("button", { name: new RegExp(`^${label} · `) })
       : pane.getByRole("tab", { name: label, exact: true });
-    await page.goto("/?session=s_browser&agent_draft=sad_a");
+    await page.goto("/s/s_browser/?agent_draft=sad_a");
     await expect(page.getByRole("textbox", { name: copy.name, exact: true })).toHaveValue("Agent A");
     const pane = page.locator(".configuration-canvas-pane");
     await expect(objectName("Agent A")).toBeVisible();
@@ -1261,7 +1261,7 @@ for (const width of [412, 1440]) for (const locale of ["zh-CN", "en-US"]) {
 test("created Agent management preserves another draft's failed-save input", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const fixture = await mockDrafts(page);
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   await page.getByRole("button", { name: "创建私有智能体", exact: true }).click();
   await expect(page.getByTestId("agent-creation-receipt")).toContainText("智能体已创建");
   await openB(page);
@@ -1310,7 +1310,7 @@ test("with the release bar on, an Agent is created in the form and 打开配置 
     actions: { bring_to_web_chat: true },
   } }));
   await page.route("**/api/v1/team-capabilities", (route) => route.fulfill({ json: [] }));
-  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  await page.goto("/s/s_browser/?agent_draft=sad_a");
   // The creation section is the Configure form's new mode: its sections, with 更多设置 folded.
   await expect(page.getByRole("textbox", { name: "展示名称", exact: true })).toHaveValue("Agent A", { timeout: 30_000 });
   const pane = page.locator(".configuration-canvas-pane");

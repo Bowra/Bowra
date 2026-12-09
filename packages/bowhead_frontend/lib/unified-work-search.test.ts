@@ -372,10 +372,10 @@ describe("unified work search", () => {
       match: null,
     };
     expect(unifiedWorkResultHref({ ...base, kind: "session" })).toBe(
-      "/?session=s%201",
+      "/s/s%201/",
     );
     expect(unifiedWorkResultHref({ ...base, kind: "report" })).toBe(
-      "/?session=s%201&report=1",
+      "/s/s%201/?report=1",
     );
     expect(unifiedWorkResultHref({ ...base, kind: "file" })).toBe(
       "/files/?focus=id%201",

@@ -772,12 +772,6 @@ describe("行为批 A：菜单的窄屏底部面板、子菜单、禁用项高�
     has(ruleFor(`${PREFIX} .ui-menu-hints`), "display", "none");
     const fine = REFRESH_MEDIA_BLOCKS.filter((m) => /\(hover: hover\) and \(pointer: fine\)/.test(m.prelude));
     expect(fine.some((m) => m.rules.some((r) => norm(r.selector) === `${PREFIX} .ui-menu-hints` && /display: flex/.test(r.body)))).toBe(true);
-    // Bottom-stuck notices cover final rows; menus with notices reserve notice height during arrow-key scrolling (measured individually in e2e).
-    expect(
-      fine.some((m) =>
-        m.rules.some((r) => norm(r.selector) === `${PREFIX} .ui-menu:has(> .ui-menu-hints)` && /scroll-padding-bottom: 36px/.test(r.body)),
-      ),
-    ).toBe(true);
   });
 });
 

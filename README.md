@@ -37,7 +37,7 @@ ChromaDB has unresolved upstream dependency advisories. See the [current assessm
 
 ## Current source snapshot
 
-**Bowra 1.8.41** keeps saved conversation context usable after process-file cleanup, explains manual compaction outcomes and improves skipped-question continuation, helper delivery review and schedule counts. Files, Knowledge and Agent management use dedicated page routes. The default 24-hour process-file cleanup remains; review upgrade guidance for existing installations. [Release notes](docs/help/release-notes/releases/v1.8.41.en-US.md) · [Upgrade instructions](deploy/README.md#upgrade-an-existing-installation)
+**Bowra 1.8.54** adds direct conversation links, on-demand Team Tools, multi-measure Datarc analysis and reviewed spreadsheet membership operations. Permanent deletion of eligible archived Spaces is off by default and requires operator enablement; read its irreversible-action guidance. Read the [release notes](docs/help/release-notes/releases/v1.8.54.en-US.md) and [upgrade instructions](deploy/README.md#upgrade-an-existing-installation), including the credit CSV column change.
 
 SQLite upgrades coordinate twelve database files. Stop every writer and preserve instance keys, databases and objects before upgrading. Automatic migration backups cover registered SQLite files and layout metadata; keep complete recovery snapshots separately. Restoring a snapshot from before account deletion can restore that account. Community retains its reviewed sandbox source and basic document Skills; native template-authoring helpers require separately qualified runtimes.
 

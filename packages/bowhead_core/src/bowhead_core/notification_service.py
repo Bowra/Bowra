@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from bowhead_core.notification_team import NotificationSubject, NotificationTeamResolver
 from bowhead_core.notification_types import NotificationTypeError, validate
+from bowhead_core.session_path import session_path
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -84,7 +85,7 @@ def _emit_metric(type_: str, outcome: str) -> None:
 
 def _turn_url(approval: Approval) -> str:
     if approval.session_id:
-        return f"/?session={approval.session_id}"
+        return session_path(approval.session_id)
     return "/"
 
 
@@ -1112,7 +1113,7 @@ class NotificationService:
         ``flagged_urgent``: the run raised an urgent alert, so the owner's result email says so."""
         if not self.enabled:
             return None
-        action_url = f"/?session={session_id}"
+        action_url = session_path(session_id)
         metadata: dict[str, Any] = {"jobId": job.id, "jobName": job.name, "runId": run_id, "sessionId": session_id}
         if flagged_urgent:
             metadata["flaggedUrgent"] = True
@@ -1164,10 +1165,8 @@ class NotificationService:
         """
         if not self.enabled:
             return None
-        # Deep-link to the card's session (same as routine.delivered). Missing session_id falls back to the task page,
-        # rather than a dead `/?session=None` link opening a blank page; both callers' RunOutcome
-        # allow session_id=None.
-        action_url = f"/?session={session_id}" if session_id else SCHEDULED_TASKS_PATH
+        # Open the card's session, or the scheduled tasks page if no session exists.
+        action_url = session_path(session_id) if session_id else SCHEDULED_TASKS_PATH
         metadata: dict[str, Any] = {
             "jobId": job.id,
             "jobName": job.name,
@@ -1230,7 +1229,7 @@ class NotificationService:
             _emit_metric("routine.alert", "rate_limited")
             await self._record_withheld_routine_alert(job, run_id=run_id, session_id=session_id, level=level, priority=priority)
             return "rate_limited", None
-        action_url = f"/?session={session_id}" if session_id else SCHEDULED_TASKS_PATH
+        action_url = session_path(session_id) if session_id else SCHEDULED_TASKS_PATH
         result = await self.emit(
             NotificationDraft(
                 type="routine.alert",

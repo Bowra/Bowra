@@ -239,7 +239,8 @@ function ApprovalCard({
         <div>
           <div className="ap-title">{a.toolName}</div>
           <div className="ap-meta">
-            {t("meta")} <code>{a.turnId}</code> · {t("meta_workspace")} {a.workspaceId} · {t("meta_risk")}{" "}
+            {a.sessionId ? <>{t("meta_session")} <code>{a.sessionId}</code> · </> : null}
+            {t("meta")} <code>{a.turnId}</code> · {t("meta_workspace")} <code>{a.workspaceId}</code> · {t("meta_risk")}{" "}
             <RiskBadge level={a.riskLevel} /> · {relTime(a.createdAt, t)}
           </div>
         </div>

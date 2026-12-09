@@ -12,7 +12,6 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
-import anyio
 import pytest
 from bowhead_core.agent_version_automation import (
     AgentVersionAutomationError,
@@ -21,8 +20,10 @@ from bowhead_core.agent_version_automation import (
 from bowhead_core.openapi_store import OpenApiStore
 from test_agent_revision_store import _db, _seed
 
+from bowhead_core import agent_version_automation
 
-async def _setup(tmp_path, *, expires_in: timedelta = timedelta(days=7)):
+
+async def _setup(tmp_path):
     db_path = _db(tmp_path)
     _seed(db_path)
     key, _token = await OpenApiStore(str(db_path)).create_key(
@@ -40,7 +41,7 @@ async def _setup(tmp_path, *, expires_in: timedelta = timedelta(days=7)):
         scopes=["proposal:create", "gate:read"],
         repositories=["acme/agent-*"],
         refs=["refs/heads/main"],
-        expires_at=(datetime.now(UTC) + expires_in).isoformat(),
+        expires_at=(datetime.now(UTC) + timedelta(days=7)).isoformat(),
     )
     return db_path, store, grant, key
 
@@ -102,12 +103,18 @@ async def test_archived_agent_and_foreign_ref_are_denied(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_expired_grant_is_denied(tmp_path) -> None:
-    """`expires_at` is immutable at the DB, so expiry can only be observed by letting it pass."""
-    _db_path, store, grant, key = await _setup(tmp_path / "expiry", expires_in=timedelta(seconds=2))
+async def test_expired_grant_is_denied(tmp_path, monkeypatch) -> None:
+    _db_path, store, grant, key = await _setup(tmp_path / "expiry")
     assert (await _authorize(store, grant, key))["kind"] == "automation"
 
-    await anyio.sleep(2.2)
+    expires_at = datetime.fromisoformat(grant["expires_at"])
+
+    class ExpiryClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return expires_at.astimezone(tz)
+
+    monkeypatch.setattr(agent_version_automation, "datetime", ExpiryClock)
 
     with pytest.raises(AgentVersionAutomationError, match="agent_automation_grant_denied"):
         await _authorize(store, grant, key)

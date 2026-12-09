@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 
+import { DiagnosticSessionContext } from "@/components/error-notice";
+
 import { ChatCard, ChatCardButton } from "./card";
 
 const copyDiagnosticsMock = vi.hoisted(() => vi.fn(async () => true));
@@ -105,7 +107,7 @@ describe("ChatCard shell", () => {
     expect(screen.getByRole("alert").textContent).toContain("没能提交回答");
   });
 
-  it("collapses technical details and never shows reason codes or turn ids, only the copy action", () => {
+  it("collapses technical details: the Turn ID shows, reason codes stay in the copied text", () => {
     renderIntl(
       <ChatCard
         intent="failure"
@@ -115,13 +117,14 @@ describe("ChatCard shell", () => {
             schemaVersion: 1,
             disclosure: "authenticated",
             code: "document_evidence_mismatch",
-            turnId: "t_secret_turn",
+            turnId: "t_2d09aa88b1c4",
             observedAt: "2026-10-05T06:23:05.000Z",
           },
           location: "对话",
         }}
       />,
     );
+    expect(screen.queryByText("t_2d09aa88b1c4")).toBeNull();
     const toggle = screen.getByRole("button", { name: "技术详情" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("复制诊断信息")).toBeNull();
@@ -132,9 +135,37 @@ describe("ChatCard shell", () => {
     // b5a814577 renamed the label from 构建版本 to 界面版本.
     expect(panel?.textContent).toContain("界面版本");
     expect(panel?.textContent).not.toContain("document_evidence_mismatch");
-    expect(panel?.textContent).not.toContain("t_secret_turn");
+    expect(panel?.textContent).toContain("对话轮次 ID");
+    expect(screen.getByText("t_2d09aa88b1c4")).toBeTruthy();
+    expect(panel?.textContent).not.toContain("会话 ID");
     fireEvent.click(screen.getByRole("button", { name: "复制诊断信息" }));
     expect(copyDiagnosticsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows and copies the conversation's Session next to the Turn", () => {
+    copyDiagnosticsMock.mockClear();
+    renderIntl(
+      <DiagnosticSessionContext.Provider value="s_94da2cd9c096">
+        <ChatCard
+          intent="failure"
+          title="系统处理出错，本轮未完成"
+          details={{
+            diagnostics: { schemaVersion: 1, disclosure: "authenticated", code: "lead_failed", turnId: "t_c0ecf1e855ec" },
+            location: "对话",
+          }}
+        />
+      </DiagnosticSessionContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "技术详情" }));
+    expect(screen.getByText("t_c0ecf1e855ec")).toBeTruthy();
+    expect(screen.getByText("s_94da2cd9c096")).toBeTruthy();
+    expect(screen.getByText("会话 ID")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "复制诊断信息" }));
+    expect(copyDiagnosticsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ turnId: "t_c0ecf1e855ec", sessionId: "s_94da2cd9c096" }),
+      "chat",
+      expect.any(String),
+    );
   });
 });
 

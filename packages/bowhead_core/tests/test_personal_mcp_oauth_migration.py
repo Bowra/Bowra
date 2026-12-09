@@ -12,7 +12,6 @@ from bowhead_core.sqlite_domains import DOMAIN_TARGET_FILES
 from bowhead_core.sqlite_upgrade import database_head
 from test_context_material_recovery_migration import advance_to
 from test_sqlite_domain_upgrade import directory as directory
-from test_sqlite_domain_upgrade import legacy_source as legacy_source
 from test_sqlite_mutation_migration import evidence
 
 MIGRATION = import_module("bowhead_core.migrations.versions.0233_personal_mcp_oauth")

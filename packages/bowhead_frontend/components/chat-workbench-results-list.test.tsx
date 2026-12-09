@@ -172,7 +172,7 @@ beforeEach(() => {
   queries.length = 0;
   // Recently viewed is kept per tab in memory; each test starts without it.
   resetRecentResultsForTests();
-  window.history.replaceState(null, "", "/?session=s_1");
+  window.history.replaceState(null, "", "/s/s_1/");
   store = new Map<string, string>([["bowhead.results_open.v1", JSON.stringify({ s_1: { state: "open", at: 1 } })]]);
   Object.defineProperty(window, "localStorage", {
     configurable: true,
@@ -220,7 +220,7 @@ describe("the Results list (results pane redesign)", () => {
     expect(screen.getByTestId("data-tab-files")).toHaveAttribute("data-focus", "art_stores");
     const loaded = queries.length;
     const back = vi.spyOn(window.history, "back").mockImplementation(() => {
-      window.history.replaceState(null, "", "/?session=s_1");
+      window.history.replaceState(null, "", "/s/s_1/");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     try {
@@ -344,7 +344,7 @@ describe("the Results list (results pane redesign)", () => {
   });
 
   it("opens an old list+detail link in the viewer", async () => {
-    window.history.replaceState(null, "", "/?session=s_1&results=all&result=art_stores&mode=preview");
+    window.history.replaceState(null, "", "/s/s_1/?results=all&result=art_stores&mode=preview");
     render(workbench());
     await waitFor(() => expect(window.location.search).not.toContain("results="));
     expect(window.location.search).toContain("result=art_stores");

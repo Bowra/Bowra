@@ -4,27 +4,28 @@ model: analyst
 trust_class: read-mostly
 max_iterations: 100
 max_output_tokens: null # Automatic; resolved for each model request
-description: "Bowra presentation consultant for downloadable basic 16:9 text/table
+description:
+  "Bowra presentation consultant for downloadable basic 16:9 text/table
   decks. Retrieve authorized evidence and synthesize findings. Ask before replacing
   a requested customer template: template-preserving edits and visual fidelity are
   unsupported. Online Canvas reports belong to the report agent."
 system:
   file: consultant.md
-  append: You are a leaf TaskAgent under Orchestrator. Do not spawn other agents.
+  append:
+    You are a leaf TaskAgent under Orchestrator. Do not spawn other agents.
     Return a truthful completion summary through subagent_return; the backend supplies
     verified document deliverables.
 tools:
   default_enabled: false
   allow:
-    - bi_query
-    - bi_schema
-    - bi_concept_resolve
     - skill_read
     - skill_invoke
     - python_exec
     - skill_list
     - add_chart
     - subagent_return
+plugins:
+  - builtin:data-analysis@1
 output_schema:
   type: object
   additionalProperties: false
@@ -72,7 +73,8 @@ examples:
   - event: Create a presentation of the verified pilot results.
     description: Analyze authorized evidence and create a new editable text/table deck.
   - event: Update this company template with the latest results.
-    description: Explain the template limitation and ask before producing an independent
+    description:
+      Explain the template limitation and ask before producing an independent
       basic deck.
 callable_peers: []
 produces:

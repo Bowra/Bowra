@@ -31,7 +31,7 @@ async def test_notification_sweeper_prunes_expired_archives(tmp_path: Path) -> N
             subject_type="approval",
             subject_id="apr_1",
             actor_user_id="admin_1",
-            action_url="/?session=s1",
+            action_url="/s/s1/",
             actions=[],
             metadata={},
             dedupe_key="approval.rejected:apr_1",

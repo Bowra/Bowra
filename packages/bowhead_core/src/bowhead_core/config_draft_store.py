@@ -12,6 +12,7 @@ kind='form_draft'（批 1-b 启用）：ConfigDrawer 草稿，届时用三段 TT
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -424,6 +425,17 @@ class ConfigDraftStore:
                 row = await cursor.fetchone()
         return _row_to_draft(row) if row is not None else None
 
+    async def list_session_proposals(self, *, team_id: str, owner_user_id: str, session_id: str, form_id: str) -> list[ConfigDraft]:
+        """Read recent intact confirmation cards for the original owner and conversation."""
+        async with open_shared_ctx(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT * FROM config_copilot_draft WHERE team_id=? AND owner_user_id=? AND session_id=? "
+                "AND form_id=? AND kind=? AND payload_json IS NOT NULL ORDER BY updated_at DESC,id LIMIT 30",
+                (team_id, owner_user_id, session_id, form_id, KIND_LITE_PROPOSAL),
+            ) as cursor:
+                return [_row_to_draft(row) for row in await cursor.fetchall()]
+
     async def transition(
         self,
         draft_id: str,
@@ -432,12 +444,13 @@ class ConfigDraftStore:
         owner_user_id: str,
         to_status: str,
         from_statuses: tuple[str, ...],
-        result_patch: dict[str, Any] | None = None,
+        result_patch: dict[str, Any] | Callable[[aiosqlite.Connection], Awaitable[dict[str, Any]]] | None = None,
         update_current_result: bool = False,
     ) -> TransitionResult:
         """CAS 状态转移。replay=已在目标态（幂等成功，不重写）；conflict=非法前态。
 
         Store the result payload together with the successful state transition.
+        A result writer may also write to this transaction after the state check.
         """
         now_s = _timestamp(self._clock.now())
         async with open_shared_ctx(self.db_path) as db:
@@ -475,7 +488,7 @@ class ConfigDraftStore:
                         kind = str(row["kind"])
                         value = _decode_envelope(row["payload_json"], kind=_payload_kind(kind))
                         if isinstance(value, dict):
-                            value["result"] = result_patch
+                            value["result"] = await result_patch(db) if callable(result_patch) else result_patch
                             payload_col = ", payload_json=?"
                             params.append(_envelope(_payload_kind(kind), value))
                     params.extend([now_s, draft_id, team_id, owner_user_id])

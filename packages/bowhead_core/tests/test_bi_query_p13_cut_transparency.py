@@ -23,7 +23,10 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TOOL_REGISTRY = REPO_ROOT / "packages" / "bowhead_core" / "src" / "bowhead_core" / "tool_registry.py"
-COMPUTE_MD = REPO_ROOT / "packages" / "bowhead_core" / "src" / "bowhead_core" / "agents" / "prompts" / "system" / "compute.md"
+# The Datarc rules every bi_query holder reads, compute included (datarc-plugin-unification-2026-12-07).
+DATA_QUERY_PROTOCOL = (
+    REPO_ROOT / "packages" / "bowhead_core" / "src" / "bowhead_core" / "agents" / "prompts" / "capabilities" / "data-query-datarc-protocol-v1.md"
+)
 
 
 # ── P13: cut wire in _query_single ─────────────────────────────
@@ -130,14 +133,14 @@ def test_p13_tool_description_documents_parse() -> None:
     assert "P13" in src or "cut transparency" in src
 
 
-def test_p13_compute_md_documents_parse_bail_rule() -> None:
-    """compute.md says: `_parse.unknown_words` 不空 → bail."""
-    md = COMPUTE_MD.read_text()
-    assert "_parse" in md
-    assert "unknown_words" in md
-    assert "half_match_values" in md
-    # Rule: bail when unknown_words present
-    assert ("不空" in md and "bail" in md.lower()) or "domain_mismatch" in md
+def test_p13_data_query_protocol_documents_parse_bail_rule() -> None:
+    """The Data query protocol says: unknown words in the parse report → check scope, resolve, or bail."""
+    md = DATA_QUERY_PROTOCOL.read_text(encoding="utf-8")
+    assert "Inspect the parse report on each result" in md
+    assert "- Unknown words present" in md
+    assert "- Half-matched values present" in md
+    # Rule: bail only when nothing the word expands to exists in the data.
+    assert "Report a domain mismatch, naming what the data does hold, only when none of the expanded values exist" in md
 
 
 # ── Runtime: cut injection via mocked datarc ──────────────────

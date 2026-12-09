@@ -305,7 +305,10 @@ export type TurnBeat =
   | { kind: "draft"; draftId: string }
   // Mid-run steering: an instruction the running answer took (`steer.applied`), at the
   // place in the Turn where the Lead took it. `key` identifies the event item.
-  | { kind: "steer"; key: string; text: string; queuedAt?: string };
+  | { kind: "steer"; key: string; text: string; queuedAt?: string }
+  // Lead's reasoning for one model call (`thinking.delta` without `parent_agent_id`), raw, at the place it began.
+  // `elapsedMs` is the server-measured reasoning time so far; `done` once the call's text or Tool call began.
+  | { kind: "thinking"; key: string; callId?: string; text: string; elapsedMs: number; done?: true };
 
 export interface TurnState {
   operationKind?: "context_maintenance";
@@ -384,6 +387,11 @@ export interface TurnState {
    *  render paths all read one store (replayTurnEvents re-dispatches partial_answer
    *  to rebuild it). The spawn step's `peerProseKey` selects the entry. */
   peerProse: Record<string, string>;
+  /** The model call that wrote each peer's latest prose (`partial_answer.trace_call_id`): text from a later call starts a new paragraph. */
+  peerProseCall?: Record<string, string>;
+  /** A helper's latest model call's reasoning (`thinking.delta` with `parent_agent_id`): only its newest characters,
+   *  shown under the helper's group while `done` is unset. Rebuilt by replay like `peerProse`. */
+  peerThinking?: Record<string, PeerThinking>;
   /** P4a (chat-redesign): peer agent identity (`peer_dispatched.peer_name`,
    *  e.g. "compute" / "financial-analyst") keyed by the peer's subagent id —
    *  the SAME id its inner steps carry as `subagentId` and that `peerProseKey`
@@ -1320,6 +1328,93 @@ function _attachProseKey(turnId: string, spawnId: string, parentStepId?: string)
  * (even before turn state exists), then claim after `applyStepStarted` arrives. Both old returns permanently lost keys,
  * silently breaking all four consumers of this key together.
  */
+/** The newest characters a helper's reasoning keeps: enough for the band's one-line tail window. */
+export const PEER_THINKING_KEEP_CHARS = 400;
+
+export interface PeerThinking {
+  callId?: string;
+  text: string;
+  done: boolean;
+}
+
+export interface ApplyThinkingDeltaInput {
+  turnId: string;
+  /** The helper's id (`parent_agent_id`); absent for Lead. */
+  peerId?: string;
+  callId?: string;
+  delta: string;
+  elapsedMs: number;
+  done: boolean;
+  frameBatched?: boolean;
+}
+
+/**
+ * `thinking.delta`: a model call's reasoning. Lead's builds one `thinking` beat per call, kept where the reasoning
+ * began (reasoning that resumes later in the call appends to it); a helper's keeps only its latest call's newest
+ * characters. Shared by live and replay. Returns whether a new Lead beat began.
+ */
+export function applyThinkingDelta(input: ApplyThinkingDeltaInput): boolean {
+  if (!input.turnId) return false;
+  const prev = _states.get(input.turnId) ?? _emptyTurnState(input.turnId);
+  const mode = input.frameBatched ? "frame" : "now";
+  if (input.peerId) {
+    const before = prev.peerThinking?.[input.peerId];
+    const same = before !== undefined && before.callId === input.callId;
+    const text = ((same ? before.text : "") + input.delta).slice(-PEER_THINKING_KEEP_CHARS);
+    const done = input.done || (same && before.done);
+    const peerThinking = { ...prev.peerThinking, [input.peerId]: { ...(input.callId ? { callId: input.callId } : {}), text, done } };
+    _commit(input.turnId, { ...prev, peerThinking }, mode);
+    return false;
+  }
+  const at = _thinkingBeatIndex(prev.beats, input.callId);
+  if (at >= 0) {
+    const beat = prev.beats[at] as Extract<TurnBeat, { kind: "thinking" }>;
+    const next: TurnBeat = {
+      ...beat,
+      text: beat.text + input.delta,
+      elapsedMs: beat.done ? beat.elapsedMs : Math.max(beat.elapsedMs, input.elapsedMs),
+      ...(beat.done || input.done ? { done: true as const } : {}),
+    };
+    _commit(input.turnId, { ...prev, beats: prev.beats.map((item, i) => (i === at ? next : item)) }, mode);
+    return false;
+  }
+  if (!input.delta && !input.done) return false;
+  const ordinal = prev.beats.filter((beat) => beat.kind === "thinking").length + 1;
+  const beat: TurnBeat = {
+    kind: "thinking",
+    key: input.callId ? `think:${input.callId}` : `think:${ordinal}`,
+    ...(input.callId ? { callId: input.callId } : {}),
+    text: input.delta,
+    elapsedMs: input.elapsedMs,
+    ...(input.done ? { done: true as const } : {}),
+  };
+  _commit(input.turnId, { ...prev, beats: [...prev.beats, beat] }, mode);
+  return true;
+}
+
+/** The beat a delta belongs to: the same call's, or, without a call id, an open beat that is still the last one. */
+function _thinkingBeatIndex(beats: readonly TurnBeat[], callId: string | undefined): number {
+  if (callId) return beats.findIndex((beat) => beat.kind === "thinking" && beat.callId === callId);
+  const last = beats.length - 1;
+  const beat = beats[last];
+  return beat && beat.kind === "thinking" && !beat.callId && !beat.done ? last : -1;
+}
+
+/** A Router restart of model call `callId`: its reasoning is dropped, and the new attempt's starts over. */
+export function applyThinkingWithdrawn(turnId: string, callId: string, peerId?: string): void {
+  const prev = _states.get(turnId);
+  if (!prev || !callId) return;
+  if (peerId) {
+    if (prev.peerThinking?.[peerId]?.callId !== callId) return;
+    const peerThinking = { ...prev.peerThinking };
+    delete peerThinking[peerId];
+    _commit(turnId, { ...prev, peerThinking });
+    return;
+  }
+  const beats = prev.beats.filter((beat) => !(beat.kind === "thinking" && beat.callId === callId));
+  if (beats.length !== prev.beats.length) _commit(turnId, { ...prev, beats });
+}
+
 export function applyPeerProseKey(
   turnId: string,
   spawnId: string,
@@ -1334,14 +1429,31 @@ export function applyPeerProseKey(
  *  canonical turn-store, keyed by the peer id (partial_answer.parent_agent_id).
  *  Driven by dispatchToTurnStore on BOTH the live and replay paths, so the render
  *  reads one store everywhere (no separate runner/archived prose store). */
-export function applyPeerProse(turnId: string, peerId: string, delta: string, frameBatched = false): void {
+export function applyPeerProse(turnId: string, peerId: string, delta: string, frameBatched = false, callId?: string): void {
   if (!turnId || !peerId || !delta) return;
   const prev = _states.get(turnId) ?? _emptyTurnState(turnId);
+  const before = prev.peerProse[peerId] ?? "";
+  const lastCall = prev.peerProseCall?.[peerId];
+  // Each model call writes its own words: a later call's prose starts a new paragraph instead of running on.
+  const lead = callId && lastCall && callId !== lastCall && before.trim() ? callParagraphBreak(before, delta) : "";
   const peerProse = {
     ...prev.peerProse,
-    [peerId]: (prev.peerProse[peerId] ?? "") + delta,
+    [peerId]: before + lead + delta,
   };
-  _commit(turnId, { ...prev, peerProse }, frameBatched ? "frame" : "now");
+  const peerProseCall = callId ? { ...prev.peerProseCall, [peerId]: callId } : prev.peerProseCall;
+  _commit(turnId, { ...prev, peerProse, ...(peerProseCall ? { peerProseCall } : {}) }, frameBatched ? "frame" : "now");
+}
+
+/**
+ * Line breaks to put between text one model call ended with (`before`) and the next call's text (`next`), so the
+ * next call starts a new paragraph. A model call ends at a tool call or a harness check; the next call writes anew,
+ * often without a leading newline, and the two would read as one run-on sentence.
+ */
+export function callParagraphBreak(before: string, next: string): string {
+  let breaks = 0;
+  for (let i = before.length - 1; i >= 0 && before.charAt(i) === "\n"; i -= 1) breaks += 1;
+  for (let i = 0; i < next.length && next.charAt(i) === "\n"; i += 1) breaks += 1;
+  return breaks >= 2 ? "" : "\n".repeat(2 - breaks);
 }
 
 /**

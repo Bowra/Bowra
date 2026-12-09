@@ -1239,6 +1239,7 @@ def _builtin_bases() -> list[dict[str, Any]]:
         from bowhead_core.agents.manifest import TEAM_OVERRIDE_FIELDS
         from bowhead_core.agents.registry import AgentRegistry
         from bowhead_core.system_agent_marketplace import listed_system_agents
+        from bowhead_core.system_plugins import manifest_tool_names
 
         registry = AgentRegistry.bootstrap()
         for name, listing in listed_system_agents().items():
@@ -1255,14 +1256,14 @@ def _builtin_bases() -> list[dict[str, Any]]:
                     "primary_capability": getattr(m, "primary_capability", None),
                     "primary_capability_options": sorted(
                         supported_primary_capabilities(
-                            m.tools.allow,
+                            manifest_tool_names(m),
                             output_formats=m.produces,
                         )
                     ),
                     "team_overrides": [field for field in TEAM_OVERRIDE_FIELDS if field in listing["team_overrides"]],
-                    # The manifest allowlist holds exact Tool names (no patterns); the settings page
-                    # shows them read-only, grouped by built-in Plugin, and leaves out system parts.
-                    "tools": sorted(m.tools.allow),
+                    # The manifest allowlist and its general Plugins hold exact Tool names (no patterns); the
+                    # settings page shows them read-only, grouped by built-in Plugin, and leaves out system parts.
+                    "tools": sorted(manifest_tool_names(m)),
                 }
             )
         _BUILTIN_BASE_CACHE = items

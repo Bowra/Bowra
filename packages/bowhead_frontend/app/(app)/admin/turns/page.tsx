@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { AdminShell } from "@/components/admin-shell";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
@@ -19,11 +19,14 @@ import {
   adminTurnTraceUrl,
   fetchAdminTurnSnapshot,
   fetchAdminTurnTrace,
-  fetchTurnIds,
+  fetchRecentTurns,
+  type AdminTurnContextDTO,
   type AdminTurnTraceDTO,
   type MemoryPackSnapshotDTO,
+  type RecentTurn,
 } from "@/lib/api";
 import { appPath } from "@/lib/base-path";
+import { formatDateTime } from "@/lib/locale";
 import { shouldPollTurnTrace, traceTime } from "@/lib/turn-execution-trace";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 import { useFileDownload } from "@/lib/use-file-download";
@@ -33,11 +36,25 @@ import { TurnTrace } from "./turn-trace";
 
 const TRACE_POLL_MS = 2500;
 const PROMPT_SETTLE_MS = 15_000;
+const RECENT_LIMIT = 200;
+
+/** Merge recent Turns by Turn ID, newest first, keeping a known Session over an unknown one. */
+function mergeRecent(first: RecentTurn[], second: RecentTurn[]): RecentTurn[] {
+  const merged = new Map<string, RecentTurn>();
+  for (const turn of [...first, ...second]) {
+    const known = merged.get(turn.turn_id);
+    if (!known) merged.set(turn.turn_id, turn);
+    else if (!known.session_id && turn.session_id) merged.set(turn.turn_id, { ...known, session_id: turn.session_id });
+  }
+  return [...merged.values()].slice(0, RECENT_LIMIT);
+}
 
 export default function TurnsPage() {
   const tT = useTranslations("admin_turns");
   const auth = useAuthRedirect({ requireTeamAdmin: true });
-  const [ids, setIds] = useState<string[]>([]);
+  const [recent, setRecent] = useState<RecentTurn[]>([]);
+  // Until the recent list answers, the picker says it is loading rather than "0 turns" and "No matches".
+  const [recentLoading, setRecentLoading] = useState(true);
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [trace, setTrace] = useState<AdminTurnTraceDTO | null>(null);
@@ -52,6 +69,9 @@ export default function TurnsPage() {
   const activeLoadRef = useRef<AbortController | null>(null);
   const latestLoadRef = useRef<AbortController | null>(null);
   const [latestLoading, setLatestLoading] = useState(false);
+  // The Turns of a Session opened from the box, kept apart from the recent list so older Sessions show in full.
+  const [sessionTurns, setSessionTurns] = useState<{ sessionId: string; turns: RecentTurn[] } | null>(null);
+  const [opening, setOpening] = useState(false);
 
   useEffect(() => {
     // Read initial id from the query string; defer actual loading until authentication succeeds.
@@ -67,12 +87,16 @@ export default function TurnsPage() {
   useEffect(() => {
     if (auth.status !== "authed") return;
     const controller = new AbortController();
-    void fetchTurnIds(200, controller.signal).then(
-      (recent) => {
-        if (!controller.signal.aborted) setIds((current) => [...new Set([...current, ...recent])].slice(0, 200));
+    void fetchRecentTurns(RECENT_LIMIT, controller.signal).then(
+      (loaded) => {
+        if (controller.signal.aborted) return;
+        setRecent((current) => mergeRecent(current, loaded));
+        setRecentLoading(false);
       },
       (reason: unknown) => {
-        if (!controller.signal.aborted) setErr(shownError(withHttpFailureReason(tT("list_failed_notice"), reason, { read: true }), reason));
+        if (controller.signal.aborted) return;
+        setErr(shownError(withHttpFailureReason(tT("list_failed_notice"), reason, { read: true }), reason));
+        setRecentLoading(false);
       },
     );
     return () => controller.abort();
@@ -145,12 +169,12 @@ export default function TurnsPage() {
     const { signal } = request;
     const previousLoad = activeLoadRef.current;
     try {
-      const [latest] = await fetchTurnIds(1, signal);
+      const [latest] = await fetchRecentTurns(1, signal);
       if (signal.aborted || activeLoadRef.current !== previousLoad) return;
       if (latest) {
-        setIds((current) => [latest, ...current.filter((id) => id !== latest)].slice(0, 200));
-        setQ(latest);
-        load(latest);
+        setRecent((current) => mergeRecent([latest], current));
+        setQ(latest.turn_id);
+        load(latest.turn_id);
       }
     } catch (reason) {
       if (!signal.aborted) setErr(shownError(withHttpFailureReason(tT("list_failed_notice"), reason, { read: true }), reason));
@@ -159,16 +183,54 @@ export default function TurnsPage() {
     }
   }
 
+  /** Open what the box holds: a Turn ID as it is, anything else as a Session ID, at that Session's newest Turn. */
+  const open = useCallback(async (value: string) => {
+    const input = value.trim();
+    if (!input) return;
+    if (input.startsWith("t_")) {
+      load(input);
+      return;
+    }
+    latestLoadRef.current?.abort();
+    const request = new AbortController();
+    latestLoadRef.current = request;
+    const { signal } = request;
+    const previousLoad = activeLoadRef.current;
+    setOpening(true);
+    try {
+      const turns = await fetchRecentTurns(RECENT_LIMIT, signal, input);
+      if (signal.aborted || activeLoadRef.current !== previousLoad) return;
+      if (turns.length === 0) {
+        setErr(shownError(tT("session_not_found_notice", { id: input })));
+        return;
+      }
+      setSessionTurns({ sessionId: input, turns });
+      setQ(input);
+      load(turns[0].turn_id);
+    } catch (reason) {
+      if (!signal.aborted) setErr(shownError(withHttpFailureReason(tT("list_failed_notice"), reason, { read: true }), reason));
+    } finally {
+      if (!signal.aborted) setOpening(false);
+    }
+  }, [load, tT]);
+
   useEffect(() => {
     if (auth.status !== "authed") return;
     if (initialTurnLoadedRef.current) return;
     const init = initialTurnIdRef.current;
     if (!init) return;
     initialTurnLoadedRef.current = true;
-    void load(init);
-  }, [auth.status, load]);
+    void open(init);
+  }, [auth.status, open]);
 
-  const filtered = q ? ids.filter((i) => i.includes(q)) : ids;
+  // The filter matches a Turn ID or a Session ID, so a pasted Session lists its recent Turns. A Session opened with
+  // Load lists all of its Turns, also when they are older than the recent list.
+  const needle = q.trim();
+  const openedSession = sessionTurns && needle === sessionTurns.sessionId ? sessionTurns : null;
+  const listed = openedSession ? openedSession.turns : recent;
+  const filtered = needle
+    ? listed.filter((turn) => turn.turn_id.includes(needle) || (turn.session_id ?? "").includes(needle))
+    : listed;
 
   // 401 → useAuthRedirect bounced. Show placeholder while loading/redirecting.
   if (auth.status === "loading" || auth.status === "redirecting") {
@@ -218,7 +280,7 @@ export default function TurnsPage() {
               onChange={(event) => setQ(event.target.value)}
               className="legacy-turns-filter"
             />
-            <Button variant="primary" disabled={!q.trim()} onClick={() => load(q.trim())}>
+            <Button variant="primary" loading={opening} disabled={!q.trim() || opening} onClick={() => void open(q)}>
               {tT("load_btn")}
             </Button>
             <Button loading={latestLoading} disabled={latestLoading} onClick={viewLatest}>
@@ -233,23 +295,36 @@ export default function TurnsPage() {
             </Banner>
           ) : null}
 
+          {selected && trace?.context && trace.turn_id === selected ? (
+            <TurnContext turnId={selected} context={trace.context} />
+          ) : null}
+
           <div className="legacy-turns-layout">
             <div className="legacy-turns-ids">
               <div className="legacy-turns-ids-head">
-                {tT("recent", { n: ids.length })}
+                {openedSession
+                  ? tT("session_turns", { n: openedSession.turns.length })
+                  : recentLoading
+                    ? tT("loading")
+                    : tT("recent", { n: recent.length })}
               </div>
-              {filtered.map((tid) => (
+              {filtered.map(({ turn_id: tid, session_id: sessionId }) => (
                 <Button
                   key={tid}
                   variant="plain"
+                  wrap
                   aria-current={selected === tid ? "true" : undefined}
+                  aria-label={sessionId ? tT("recent_item_label", { turn: tid, session: sessionId }) : undefined}
                   onClick={() => load(tid)}
                   className={`legacy-turns-id${selected === tid ? " is-selected" : ""}`}
                 >
-                  {tid}
+                  <span>{tid}</span>
+                  {sessionId ? <span className="legacy-turns-id-session">{sessionId}</span> : null}
                 </Button>
               ))}
-              {filtered.length === 0 ? (
+              {!openedSession && recentLoading ? (
+                <LoadingSkeleton rows={4} label={tT("loading")} />
+              ) : filtered.length === 0 ? (
                 <EmptyState kind="no-match" layout="inline" title={tT("no_match")} />
               ) : null}
             </div>
@@ -303,6 +378,38 @@ function DownloadTrace({ turnId }: { turnId: string }) {
   );
 }
 
+/** The selected Turn's complete identifiers and owner, matching the credit ledger and the chat. */
+function TurnContext({ turnId, context }: { turnId: string; context: AdminTurnContextDTO }) {
+  const t = useTranslations("admin_turns");
+  const locale = useLocale();
+  const member = [context.user_display_name, context.user_email].filter(Boolean).join(" · ");
+  const startedAt = context.started_at ? formatDateTime(context.started_at, locale, { dateStyle: "medium", timeStyle: "medium" }) : "";
+  return (
+    <dl className="turns-context" data-testid="admin-replay-context">
+      <dt>{t("context_turn")}</dt>
+      <dd className="turns-context-id">{turnId}</dd>
+      <dt>{t("context_session")}</dt>
+      <dd className="turns-context-id">{context.session_id}</dd>
+      <dt>{t("context_member")}</dt>
+      <dd>
+        {member ? <>{member} · </> : null}
+        <span className="turns-context-id">{context.user_id}</span>
+      </dd>
+      <dt>{t("context_space")}</dt>
+      <dd>
+        {context.space_name ? <>{context.space_name} · </> : null}
+        <span className="turns-context-id">{context.workspace_id}</span>
+      </dd>
+      {startedAt ? (
+        <>
+          <dt>{t("context_started_at")}</dt>
+          <dd>{startedAt}</dd>
+        </>
+      ) : null}
+    </dl>
+  );
+}
+
 function MemoryPackSnapshotPanel({
   snapshot,
   loading,
@@ -313,6 +420,7 @@ function MemoryPackSnapshotPanel({
   error: ShownError | null;
 }) {
   const t = useTranslations("admin_turns");
+  const locale = useLocale();
   return (
     <section
       data-testid="admin-replay-snapshot"
@@ -338,22 +446,15 @@ function MemoryPackSnapshotPanel({
         </div>
       ) : (
         <>
+          {/* The Turn, member and Space are shown once, in the context above the trace. */}
           <div className="legacy-turns-kv">
-            <div className="legacy-turns-k">turn_id</div>
-            <div>{snapshot.turn_id}</div>
-            <div className="legacy-turns-k">user_id</div>
-            <div>{snapshot.user_id}</div>
-            <div className="legacy-turns-k">team_id</div>
-            <div>{snapshot.team_id ?? "—"}</div>
-            <div className="legacy-turns-k">workspace_id</div>
-            <div>{snapshot.workspace_id ?? "—"}</div>
-            <div className="legacy-turns-k">pack_version</div>
+            <div className="legacy-turns-k">{t("snapshot_pack_version")}</div>
             <div>{snapshot.pack_version}</div>
-            <div className="legacy-turns-k">char_count</div>
+            <div className="legacy-turns-k">{t("snapshot_char_count")}</div>
             <div>{snapshot.char_count}</div>
-            <div className="legacy-turns-k">created_at</div>
-            <div>{snapshot.created_at}</div>
-            <div className="legacy-turns-k">sections</div>
+            <div className="legacy-turns-k">{t("snapshot_created_at")}</div>
+            <div>{formatDateTime(snapshot.created_at, locale, { dateStyle: "medium", timeStyle: "medium" }) || snapshot.created_at}</div>
+            <div className="legacy-turns-k">{t("snapshot_sections")}</div>
             <div data-testid="admin-replay-breakdown">
               {Object.entries(snapshot.sections_breakdown)
                 .map(([k, v]) => `${k}: ${v}`)

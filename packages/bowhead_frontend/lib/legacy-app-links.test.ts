@@ -23,7 +23,7 @@ describe("normalizeAppActionUrl", () => {
     "/memory-old/",
     "/memory/trash/",
     "/files/?focus=memory",
-    "/?session=s_1",
+    "/s/s_1/",
     "https://example.com/memory/",
     "//example.com/memory/",
   ])("leaves %s unchanged", (input) => {

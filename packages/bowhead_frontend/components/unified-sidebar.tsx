@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionIdFromPath, sessionHref } from "@/lib/session-path";
 import {
   useCallback,
   useEffect,
@@ -307,7 +308,7 @@ export function UnifiedSidebar({
   });
   const currentSearch = searchParams.toString();
   const currentSessionId =
-    sessions?.currentSessionId ?? searchParams.get("session");
+    sessions?.currentSessionId ?? sessionIdFromPath(pathname ?? "");
   const activeContext = resolveSidebarActiveContext({
     pathname,
     search: currentSearch ? `?${currentSearch}` : "",
@@ -654,7 +655,7 @@ export function UnifiedSidebar({
         ) {
           return;
         }
-        router.push(`/?session=${encodeURIComponent(sessionId)}`);
+        router.push(sessionHref(sessionId));
       }
       if (presentation === "overlay") {
         closeOverlay();

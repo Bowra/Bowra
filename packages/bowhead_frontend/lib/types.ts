@@ -49,8 +49,6 @@ export interface TraceStep {
   input?: string;
   output?: string;
   sql?: string;
-  /** S layer (V2.8): first sentence of previous thinking, gray above title to explain why this tool is called. */
-  thinkingHint?: string;
   /** M layer (V2.8): raw tool_name, for collapsing ≥3 consecutive calls to the same tool. */
   toolName?: string;
   /** L layer (V2.8): owning subagent_id (when present, render under corresponding spawn parent). */
@@ -629,13 +627,6 @@ export interface TurnRunnerState {
   messages: ChatMessage[];
   /** User-message attachments of currently running turn (chips below user bubble). */
   userAttachments: AttachmentRef[];
-  /** Abbreviated reasoning summary from thinking models (Doubao pro / Claude extended thinking). */
-  thinking: string;
-  /** Original total thinking length (UI omitted-character count). */
-  thinkingLength: number;
-  /** S layer (V2.8): thinking already attached as a trace-step hint, for deduplication
-   * (when Lead thinks once then calls several tools, attach hint to first step only, without repeating later). */
-  lastThinkingHintAttachedAt: string;
   /** M156-M3b: HITL clarification in current turn (verdict=clarify), retained until user selects a candidate. */
   clarifications: ClarificationPayload[];
   /** cca P2 (C3): set by the cca.tool_create_open SSE event → opens the inline create-tool card.

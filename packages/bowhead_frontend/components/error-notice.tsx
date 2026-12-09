@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { copyTextWithFallback } from "@/lib/clipboard";
@@ -10,6 +10,7 @@ import {
   errorDiagnosticBuildVersion,
   errorDiagnosticsFrom,
   normalizeErrorDiagnostics,
+  withDiagnosticSession,
 } from "@/lib/error-presentation";
 import type {
   ErrorDiagnostics,
@@ -25,6 +26,12 @@ import {
 import { LucideGlyph } from "@/components/icon-refresh";
 import { useCopyFeedback } from "@/components/ui/copy-button";
 
+/**
+ * The conversation a page shows (the chat provides it). Diagnostics shown inside it carry its Session ID, so a copied
+ * diagnostic names the conversation as well as the Turn.
+ */
+export const DiagnosticSessionContext = createContext<string | null>(null);
+
 export interface ErrorDiagnosticsLabels {
   surfaceNames?: Partial<Record<ErrorSurface, string>>;
   summary: string;
@@ -39,6 +46,8 @@ export interface ErrorDiagnosticsLabels {
   occurrenceId: string;
   digest: string;
   traceId: string;
+  /** Shown only by callers that provide it; pages without a conversation leave it out. */
+  sessionId?: string;
   turnId: string;
   operationId: string;
   safeDetail: string;
@@ -289,6 +298,7 @@ export function ErrorDiagnosticsDisclosure({
     occurrenceId: t("diagnostics.occurrenceId"),
     digest: t("diagnostics.digest"),
     traceId: t("diagnostics.traceId"),
+    sessionId: t("diagnostics.sessionId"),
     turnId: t("diagnostics.turnId"),
     operationId: t("diagnostics.operationId"),
     safeDetail: t("diagnostics.safeDetail"),
@@ -318,7 +328,9 @@ export function ErrorDiagnosticsDisclosureView({
   surface: ErrorSurface;
   labels: ErrorDiagnosticsLabels;
 }) {
-  const safe = normalizeErrorDiagnostics(diagnostics);
+  const pageSessionId = useContext(DiagnosticSessionContext);
+  const normalized = normalizeErrorDiagnostics(diagnostics);
+  const safe = normalized && labels.sessionId ? withDiagnosticSession(normalized, pageSessionId) : normalized;
   const version = errorDiagnosticBuildVersion();
   if (!safe) return null;
 
@@ -387,6 +399,12 @@ export function ErrorDiagnosticsDisclosureView({
             <DiagnosticRow
               label={labels.traceId}
               value={safe.traceId}
+            />
+          ) : null}
+          {safe.sessionId && labels.sessionId ? (
+            <DiagnosticRow
+              label={labels.sessionId}
+              value={safe.sessionId}
             />
           ) : null}
           {safe.turnId ? (

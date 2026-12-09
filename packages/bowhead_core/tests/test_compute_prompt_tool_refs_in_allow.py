@@ -10,8 +10,8 @@ chunk 路，compute.yaml 从没 allow 过它）。模型照做的结果不是报
 校验拒收文案也不在扫描面（它们是 LLM 可见面，但跨 peer 共享，措辞上避免点名即可）。
 
 守卫口径：compute 真读得到的文本面（compute.md / compute.yaml `system.append` /
-起手指引点名的 skill 族 / 语言 directive）里出现的任何**已注册**工具名，必须在
-compute.yaml `tools.allow` 里。否定式提及（"你没有 X"）也算引用——写给模型看的文本
+data-analysis 插件带来的 Datarc 查询协议模块 / 起手指引点名的 skill 族 / 语言 directive）
+里出现的任何**已注册**工具名，必须在 compute 的工具里（`tools.allow` 加上它声明的内置插件的工具）。否定式提及（"你没有 X"）也算引用——写给模型看的文本
 不该点一个它拿不到的工具名，改说"这类工具不对你开放"。
 """
 
@@ -22,6 +22,7 @@ from pathlib import Path
 
 import bowhead_core.agents.prompts as _prompts_pkg
 from bowhead_core.agents.bi_concept_resolve import register_bi_concept_resolve_tool
+from bowhead_core.agents.capability_protocols import render_capability_protocols
 from bowhead_core.agents.clarification_tool import register_clarification_tool
 from bowhead_core.agents.registry import AgentRegistry
 from bowhead_core.agents.report_tools import register_report_tools
@@ -32,6 +33,7 @@ from bowhead_core.memory_tools import register_memory_tools
 from bowhead_core.skill_bridge import build_default_skill_stack, register_skill_tools
 from bowhead_core.subagent import register_subagent_tool
 from bowhead_core.subagent_return_tool import register_subagent_return_tool
+from bowhead_core.system_plugins import general_plugin_prompt_modules, manifest_tool_names
 from bowhead_core.tool_registry import build_default_registry
 from bowhead_core.web_fetch import register_web_fetch_tool
 from bowhead_core.web_search import register_web_search_tool
@@ -84,7 +86,7 @@ def _all_registered_tool_names() -> frozenset[str]:
 
 def _compute_allow() -> frozenset[str]:
     reg = AgentRegistry.bootstrap()
-    return frozenset(reg.get("compute").tools.allow)
+    return frozenset(manifest_tool_names(reg.get("compute")))
 
 
 def _compute_texts() -> list[tuple[str, str]]:
@@ -101,6 +103,10 @@ def _compute_texts() -> list[tuple[str, str]]:
     manifest = AgentRegistry.bootstrap().get("compute")
     assert manifest.system is not None
     out.append(("compute.yaml:system.append", manifest.system.append or ""))
+    modules = general_plugin_prompt_modules(manifest.plugins)
+    block = render_capability_protocols(manifest_tool_names(manifest), only=modules)
+    assert modules and "# Data query protocol" in block, "compute reads the data-analysis Plugin's protocol module"
+    out.append(("capability protocol block(compute)", block))
     catalog = builtin_catalog_dir()
     for name in _COMPUTE_SKILLS:
         d = catalog / name
@@ -139,7 +145,7 @@ def _find_disallowed(
                 tool = m.group(1)
                 if (label, tool) in exempt:
                     continue
-                hits.append(f"{label}:{lineno}: `{tool}` 不在 compute.yaml tools.allow — {line.strip()[:100]}")
+                hits.append(f"{label}:{lineno}: `{tool}` is not among compute's Tools (tools.allow + Plugins) — {line.strip()[:100]}")
     return hits
 
 

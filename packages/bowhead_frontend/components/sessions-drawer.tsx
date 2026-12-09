@@ -12,11 +12,12 @@
  * State/data:
  *   - SessionsDrawerContext opens/closes (useSessionsDrawer().open() on any page)
  *   - ProductShell injects current sessions/actions; fallback fetch only without page binding
- *   - Picking session navigates /?session=<id> and autocloses
+ *   - Picking session navigates /s/<id>/ and autocloses
  *
  * Responsive shell contract: docs/design/menus.en-US.md#responsive-shell.
  */
 
+import { sessionIdFromPath, sessionHref } from "@/lib/session-path";
 import {
   createContext, useCallback, useContext, useEffect,
   useMemo, useRef, useState, type MouseEvent as ReactMouseEvent,
@@ -204,7 +205,7 @@ export function SessionsDrawer({
 
   // current session id from URL search params (workspace page only)
   const currentSessionId =
-    sessions?.currentSessionId ?? searchParams.get("session");
+    sessions?.currentSessionId ?? sessionIdFromPath(pathname ?? "");
   const groups = sessions?.groups ?? fetched.groups;
   const archivedCount =
     sessions?.archivedCount ?? fetched.archivedCount;
@@ -247,7 +248,7 @@ export function SessionsDrawer({
     if (typeof window === "undefined") return;
     if (sid !== currentSessionId && !(await confirmCanvasNavigation())) return;
     // navigate to workspace with this session
-    window.location.href = appPath(`/?session=${encodeURIComponent(sid)}`);
+    window.location.href = sessionHref(sid);
     close();
   }, [close, currentSessionId, sessions]);
 

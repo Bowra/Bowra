@@ -331,7 +331,7 @@ describe("AgentReleaseManager", () => {
   });
 
   it("hosts original configuration without changing the Chat URL and guards retained input", async () => {
-    window.history.replaceState(null, "", "/?session=s_original&section=automation");
+    window.history.replaceState(null, "", "/s/s_original/?section=automation");
     const controllerRef = { current: null as { requestClose: () => void } | null };
     const onClose = vi.fn();
     const hosted = { controllerRef, onClose, onActivate: vi.fn(), onSaved: vi.fn(), readOnly: false };
@@ -342,7 +342,8 @@ describe("AgentReleaseManager", () => {
     const prompt = await screen.findByDisplayValue("Analyze the monthly result.");
     fireEvent.change(prompt, { target: { value: "Retained original input" } });
     fireEvent.click(screen.getByRole("button", { name: /^谁能用、怎么上架/ }));
-    expect(window.location.search).toBe("?session=s_original&section=automation");
+    expect(window.location.pathname).toBe("/s/s_original/");
+    expect(window.location.search).toBe("?section=automation");
     expect(screen.getByDisplayValue("Retained original input")).toBeTruthy();
     // The canvas has no Release switch: Coach's changes sit above the configuration, the release check below.
     expect(screen.getByTestId("version-workbench-view").getAttribute("data-view")).toBe("canvas");

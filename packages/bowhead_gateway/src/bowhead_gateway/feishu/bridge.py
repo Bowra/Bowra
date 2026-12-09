@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import anyio
 from bowhead_core.presentation_locale import resolve_presentation_locale
+from bowhead_core.session_path import session_path
 from bowhead_core.source_linkage_copy import (
     format_figure_review_caveat,
     format_report_lifecycle,
@@ -1394,8 +1395,8 @@ class FeishuTurnBridge:
         result_base = getattr(self.app_config_resolver, "public_base", None) if self.team_id else None
         if not result_base or not (len(answer) > 1200 or has_report or state.inline_artifacts or "\n|" in answer):
             return None
-        suffix = "&report=1" if has_report else ""
-        return public_app_url_for_base(result_base, f"/?session={quote(session_id, safe='')}{suffix}")
+        suffix = "?report=1" if has_report else ""
+        return public_app_url_for_base(result_base, session_path(session_id) + suffix)
 
     async def _conversation_web_url(self, session_id: str, *, result_id: str | None = None, team_id: str | None = None) -> str | None:
         base = getattr(self.app_config_resolver, "public_base", None)
@@ -1407,9 +1408,9 @@ class FeishuTurnBridge:
                 base = entry.base_url if entry else None
             except Exception:
                 logger.info("feishu.prompt_public_entry_unavailable")
-        path = f"/?session={quote(session_id, safe='')}"
+        path = session_path(session_id)
         if result_id:
-            path += f"&result={quote(result_id, safe='')}&mode=preview"
+            path += f"?result={quote(result_id, safe='')}&mode=preview"
         return public_app_url_for_base(base, path) if base else None
 
     async def _mirror_binding_current(self, tenant_key: str, sender_open_id: str, binding_version: str | None) -> bool:

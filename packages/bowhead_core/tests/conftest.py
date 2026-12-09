@@ -248,6 +248,55 @@ def migrated_legacy_core_db(tmp_path: Path) -> Path:
 
 
 @pytest.fixture(scope="session")
+def legacy_domain_source(tmp_path_factory):
+    """Build a seeded legacy source once; domain tests copy it before upgrading."""
+    from alembic import command
+    from alembic.config import Config
+    from bowhead_core.sqlite_domain_upgrade import SOURCE_REVISION
+    from bowhead_core.sqlite_domains import ORIGINAL_TARGET_FILES
+    from bowhead_core.sqlite_upgrade import run_legacy_upgrade
+
+    from bowhead_core import migrations
+
+    directory = tmp_path_factory.mktemp("split-source") / "sqlite"
+
+    def source_revision(name: str, path: Path) -> None:
+        config = Config()
+        config.set_main_option("script_location", str(Path(migrations.__file__).parent))
+        config.set_main_option("sqlalchemy.url", f"sqlite:///{path}")
+        config.attributes["bowhead_target"] = name
+        command.upgrade(config, SOURCE_REVISION)
+
+    run_legacy_upgrade(directory, tuple(ORIGINAL_TARGET_FILES), SOURCE_REVISION, frozenset({SOURCE_REVISION}), source_revision)
+    with sqlite3.connect(directory / "bowhead.db") as source:
+        source.execute(
+            "INSERT INTO notification_items(id,team_id,category,type,title,body,dedupe_key,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ("n-retained", "team-orphan", "system", "test", "Retained", "bytes and JSON remain unchanged", "unique", "2026-01-02", "2026-01-02"),
+        )
+        source.execute(
+            "INSERT INTO notification_recipients(notification_id,user_id,delivered_at,read_at) VALUES (?,?,?,?)",
+            ("n-retained", "orphan-user", "2026-01-02", "2026-01-03"),
+        )
+        source.execute(
+            "INSERT INTO metrics_event_log(rowid,id,name,attrs_json,created_at) VALUES (?,?,?,?,?)",
+            (91, "metric-original", "kept", '{ "z": 1, "a": null }', "2026-01-02"),
+        )
+        source.execute(
+            "INSERT INTO canvas_fts(rowid,canvas_id,section_id,body) VALUES (?,?,?,?)", (27, "c-source", "s-source", "retained searchable document")
+        )
+        source.executemany("INSERT INTO sqlite_sequence(name,seq) VALUES (?,?)", [("canvas_export_job_events", 123), ("ref_audit_log", 801)])
+        source.executemany(
+            "INSERT INTO terminal_auth_scope_epochs(rowid,scope_kind,team_id,scope_ref,epoch,row_version,updated_at) VALUES (?,?,?,?,?,?,?)",
+            [
+                (11, "session_visibility", "team-orphan", "session-original", 7, 3, "2026-01-02"),
+                (17, "user_account", "__global__", "user-original", 12, 8, "2026-01-02"),
+                (31, "team_membership", "team-orphan", "member-original", 9, 5, "2026-01-02"),
+            ],
+        )
+    return directory
+
+
+@pytest.fixture(scope="session")
 def migrated_kb_files_snapshot(tmp_path_factory):
     """Pristine current ``files`` schema (Alembic head) for tests that build a KbFilesStore directly."""
     from core_legacy_database import upgrade

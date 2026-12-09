@@ -6,17 +6,17 @@
  * how many turns it has and how many drafts it used; 新的试用 is the release bar's 试用草稿.
  */
 
+import { sessionHref } from "@/lib/session-path";
 import { useId } from "react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import type { AgentRecentTrial } from "@/lib/agents-api";
-import { appPath } from "@/lib/base-path";
 import { parseTrialTime } from "@/lib/agent-trial";
 import { useCiFormat } from "./agent-ci-shared";
 
 export function trialSessionHref(sessionId: string): string {
-  return appPath(`/?${new URLSearchParams({ session: sessionId })}`);
+  return sessionHref(sessionId);
 }
 
 export function AgentTrialList({ trials, busy = false, onNewTrial }: {

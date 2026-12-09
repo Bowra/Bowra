@@ -63,6 +63,10 @@ Antworten eines Team-Agents haben neben **Kopieren** einen Daumen-nach-unten-But
 - Ohne das Kästchen bleibt Ihr Daumen nach unten privat: Die Eigentümerin oder der Eigentümer des Agents sieht ihn nicht.
 - Antworten integrierter Agents haben keinen Daumen nach unten.
 
+## Den Kontext einer längeren Unterhaltung zusammenfassen
+
+Öffnen Sie neben dem Titel der Unterhaltung das Menü **⋯** und wählen Sie **Kontext zusammenfassen**, wenn gerade keine Aufgabe läuft. Frühere Nachrichten bleiben sichtbar. Während die Zusammenfassung läuft, bleibt Ihr Entwurf erhalten und Sie können die nächste Nachricht weiterschreiben. Sobald die Zusammenfassung abgeschlossen ist, können Sie die Nachricht senden.
+
 ## Warum „Senden“ nicht verfügbar ist
 
 - Ist **Senden** noch nicht verfügbar, steht unter dem Composer in kleiner Schrift der Grund, zum Beispiel **Sie können senden, sobald die Anhänge hochgeladen sind**. Sobald der Grund entfällt, können Sie senden.

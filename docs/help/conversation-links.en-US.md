@@ -2,7 +2,7 @@
 
 The address bar always matches what you are looking at: when you open a conversation, the address includes that conversation; when you go back to the home page to start new work, the address returns to the home page. Copying the address to a colleague who has access, refreshing the page, or following a notification all open the same conversation.
 
-For an address under a path such as `/bowhead/`, keep the slash before `?session=…`. If an older saved link sends you to an unexpected server port, reopen the complete address your team gave you and ask the administrator to check its entry redirect. Do not add an internal server port yourself.
+Conversation addresses end in `/s/<conversation-id>/`. If your Team opens the app under `/bowhead/`, a conversation address ends in `/bowhead/s/<conversation-id>/`. To replace an old bookmark, reopen the conversation from your history and bookmark the new address.
 
 When you use the browser's back and forward buttons, the page follows the address: going back to a conversation opens it, and going forward to the home page returns you to **New Work**, just like choosing **New Work** on the left. Deleting the open conversation from the home page, or selecting the brand logo in the top-left corner, also returns you to **New Work**. Anything you typed but did not send in the home composer is kept.
 

@@ -40,6 +40,27 @@ def _peer_prompt_source() -> str:
     return render_lookup_template(_build_compute_system_prompt())
 
 
+def _datarc_protocol() -> str:
+    """The Datarc rules compute reads: the data-analysis Plugin's protocol module, as rendered for its Tools
+    (docs/sprints/datarc-plugin-unification-2026-12-07/)."""
+    from bowhead_core.agents.agent_runner_adapter import manifest_to_profile
+    from bowhead_core.agents.capability_protocols import render_capability_protocols
+    from bowhead_core.agents.registry import AgentRegistry
+    from bowhead_core.system_plugins import manifest_tool_names
+
+    manifest = AgentRegistry.bootstrap().get("compute")
+    block = render_capability_protocols(manifest_tool_names(manifest), only=manifest_to_profile(manifest).plugin_prompt_modules)
+    assert block.startswith("# Data query protocol"), "compute no longer receives the Data query protocol"
+    return block
+
+
+def _protocol_section(heading: str) -> str:
+    text = _datarc_protocol()
+    start = text.index(f"## {heading}\n")
+    end = text.find("\n## ", start + 1)
+    return text[start:end] if end > 0 else text[start:]
+
+
 def test_p21_old_needs_clarification_header_removed() -> None:
     """The old `## bi_query 返 needs_clarification — ar2 中间层...` header is
     gone. (Was `subagent.py:299` pre-B2.1.)"""
@@ -59,14 +80,13 @@ def test_p21_no_more_dict_shape_reaction_teaching() -> None:
 
 def test_p21_new_workflow_references_bi_concept_resolve() -> None:
     """Available dictionary resolution verifies ambiguous terms without guessing."""
-    src = _peer_prompt_source()
-    block = src.split("- **Ambiguous Datarc concepts**", 1)[1].split("\n---", 1)[0]
-    instruction = block.splitlines()[0]
-    assert "when available, call `bi_concept_resolve(tokens=[...])`" in instruction
-    assert "with all ambiguous terms together" in instruction
-    assert "looks up the dictionary without guessing" in instruction
-    assert "If required terms cannot be verified with the available Tools or supplied evidence, report the gap" in instruction
-    assert "next_action_hint" in block
+    assert "Datarc queries follow the Data query protocol in this prompt" in _peer_prompt_source()
+    preamble = _datarc_protocol().split("\n## ", 1)[0]
+    assert "report the missing evidence instead of guessing fields or inventing a call" in preamble
+    instruction = next(line for line in _protocol_section("Before you query").splitlines() if "ambiguous business terms" in line)
+    assert "with `bi_concept_resolve`" in instruction
+    assert "Send every ambiguous term of the turn in one call" in instruction
+    assert "it does not guess" in instruction
 
 
 def test_p21_teaches_needs_user_input_bail_kind() -> None:
@@ -85,42 +105,36 @@ def test_p21_teaches_needs_user_input_bail_kind() -> None:
 
 
 def test_p21_teaches_advisory_hint_not_directive() -> None:
-    """`next_action_hint` 是建议不是指令（review CTO-P1-1）。
+    """The resolver's suggested next action is advice, not an instruction (review CTO-P1-1).
 
-    ⚠ 批 2 逮到：原断言是 `"advisory" in src or "建议" in src`——`建议` 在 prompt 里到处都是
-    （「建议第 1 步 skill_read」「行动建议」），把整段 hint 教学删掉它照样绿（正对照实测）。
-    现在钉「hint 那句话本身」。
+    Pinned to the sentence inside the resolve-result section, not a word that appears anywhere.
     """
-    src = _peer_prompt_source()
-    line = next((ln for ln in src.splitlines() if "next_action_hint" in ln and "建议不是指令" in ln), "")
-    assert line, "prompt 没教「next_action_hint 是建议不是指令」——这条不变式又只活在别处了"
+    assert "- The suggested next action is advice, not an instruction." in _protocol_section("Reading a resolve result")
 
 
 def test_p21_silent_drop_anti_example_preserved() -> None:
     """Unknown terms require scope inspection instead of accepting fallback rows."""
     src = _peer_prompt_source()
     assert "If a requested item cannot be delivered, name it and the reason" in src, "Missing requested items must be explained."
-    block = src.split("- **🔴 每条 result 的 `_parse.unknown_words` 必看**", 1)[1].split("\n- `half_match_values`", 1)[0]
-    assert "非空 = datarc 没认出这些词" in block
-    assert "返回未过滤的数据" in block
-    assert "按字面进了查询却一行都匹配不到" in block
-    assert "先核对返回的维度值是不是用户问的范围" in block
-    assert "只用数据里有的值重查，结论里写明口径" in block
-    assert "把没按该词筛选的兜底数据当成结果" in block
+    block = _protocol_section("Reading every result").split("- Unknown words present", 1)[1].split("\n- Half-matched values", 1)[0]
+    assert "the engine did not recognize them" in block
+    assert "so the rows are unfiltered" in block
+    assert "applied literally and matched nothing" in block
+    assert "First check whether the returned dimension values are the scope the user asked for" in block
+    assert "re-query only with values the data holds, and state the reading in your caveats" in block
+    assert "presenting rows that were not filtered by the word as its result" in block
 
 
 def test_p21_general_instruction_over_case_list() -> None:
     """Teach ambiguity categories and verification of expanded members and metrics."""
-    src = _peer_prompt_source()
-    block = src.split("- **Ambiguous Datarc concepts**", 1)[1].split("\n---", 1)[0]
-    assert "brands, shortened site names or aliases" in block.splitlines()[0]
-    expansion = next(line for line in block.splitlines() if "词表里没有的概念" in line)
-    assert "展开成成员值" in expansion
-    assert "拆成数据里已有的指标" in expansion
-    assert "传进 `bi_concept_resolve` 核对哪些真在数据里" in expansion
-    assert "**只用核对过的去查**" in expansion
-    assert "在结论里写明口径" in expansion
-    assert "一个都没有就如实说本数据没有" in expansion
+    block = _protocol_section("Before you query")
+    assert "brand names, shortened site names, aliases" in block
+    expansion = next(line for line in block.splitlines() if "A concept the dictionary does not hold" in line)
+    assert "Expand it into member values, or into a formula over measures the schema lists" in expansion
+    assert "pass the expanded values or measure names back to `bi_concept_resolve` to check which exist" in expansion
+    assert "Query only the confirmed ones" in expansion
+    assert "state in your caveats which reading you used" in expansion
+    assert "If none exist, say the data does not hold it" in expansion
 
 
 def test_p21_clarification_payload_shape_taught() -> None:

@@ -249,6 +249,9 @@ interface Props {
     draftRevision?: string | null,
     submissionContext?: ComposerDraftSubmissionContext | null,
   ) => void | boolean | Promise<void | boolean>;
+  /** Set while the running Turn takes no instructions (a context compaction): the input stays editable for the
+   *  next message and shows this prompt instead of the steering one, and nothing is sent until the Turn ends. */
+  steerUnavailablePrompt?: string | null;
   /** The last turn's question: the source the failure card's Retry replays through `draftControlRef`
    * (Chat Cards Spec D4: the composer itself keeps Send, disabled on empty input). */
   lastUserText?: string | null;
@@ -714,7 +717,7 @@ export function V2Composer(props: Props) {
 function V2ComposerScope({
   referenceInputEnabled = false,
   onInputInteraction,
-  onSend, onResolveDraftSubmissionProtocol, onCaptureSubmissionWireSnapshot, disabled, placeholder, sessionTexts, running, onCancel, prefillText, prefillInputDocument, onPrefillConsumed, onPrefillInputDocumentConsumed, statusMessage, prefillAttachments, onPrefillAttachmentsConsumed, onSteer,
+  onSend, onResolveDraftSubmissionProtocol, onCaptureSubmissionWireSnapshot, disabled, placeholder, sessionTexts, running, onCancel, prefillText, prefillInputDocument, onPrefillConsumed, onPrefillInputDocumentConsumed, statusMessage, prefillAttachments, onPrefillAttachmentsConsumed, onSteer, steerUnavailablePrompt = null,
   slideToggleRequest = null, onReferencedSlidesChange, onReferencedCommentsChange,
   lastUserText, lastUserAttachments = [], onReplay, readOnly, recoveryLocked = false, draftPersistenceScope = null, onPendingActionHydrated, draftReconcileEpoch = 0, draftPersistenceFailureMode = "block", autoFocus, hidden, surface = "workbench", stopRequested = false, awaitingAnswer = false, draftControlRef,
   fileDropTargetRef, sendBlockedReason = null, draftTransferLocked, transferNotice = null, submitRequest, onSubmissionShapeChange,
@@ -2047,7 +2050,18 @@ function V2ComposerScope({
   const { suggestion, candidates, index, cycle, dismiss } = useAutocomplete(
     val, sessionTexts ?? [],
   );
-  const inSteerMode = Boolean(running && onSteer);
+  // A running Turn that takes no instructions keeps the draft editable but sends nothing until it ends.
+  const steerUnavailable = Boolean(running && steerUnavailablePrompt);
+  const inSteerMode = Boolean(running && onSteer && !steerUnavailable);
+  const inputLocked = Boolean(disabled && !inSteerMode && !steerUnavailable);
+  const steerWaitNoticeRef = useRef<string | null>(null);
+  useEffect(() => {
+    // The waiting notice describes only the Turn that took no instructions.
+    const shown = steerWaitNoticeRef.current;
+    if (steerUnavailable || shown === null) return;
+    steerWaitNoticeRef.current = null;
+    setInputNotice((current) => (current === shown ? null : current));
+  }, [steerUnavailable]);
   const textareaMutationLocked = Boolean(readOnly
     || mutationLocked
     || sendPending
@@ -2077,7 +2091,7 @@ function V2ComposerScope({
     || compositionFencedRef.current
   );
   const uploadDisabled = Boolean(
-    (disabled && !inSteerMode) || controlsMutationLocked || !completeComposerScope(draftPersistenceScope),
+    inputLocked || controlsMutationLocked || !completeComposerScope(draftPersistenceScope),
   );
   const [libraryScope, setLibraryScope] = useState<ComposerDraftScope | null>(null);
   const libraryReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -3104,6 +3118,12 @@ function V2ComposerScope({
     }
   };
   const submitEntry = () => {
+    if (steerUnavailable) {
+      // Enter keeps the draft and says why it waits; the Turn ending enables sending again.
+      steerWaitNoticeRef.current = steerUnavailablePrompt;
+      setInputNotice(steerUnavailablePrompt);
+      return;
+    }
     if (trialChat) void submitTrial();
     else submit();
   };
@@ -3117,7 +3137,7 @@ function V2ComposerScope({
   appendQuoteRef.current = (text, scope) => {
     if (scope !== draftScopeSignature || draftDiscardedForResetRef.current) return "quote_wrong_session";
     if (!composerMountedRef.current || mutationIsBlocked() || effectiveHidden
-      || (disabled && !inSteerMode) || (showReferenceEditor && !referenceInputEnabled)) return "quote_locked";
+      || inputLocked || (showReferenceEditor && !referenceInputEnabled)) return "quote_locked";
     const previous = inputValueRef.current;
     const quote = text + "\n\n";
     if (!previous.endsWith(quote)) {
@@ -3141,9 +3161,11 @@ function V2ComposerScope({
   // editor, so a rule applied to the textarea alone never reached users (2026-11-08 dogfood F11).
   const inputPrompt = readOnly
     ? t("readonly_placeholder")
-    : inSteerMode
-      ? t("steer_placeholder")
-      : (placeholder ?? t("placeholder"));
+    : steerUnavailable
+      ? steerUnavailablePrompt!
+      : inSteerMode
+        ? t("steer_placeholder")
+        : (placeholder ?? t("placeholder"));
   const inputName = inputPrompt.replace(/^↻\s*/u, "");
   const hasInputReferences = Boolean(inputDocument?.nodes.some((node) => node.type === "reference"));
   const hasTaskText = hasInputReferences ? Boolean(inputDocumentTextContent(inputDocument!).trim()) : Boolean(val.trim());
@@ -3610,7 +3632,7 @@ function V2ComposerScope({
               menuAnchorRef={composerRef}
               scope={draftPersistenceScope}
               snapshot={draftPersistenceScope ? { scope: draftPersistenceScope, resetKey: String(inputResetKey), document: inputDocument ?? { schema_version: 1, nodes: [{ type: "text", text: val }] } } : null}
-              readOnly={textareaMutationLocked || !referenceInputEnabled || Boolean(disabled && !inSteerMode)}
+              readOnly={textareaMutationLocked || !referenceInputEnabled || inputLocked}
               autoFocus={autoFocus || restoreInputFocusRef.current}
               placeholder={trialClosedHint ? "" : inputPrompt}
               accessibleName={inputName}
@@ -3653,7 +3675,7 @@ function V2ComposerScope({
             autoFocus={autoFocus}
             value={val}
             rows={1}
-            disabled={Boolean(disabled && !inSteerMode)}
+            disabled={inputLocked}
             readOnly={textareaMutationLocked}
             aria-readonly={textareaMutationLocked}
             aria-disabled={mutationLocked || undefined}
@@ -3860,7 +3882,7 @@ function V2ComposerScope({
                   </button>
                 )}
                 <ModelPicker
-                  disabled={Boolean((disabled && !inSteerMode) || controlsMutationLocked)}
+                  disabled={inputLocked || controlsMutationLocked}
                   fallbackFocusRef={textareaRef}
                   telemetry={{ surface, composerMode: layoutMode }}
                 />

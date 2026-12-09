@@ -129,6 +129,7 @@ describe("访问控制：名称与翻译", () => {
     const picker = within(form).getByRole("combobox", { name: "空间" });
     fireEvent.focus(picker);
     fireEvent.click(await screen.findByRole("option", { name: /销售/ }));
+    expect(spaces.fetchTeamSpacesPage).toHaveBeenCalledWith(expect.objectContaining({ status: "active" }));
     fireEvent.submit(form);
     await waitFor(() => expect(api.createAccessGroup).toHaveBeenCalledWith({ name: "华东", description: "", workspace_id: "ws_sales" }));
   });
@@ -148,6 +149,7 @@ describe("访问控制：名称与翻译", () => {
     const picker = within(section).getByRole("combobox", { name: "空间" });
     fireEvent.focus(picker);
     fireEvent.click(await screen.findByRole("option", { name: /销售/ }));
+    expect(spaces.fetchTeamSpacesPage).toHaveBeenCalledWith(expect.objectContaining({ status: "all" }));
     fireEvent.click(within(section).getByRole("button", { name: "解释" }));
     await waitFor(() => expect(api.explainPermission).toHaveBeenCalledWith(expect.objectContaining({ workspace_id: "ws_sales" })));
     expect(await within(section).findByText("这项资源有允许名单，而名单上没有适用于你的「允许」授权。")).toBeInTheDocument();

@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import json
-import pathlib
 
 import pytest
 from bowhead_core.agents.capabilities import (
@@ -32,10 +31,11 @@ from bowhead_core.plan_authoring import route_step_agent
 # "who can produce PPT" remains phase 2 `produces:` work.
 # 2026-09-05 (tool-inventory): removed `bi_fetch_rows` from this list and its registration;
 # `_fetch_rows` is now internal to `bi_query`; removed from allowlists for 5 profiles.
+# 2026-12-08: these are the Tools after Plugin resolution. The four Datarc Tools come from the
+# built-in data-analysis Plugin the manifests declare (datarc-plugin-unification-2026-12-07).
+_DATARC = ["bi_query", "bi_schema", "bi_concept_resolve", "tool_list_workspaces"]
 _BI_ONLY = [
-    "bi_query",
-    "bi_schema",
-    "bi_concept_resolve",
+    *_DATARC,
     "skill_invoke",
     "skill_read",
     "skill_list",
@@ -69,7 +69,6 @@ PROD_ALLOW = {
         "add_image",
         "python_exec",
         "edit_chart",
-        "tool_list_workspaces",
         "tool_switch_context",
         # Editing existing skills through conversation requires both read + save (previously no role had both).
         "skill_save_generated",
@@ -77,9 +76,7 @@ PROD_ALLOW = {
         "remove_chart",
     ],
     "marketing-analyst": [
-        "bi_concept_resolve",
-        "bi_query",
-        "bi_schema",
+        *_DATARC,
         "add_chart",
         "read_chart",
         "add_image",
@@ -106,13 +103,12 @@ PROD_CAPS = {name: derive_capabilities(allow) for name, allow in PROD_ALLOW.item
 
 def test_prod_allow_fixture_matches_real_manifests() -> None:
     """Pin the current edition's composition against independent expected inventories."""
-    import yaml
+    from bowhead_core.agents.registry import AgentRegistry
+    from bowhead_core.product_identity import product_name
+    from bowhead_core.system_plugins import manifest_tool_names
 
-    root = pathlib.Path(__file__).resolve().parents[1] / "src/bowhead_core/agents/manifests/system"
+    registry = AgentRegistry.bootstrap()
     for name, expected in PROD_ALLOW.items():
-        data = yaml.safe_load((root / f"{name}.yaml").read_text(encoding="utf-8"))
-        from bowhead_core.product_identity import product_name
-
         current_expected = expected
         if name == "consultant" and product_name() == "Bowra":
             current_expected = [
@@ -125,7 +121,7 @@ def test_prod_allow_fixture_matches_real_manifests() -> None:
                 "add_chart",
                 "subagent_return",
             ]
-        assert sorted(data["tools"]["allow"]) == sorted(current_expected), f"{name} allowlist differs from its edition fixture"
+        assert sorted(manifest_tool_names(registry.get(name))) == sorted(current_expected), f"{name} allowlist differs from its edition fixture"
 
 
 def test_consultant_and_financial_analyst_are_indistinguishable_by_tools() -> None:

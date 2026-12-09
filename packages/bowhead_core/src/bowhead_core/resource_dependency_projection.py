@@ -907,6 +907,30 @@ def _needs_projection(row: Mapping[str, Any]) -> Literal["project", "relabel"] |
     return "project" if isinstance(definition, dict) and bool(definition.get("capability_ids") or definition.get("builtin_plugin_ids")) else None
 
 
+async def project_imported_agent_revision_conn(
+    db: aiosqlite.Connection,
+    *,
+    team_id: str,
+    agent_id: str,
+    revision_id: str,
+    definition_hash: str,
+    definition: Mapping[str, Any],
+    created_at: str,
+) -> None:
+    """Persist the known dependencies inside the legacy revision's import transaction."""
+    source_maps = await _team_tool_source_maps(db, team_ids={team_id})
+    projection, edges = stable_edges_from_definition(
+        team_id=team_id,
+        subject_kind="agent_revision",
+        subject_ref=revision_id,
+        agent_id=agent_id,
+        subject_fingerprint=definition_hash,
+        definition=definition,
+        team_tool_source_ids=source_maps[team_id],
+    )
+    await replace_subject_projection_conn(db, projection=projection, edges=edges, projected_at=created_at)
+
+
 async def _project_subject_row(
     db: aiosqlite.Connection,
     row: Mapping[str, Any],
@@ -968,7 +992,7 @@ def _row_subject_fingerprint(row: Mapping[str, Any]) -> str:
             }
         )
     except (TypeError, ValueError):
-        # An unreadable draft keeps a stable identity, so the repair records it once instead of on every start.
+        # Keep the unreadable draft's identity stable across repair runs.
         raw = f"{row['definition_json']}\x00{row['listing_json']}"
         return f"sha256:{hashlib.sha256(raw.encode()).hexdigest()}"
 
@@ -1151,6 +1175,7 @@ __all__ = [
     "ResourceDependencyProjection",
     "ResourceDependencyProjectionError",
     "edges_from_compilation",
+    "project_imported_agent_revision_conn",
     "refresh_working_copy_projection_conn",
     "replace_subject_projection_conn",
     "stable_edges_from_definition",

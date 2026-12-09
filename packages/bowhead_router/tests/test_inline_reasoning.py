@@ -42,6 +42,40 @@ def test_content_without_a_leading_block_is_untouched(content: str) -> None:
     assert split_inline_reasoning(content) == (content, "")
 
 
+# Observed on 116 (2026-12-08, qwen3.6-flash on DashScope): reasoning came through
+# reasoning_content, then the content arrived in one chunk that opened with an unopened
+# closing tag, once after the tail of the reasoning.
+_QWEN_TAIL = "\n```\n\nThis looks correct.\n\nProceeding.\n</think>\n\n\n\n计算助手已追加两行。"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("content", "provider_reasoning", "expected"),
+    [
+        ("\n</think>\n\n委托计算助手完成了查询", False, ("委托计算助手完成了查询", "")),
+        ("</THINKING>答案", False, ("答案", "")),
+        ("\n</think>\n\n<think>再想</think>答案", False, ("答案", "再想")),
+        (_QWEN_TAIL, True, ("计算助手已追加两行。", "```\n\nThis looks correct.\n\nProceeding.")),
+        ("尾巴\n</think>答案里讲到 </think> 标签", True, ("答案里讲到 </think> 标签", "尾巴")),
+    ],
+)
+def test_an_unopened_closing_tag_ends_leading_reasoning(content: str, provider_reasoning: bool, expected: tuple[str, str]) -> None:
+    assert split_inline_reasoning(content, provider_reasoning=provider_reasoning) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("content", "provider_reasoning"),
+    [
+        (_QWEN_TAIL, False),
+        ("答案里的 <think>示例</think> 标签", True),
+        ("闭合标签写作 </think>。", True),
+    ],
+)
+def test_text_before_a_closing_tag_stays_without_separate_reasoning(content: str, provider_reasoning: bool) -> None:
+    assert split_inline_reasoning(content, provider_reasoning=provider_reasoning) == (content, "")
+
+
 class _Registry:
     def __init__(self, adapters: dict[str, object]) -> None:
         self.adapters = adapters
@@ -163,3 +197,52 @@ async def test_router_stream_preserves_ordinary_text_and_mid_answer_tag_example(
 
     assert [chunk.delta for chunk in chunks] == ["答", "案中的 <think> 是标签示例"]
     assert chunks[-1].finish_reason == "stop"
+
+
+@pytest.mark.asyncio
+async def test_router_invoke_drops_the_reasoning_tail_after_separate_reasoning() -> None:
+    resp = await _router(LLMResponse(content=_QWEN_TAIL, thinking="提供方单独给的")).invoke("echo", LLMRequest(model="", messages=[]))
+
+    assert resp.content == "计算助手已追加两行。"
+    assert resp.thinking.startswith("提供方单独给的\n")
+    assert "This looks correct." in resp.thinking
+
+
+def _stream_router(chunks: list[LLMChunk]) -> Router:
+    router = Router(_Registry({"provider": _StreamingAdapter(chunks)}))  # type: ignore[arg-type]
+    router.bind(AgentBinding(agent_type="echo", primary=("provider", "model")))
+    return router
+
+
+@pytest.mark.asyncio
+async def test_router_stream_moves_the_reasoning_tail_after_separate_reasoning() -> None:
+    router = _stream_router(
+        [
+            LLMChunk(delta="", thinking_delta="Let me check the file list."),
+            LLMChunk(delta=_QWEN_TAIL, finish_reason="tool_calls"),
+        ]
+    )
+
+    chunks = [chunk async for chunk in router.stream("echo", LLMRequest(model="", messages=[]))]
+
+    assert "".join(chunk.delta for chunk in chunks) == "计算助手已追加两行。"
+    thinking = "".join(chunk.thinking_delta for chunk in chunks)
+    assert "Let me check the file list." in thinking and "This looks correct." in thinking
+
+
+@pytest.mark.asyncio
+async def test_router_stream_drops_a_split_closing_tag_at_the_start() -> None:
+    router = _stream_router([LLMChunk(delta="\n</thi"), LLMChunk(delta="nk>\n\n答案"), LLMChunk(delta="完成", finish_reason="stop")])
+
+    chunks = [chunk async for chunk in router.stream("echo", LLMRequest(model="", messages=[]))]
+
+    assert "".join(chunk.delta for chunk in chunks) == "答案完成"
+
+
+@pytest.mark.asyncio
+async def test_router_stream_keeps_a_quoted_closing_tag_without_separate_reasoning() -> None:
+    router = _stream_router([LLMChunk(delta="闭合标签写作 </think>。", finish_reason="stop")])
+
+    chunks = [chunk async for chunk in router.stream("echo", LLMRequest(model="", messages=[]))]
+
+    assert "".join(chunk.delta for chunk in chunks) == "闭合标签写作 </think>。"

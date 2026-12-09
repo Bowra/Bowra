@@ -47,7 +47,7 @@ test("retained files use original names and navigation despite historical labels
       final_answer: "完成。", trace_steps: [], summary: null }] } });
   });
   await page.route("**/api/v1/turns/t_canvas_1/events", (route) => route.fulfill({ json: { turn_id: "t_canvas_1", events } }));
-  await page.goto("/?session=s_e2e");
+  await page.goto("/s/s_e2e/");
   const replayed = await showFileLink(page);
   await replayed.click();
   await expect(page).toHaveURL(/result=art_calc/);

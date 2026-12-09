@@ -6,7 +6,7 @@ import { LiteConfirm, type LiteConfirmState } from "@/components/config-copilot/
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { useWorkspaceSettingsCanvasBridge } from "./workspace-settings-canvas-context";
-import { getLiteProposals, getLiteServerState, hydrateLiteState, ignoreLiteProposal, isLiteBaselineConflict, liteVersion, subscribeLite } from "@/lib/config-copilot-lite";
+import { getLiteProposals, getLiteServerState, hydrateLiteState, ignoreLiteProposal, isLiteBaselineConflict, isLiteWorkspaceArchived, liteVersion, subscribeLite } from "@/lib/config-copilot-lite";
 import { WorkspaceSettingsStageError, type StagedWorkspaceSettingsSuggestion } from "@/lib/workspace-settings-agent";
 import type { ConfigLiteProposePayload } from "@/lib/types";
 
@@ -17,6 +17,7 @@ const zero = () => 0;
 export function WorkspaceSettingsSuggestion({ proposal }: { proposal: ConfigLiteProposePayload }) {
   const t = useTranslations("settings_canvas");
   const labels = useTranslations("settings.config_copilot_lite");
+  const tSpaces = useTranslations("settings.workspaces");
   const bridge = useWorkspaceSettingsCanvasBridge();
   const revision = useSyncExternalStore(bridge?.subscribe ?? noSubscribe, bridge?.getSnapshot ?? zero, zero);
   useSyncExternalStore(subscribeLite, liteVersion, liteVersion);
@@ -25,6 +26,7 @@ export function WorkspaceSettingsSuggestion({ proposal }: { proposal: ConfigLite
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [applyFailed, setApplyFailed] = useState(false);
+  const [archived, setArchived] = useState(false);
   const serverStatus = getLiteServerState(proposal.proposal_id);
   const status = serverStatus === "applying" ? "proposed" : serverStatus;
 
@@ -43,7 +45,10 @@ export function WorkspaceSettingsSuggestion({ proposal }: { proposal: ConfigLite
     void bridge.stage(proposal).then((value) => {
       if (!cancelled) setReview(value);
     }).catch((reason: unknown) => {
-      if (!cancelled) setError(reason instanceof WorkspaceSettingsStageError ? reason.code : "review_unavailable");
+      if (!cancelled) {
+        if (isLiteWorkspaceArchived(reason)) setArchived(true);
+        else setError(reason instanceof WorkspaceSettingsStageError ? reason.code : "review_unavailable");
+      }
     });
     return () => { cancelled = true; };
   }, [bridge, revision, proposal]);
@@ -57,6 +62,10 @@ export function WorkspaceSettingsSuggestion({ proposal }: { proposal: ConfigLite
     try {
       await bridge.perform(proposal, op);
     } catch (reason) {
+      if (isLiteWorkspaceArchived(reason)) {
+        setArchived(true);
+        return;
+      }
       const baseline = isLiteBaselineConflict(reason);
       const code = reason instanceof WorkspaceSettingsStageError ? reason.code : "action_unavailable";
       setConflict(baseline);
@@ -71,10 +80,14 @@ export function WorkspaceSettingsSuggestion({ proposal }: { proposal: ConfigLite
     setBusy(true);
     setError(null);
     try { setReview(await bridge.reviewSaved(proposal)); }
-    catch (reason) { setError(reason instanceof WorkspaceSettingsStageError ? reason.code : "review_unavailable"); }
+    catch (reason) {
+      if (isLiteWorkspaceArchived(reason)) setArchived(true);
+      else setError(reason instanceof WorkspaceSettingsStageError ? reason.code : "review_unavailable");
+    }
     finally { setBusy(false); }
   };
 
+  if (archived) return <Notice tone="error">{tSpaces("archived_settings_preview")}</Notice>;
   if (!review) return <>
     {status && status !== "proposed" ? <LiteConfirm state={status} rows={[]}
       noUndoNote={proposal.form_id === "workspace_metadata" ? labels("no_undo") : undefined} /> : null}

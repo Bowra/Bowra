@@ -6,6 +6,8 @@ import aiosqlite
 import pytest
 from bowhead_core.space_governance import (
     SpaceGovernanceError,
+    import_space_resolution,
+    match_space_reference,
     normalize_space_name,
 )
 from bowhead_core.user_store import UserStore
@@ -37,7 +39,7 @@ async def test_normalize_space_name_uses_nfkc_strip_and_casefold() -> None:
         normalize_space_name("　")
 
 
-async def test_create_requires_team_governance_and_rejects_normalized_duplicate(
+async def test_create_requires_team_governance_and_allows_shared_names(
     store: UserStore,
 ) -> None:
     team_id, owner_id = await _seed_owner(store)
@@ -64,13 +66,20 @@ async def test_create_requires_team_governance_and_rejects_normalized_duplicate(
     assert created["caller_membership"] == "admin"
     assert created["revision"] == 1
 
-    with pytest.raises(SpaceGovernanceError) as duplicate:
-        await store.create_governed_workspace(
-            team_id=team_id,
-            actor_user_id=owner_id,
-            name="sales",
-        )
-    assert duplicate.value.code == "duplicate_workspace_name"
+    duplicate = await store.create_governed_workspace(team_id=team_id, actor_user_id=owner_id, name="sales")
+    assert duplicate["workspace_id"] != created["workspace_id"]
+    archived = await store.archive_governed_workspace(
+        team_id=team_id, actor_user_id=owner_id, workspace_id=created["workspace_id"], expected_revision=created["revision"]
+    )
+    items = [archived, duplicate]
+    assert import_space_resolution(match_space_reference(items, "SALES")) == (duplicate, None)
+    assert import_space_resolution(match_space_reference(items, archived["workspace_id"])) == (None, "space_archived")
+    restored = await store.restore_governed_workspace(
+        team_id=team_id, actor_user_id=owner_id, workspace_id=archived["workspace_id"], expected_revision=archived["revision"]
+    )
+    items = [restored, duplicate]
+    assert import_space_resolution(match_space_reference(items, "SALES")) == (None, "space_ambiguous")
+    assert import_space_resolution(match_space_reference(items, created["workspace_id"])) == (restored, None)
 
 
 async def test_concurrent_archive_preserves_one_active_space(
@@ -236,6 +245,22 @@ async def test_stale_metadata_update_does_not_overwrite(
         )
     assert stale.value.code == "stale_workspace_update"
     assert stale.value.details == {"current_revision": 2}
+
+
+async def test_governed_metadata_write_rejects_archived_space(store: UserStore) -> None:
+    team_id, owner_id = await _seed_owner(store)
+    space = await store.create_governed_workspace(team_id=team_id, actor_user_id=owner_id, name="Original")
+    await store.create_governed_workspace(team_id=team_id, actor_user_id=owner_id, name="Other")
+    workspace_id = space["workspace_id"]
+    archived = await store.archive_governed_workspace(
+        team_id=team_id, actor_user_id=owner_id, workspace_id=workspace_id, expected_revision=space["revision"]
+    )
+    before = await store.get_workspace(workspace_id)
+    with pytest.raises(SpaceGovernanceError, match="workspace_archived"):
+        await store.update_governed_workspace(
+            team_id=team_id, actor_user_id=owner_id, workspace_id=workspace_id, expected_revision=archived["revision"], name="Changed"
+        )
+    assert await store.get_workspace(workspace_id) == before
 
 
 def _lose_lease_in_metadata_write(monkeypatch: pytest.MonkeyPatch, times: int, action: str = "workspace_metadata_updated") -> list[int]:

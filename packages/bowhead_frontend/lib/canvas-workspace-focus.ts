@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionHref } from "./session-path";
 import { appPath } from "./base-path";
 import type {
   ResultsRouteTarget,
@@ -109,10 +110,9 @@ export function workspaceDataFocusHref(
   artifactId: string,
 ): string {
   const params = new URLSearchParams();
-  if (sessionId) params.set("session", sessionId);
   params.set("result", artifactId);
   params.set("mode", "preview");
-  return appPath(`/?${params.toString()}`);
+  return appPath(`${sessionId ? sessionHref(sessionId) : "/"}?${params.toString()}`);
 }
 
 export function filesFocusHref(fileId: string): string {

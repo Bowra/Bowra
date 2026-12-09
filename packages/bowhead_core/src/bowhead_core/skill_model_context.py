@@ -7,7 +7,7 @@ logical input has one immutable fact; retries compare it rather than count uses.
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from bowhead_router.invocation import canonical_transport_digest
@@ -43,7 +43,7 @@ def _input_hash(request: LLMRequest) -> str:
             "contract": "reference-model-context.v1",
             "system": request.system,
             "messages": [message_record(m) for m in request.messages],
-            "tools": [asdict(t) for t in request.tools],
+            "tools": [t.identity() for t in request.tools],
             "response_format": request.response_format,
         }
     )

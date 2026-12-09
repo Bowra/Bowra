@@ -123,19 +123,18 @@ async def test_set_session_seen_per_user(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_set_session_seen_upsert(tmp_path: Path) -> None:
-    """重复调 set_session_seen → last_seen_at 更新 (upsert)."""
-    import asyncio
+async def test_set_session_seen_upsert(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Repeated reads update the same last-seen row."""
+    from bowhead_core import session_store
 
-    from bowhead_core.session_store import SessionStore
-
-    s = SessionStore(str(tmp_path / "s.db"))
+    s = session_store.SessionStore(str(tmp_path / "s.db"))
     await s.initialize()
     await s.ensure_session(session_id="s1", workspace_id="w", user_id="u1")
+    monkeypatch.setattr(session_store, "_now", lambda: "2026-01-01T00:00:00+00:00")
     await s.set_session_seen(user_id="u1", session_id="s1")
     sessions1 = await s.list_sessions(user_id="u1", workspace_id="w")
     seen1 = sessions1[0].last_seen_at
-    await asyncio.sleep(1.05)  # Cross a second boundary (ts isoformat precision is seconds).
+    monkeypatch.setattr(session_store, "_now", lambda: "2026-01-01T00:00:01+00:00")
     await s.set_session_seen(user_id="u1", session_id="s1")
     sessions2 = await s.list_sessions(user_id="u1", workspace_id="w")
     seen2 = sessions2[0].last_seen_at
@@ -159,19 +158,18 @@ async def test_pin_session_sets_pinned_at(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_pin_session_idempotent(tmp_path: Path) -> None:
-    """多次 pin → pinned_at 不变 (ON CONFLICT DO NOTHING 保留首次时间)."""
-    import asyncio
+async def test_pin_session_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Repeated pinning preserves the first timestamp."""
+    from bowhead_core import session_store
 
-    from bowhead_core.session_store import SessionStore
-
-    s = SessionStore(str(tmp_path / "s.db"))
+    s = session_store.SessionStore(str(tmp_path / "s.db"))
     await s.initialize()
     await s.ensure_session(session_id="s1", workspace_id="w", user_id="u1")
+    monkeypatch.setattr(session_store, "_now", lambda: "2026-01-01T00:00:00+00:00")
     await s.pin_session(user_id="u1", session_id="s1")
     sessions1 = await s.list_sessions(user_id="u1", workspace_id="w")
     pin1 = sessions1[0].pinned_at
-    await asyncio.sleep(1.05)
+    monkeypatch.setattr(session_store, "_now", lambda: "2026-01-01T00:00:01+00:00")
     await s.pin_session(user_id="u1", session_id="s1")  # Pin again.
     sessions2 = await s.list_sessions(user_id="u1", workspace_id="w")
     assert sessions2[0].pinned_at == pin1  # Unchanged

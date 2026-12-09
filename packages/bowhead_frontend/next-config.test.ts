@@ -41,6 +41,10 @@ describe("Next development proxy contract", () => {
     expect(config.rewrites).toBeTypeOf("function");
     await expect(config.rewrites?.()).resolves.toEqual([
       {
+        source: "/s/:sessionId([A-Za-z0-9_-]+)/",
+        destination: "/",
+      },
+      {
         source: "/health",
         destination: "http://localhost:8080/health",
       },
@@ -57,7 +61,7 @@ describe("Next development proxy contract", () => {
     // @ts-expect-error no declaration file is emitted for next.config.mjs
     const { default: config } = await import("./next.config.mjs");
 
-    await expect(config.rewrites?.()).resolves.toEqual([
+    await expect(config.rewrites?.()).resolves.toEqual(expect.arrayContaining([
       {
         source: "/health",
         destination: "http://192.0.2.10/health",
@@ -66,6 +70,6 @@ describe("Next development proxy contract", () => {
         source: "/api/v1/:path*",
         destination: "http://192.0.2.10/api/v1/:path*",
       },
-    ]);
+    ]));
   });
 });

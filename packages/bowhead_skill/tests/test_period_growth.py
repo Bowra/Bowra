@@ -156,3 +156,61 @@ def test_every_total_carries_its_own_period() -> None:
     assert f"2025年1–8月合计 {r.total_base:,.0f}" in line
     top_line = next(ln for ln in r.summary.splitlines() if "在增长" in ln or "增长最快" in ln)
     assert "2026年1–8月比2025年1–8月" in top_line
+
+
+def _wide(cur: pd.DataFrame, prior: pd.DataFrame, value: str = "营业额 / 元") -> pd.DataFrame:
+    """The shape of one Datarc query with 同比: this year's rows plus the same months of the previous year as a column."""
+    last_year = {(m.replace("2026年", "2025年"), g): v for m, g, v in prior.itertuples(index=False)}
+    wide = cur.rename(columns={"营业额": value}).copy()
+    wide["同比" + value] = [last_year.get((m.replace("2026年", "2025年"), g)) for m, g in zip(wide["月份"], wide["品类"], strict=True)]
+    wide[value.replace(" / 元", "") + "同比变化率"] = 0.0
+    return wide
+
+
+def test_one_yoy_query_table_gives_the_same_result_as_two_long_tables() -> None:
+    cur, prior = _frames()
+    two_tables = pg.compare_growth([cur, prior], value="营业额", period="月份", group="品类", as_of="2026-09-26")
+    wide = pg.compare_growth(_wide(cur, prior), value="营业额 / 元", period="月份", group="品类", as_of="2026-09-26")
+    assert wide.method == "yoy_same_period"
+    assert (wide.current_label, wide.base_label) == ("2026年1–8月", "2025年1–8月")
+    assert wide.excluded_periods == two_tables.excluded_periods == ["2026年9月"]
+    assert [t["name"] for t in wide.top] == [t["name"] for t in two_tables.top] == ["A", "B"]
+    assert wide.total_base == pytest.approx(two_tables.total_base)
+    assert wide.total_current == pytest.approx(two_tables.total_current)
+
+
+def test_yoy_column_of_an_unfinished_month_is_not_used() -> None:
+    cur, prior = _frames()
+    wide = _wide(cur, prior)
+    r = pg.compare_growth(wide, value="营业额 / 元", period="月份", group="品类", as_of="2026-09-26")
+    # September 2026 has not ended, so neither it nor its 同比 counterpart (September 2025) enters any total.
+    assert r.base_label == "2025年1–8月"
+    expected_base = sum(SEASON[:8]) * 100.0 * 3 + 8 * 1.0
+    assert r.total_base == pytest.approx(expected_base)
+
+
+def test_previous_year_rows_already_in_the_input_win_over_the_yoy_column() -> None:
+    cur, prior = _frames()
+    wide = _wide(cur, prior)
+    wide["同比营业额 / 元"] = wide["同比营业额 / 元"] * 1000  # a different value: it must not be used or added
+    held = prior.rename(columns={"营业额": "营业额 / 元"})
+    r = pg.compare_growth([wide, held], value="营业额 / 元", period="月份", group="品类", as_of="2026-09-26")
+    expected = pg.compare_growth([cur, prior], value="营业额", period="月份", group="品类", as_of="2026-09-26")
+    assert r.total_base == pytest.approx(expected.total_base)
+    assert [t["name"] for t in r.top] == ["A", "B"]
+
+
+def test_one_group_yoy_table_without_group_column() -> None:
+    rows = [(f"2026年{m}月", 110.0, 100.0) for m in range(1, 7)]
+    wide = pd.DataFrame(rows, columns=["月份", "营业额", "同比营业额"])
+    r = pg.compare_growth(wide, value="营业额", period="月份", as_of="2026-12-08")
+    assert r.method == "yoy_same_period"
+    assert (r.current_label, r.base_label) == ("2026年1–6月", "2025年1–6月")
+    assert r.total_growth == pytest.approx(0.10)
+
+
+def test_float_month_labels_from_datarc_parse() -> None:
+    rows = [(f"2025.0年{m}.0月", 100.0) for m in range(1, 13)] + [(f"2026.0年{m}.0月", 120.0) for m in range(1, 11)]
+    r = pg.compare_growth(pd.DataFrame(rows, columns=["月份", "营业额"]), value="营业额", as_of="2026-12-08")
+    assert (r.current_label, r.base_label) == ("2026年1–10月", "2025年1–10月")
+    assert r.total_growth == pytest.approx(0.20)

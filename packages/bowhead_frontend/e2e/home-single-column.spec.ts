@@ -29,7 +29,7 @@ async function setup(page: Page, { width }: { width: number }) {
       attention: [],
       active: [{
         id: "chat:turn_home_1", engine: "chat", nativeStatus: "running", title: "华东 Q3 下滑归因", subtitle: null, progress: null,
-        actionUrl: "/?session=s2", sessionId: "s2", startedAt: "2026-09-29T07:50:00Z", updatedAt: "2026-09-29T07:58:00Z", metadata: {},
+        actionUrl: "/s/s2/", sessionId: "s2", startedAt: "2026-09-29T07:50:00Z", updatedAt: "2026-09-29T07:58:00Z", metadata: {},
       }],
       outputs: [],
       counts: { attention: 0, active: 1, outputs: 0 },
@@ -147,12 +147,12 @@ test("mounts the home composer once while the Space list loads", async ({ page }
 
 test("New Work, ?session= deep links and back / forward to home work as before; back on home the composer is still in the slot under the title", async ({ page }) => {
   await setup(page, { width: 1440 });
-  await page.goto("/?session=s2");
+  await page.goto("/s/s2/");
   const row = page.locator(".unified-work-item", { hasText: S2 }).locator(".unified-work-item-main");
   await expect(row).toHaveAttribute("aria-current", "page", { timeout: 15_000 });
   // Same path as session-url-history: deep-link s3 (new entry), New Work replaces current entry, back returns to s2.
-  await page.evaluate(() => window.history.pushState(null, "", `${window.location.pathname}?session=s3`));
-  await expect(page).toHaveURL(/\?session=s3$/);
+  await page.evaluate(() => window.history.pushState(null, "", "/s/s3/"));
+  await expect(page).toHaveURL(/\/s\/s3\/$/);
 
   await page.getByTestId("unified-nav-new_work").click();
   await expect(page).toHaveURL(/\/$/);
@@ -160,7 +160,7 @@ test("New Work, ?session= deep links and back / forward to home work as before; 
   await page.evaluate(() => { (window as unknown as { __same?: boolean }).__same = true; });
 
   await page.goBack();
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
   await expect(row).toHaveAttribute("aria-current", "page");
   await page.goForward();
   await expect(page).toHaveURL(/\/$/);
@@ -169,7 +169,7 @@ test("New Work, ?session= deep links and back / forward to home work as before; 
 
   // Home work-row session deep link still opens normally.
   await page.locator(".home-work-row").first().click();
-  await expect(page).toHaveURL(/\?session=s2$/);
+  await expect(page).toHaveURL(/\/s\/s2\/$/);
 });
 
 

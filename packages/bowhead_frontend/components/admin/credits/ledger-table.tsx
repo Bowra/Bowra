@@ -3,17 +3,19 @@
 /**
  * LedgerTable—single-user ledger details (drill-down).
  *
- * Columns: Time / Type / Workspace / Tokens / Credit change
+ * Columns: Time / Type / Space / Session ID / Reference ID / Model / Tokens / Credit change.
+ * Identifiers are always shown complete so they match Turn Replay, the chat and the CSV.
+ * A Turn reference opens Turn Replay only for viewers who can open it (`canOpenTurnReplay`);
+ * the replay route still checks access itself.
  * Filter: ledger type / All
  * Paginated, default size=50.
- *
- * Do **not link** turn_id to /admin/turns/{id} (privacy boundary, PRD §2).
  */
 
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { AppLink } from "@/components/ui/button-link";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
 import { Pagination } from "@/components/ui/pagination";
@@ -27,6 +29,8 @@ import { formatDateTime } from "@/lib/locale";
 interface Props {
   userId: string;
   refreshTick?: number;
+  /** The viewer may open Turn Replay, so Turn references link there. */
+  canOpenTurnReplay?: boolean;
 }
 
 const PAGE_SIZE = 50;
@@ -43,7 +47,7 @@ const LEDGER_FILTER_TYPES = [
   "period_reset",
 ] as const;
 
-export function LedgerTable({ userId, refreshTick = 0 }: Props) {
+export function LedgerTable({ userId, refreshTick = 0, canOpenTurnReplay = false }: Props) {
   const t = useTranslations("admin.credits");
   const [items, setItems] = useState<LedgerEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -103,7 +107,7 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
             <EmptyState layout="list" title={t("empty_ledger")} />
           ) : (
             <ListRows label={t("ledger_table_title")} className="credits-ledger-rows">
-              {items.map((it) => <LedgerListRow key={it.id} entry={it} />)}
+              {items.map((it) => <LedgerListRow key={it.id} entry={it} canOpenTurnReplay={canOpenTurnReplay} />)}
             </ListRows>
           )}
         </div>
@@ -115,7 +119,8 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
               <Th>{t("ledger_col_time")}</Th>
               <Th>{t("ledger_col_type")}</Th>
               <Th>{t("ledger_col_space")}</Th>
-              <Th>{t("ledger_col_turn")}</Th>
+              <Th>{t("ledger_col_session")}</Th>
+              <Th>{t("ledger_col_reference")}</Th>
               <Th>{t("ledger_col_model")}</Th>
               <Th align="right" num>{t("ledger_col_tokens")}</Th>
               <Th align="right" num>{t("ledger_col_delta")}</Th>
@@ -123,19 +128,19 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={7} className="legacy-credits-state legacy-credits-state--loading">
+              <tr><td colSpan={8} className="legacy-credits-state legacy-credits-state--loading">
                 <LoadingSkeleton rows={4} label={t("loading")} />
               </td></tr>
             ) : error ? (
-              <tr><td colSpan={7}>
+              <tr><td colSpan={8}>
                 <EmptyState kind="error" layout="list" title={error} />
               </td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={7}>
+              <tr><td colSpan={8}>
                 <EmptyState layout="list" title={t("empty_ledger")} />
               </td></tr>
             ) : (
-              items.map((it) => <LedgerRow key={it.id} entry={it} />)
+              items.map((it) => <LedgerRow key={it.id} entry={it} canOpenTurnReplay={canOpenTurnReplay} />)
             )}
           </tbody>
         </Table>
@@ -189,22 +194,56 @@ function LedgerDelta({ delta }: { delta: number }) {
   return <>{isPositive ? "+" : ""}{delta.toLocaleString()}</>;
 }
 
+/** The Space as people know it: its name, with the complete Space ID beside it. */
+function LedgerSpace({ entry }: { entry: LedgerEntry }) {
+  if (!entry.workspace_id) return <>—</>;
+  if (!entry.workspace_name) return <span className="credits-ledger-id">{entry.workspace_id}</span>;
+  return (
+    <span className="credits-ledger-space">
+      <span className="credits-ledger-space-name">{entry.workspace_name}</span>
+      <span className="credits-ledger-id">{entry.workspace_id}</span>
+    </span>
+  );
+}
+
+/** The complete reference ID; a Turn opens Turn Replay when the viewer may open it. */
+function LedgerReference({ entry, canOpenTurnReplay }: { entry: LedgerEntry; canOpenTurnReplay: boolean }) {
+  const t = useTranslations("admin.credits");
+  const id = entry.reference_id;
+  if (!id) return <>—</>;
+  if (entry.type === "turn" && canOpenTurnReplay) {
+    return (
+      <AppLink
+        href={`/admin/turns/?id=${encodeURIComponent(id)}`}
+        className="credits-ledger-id credits-ledger-id--link"
+        aria-label={t("ledger_open_turn_replay", { id })}
+      >
+        {id}
+      </AppLink>
+    );
+  }
+  return <span className="credits-ledger-id">{id}</span>;
+}
+
 /**
- * Phone list row (< 640): type-badge title, time second, space · conversation turn · tokens third,
+ * Phone list row (< 640): type-badge title, time second, space · session · reference · model · tokens third,
  * quota delta at row end (same as the rightmost table column).
  */
-function LedgerListRow({ entry }: { entry: LedgerEntry }) {
+function LedgerListRow({ entry, canOpenTurnReplay }: { entry: LedgerEntry; canOpenTurnReplay: boolean }) {
   const locale = useLocale();
   return (
     <ListRow
       title={<LedgerType type={entry.type} />}
       subtitle={<span className="ui-tabular">{formatDate(entry.created_at, locale)}</span>}
-      meta={[
-        entry.workspace_id ? entry.workspace_id.slice(0, 8) : "—",
-        entry.turn_id_short ?? "—",
-        [...new Set((entry.model_usage || []).map((line) => line.model).filter(Boolean))].join(", ") || "—",
-        tokensLabel(entry),
-      ].join(" · ")}
+      meta={
+        <span className="credits-ledger-row-meta">
+          <span>{entry.workspace_name ? `${entry.workspace_name} · ${entry.workspace_id}` : entry.workspace_id || "—"}</span>
+          <span className="credits-ledger-id">{entry.session_id || "—"}</span>
+          <LedgerReference entry={entry} canOpenTurnReplay={canOpenTurnReplay} />
+          <span>{[...new Set((entry.model_usage || []).map((line) => line.model).filter(Boolean))].join(", ") || "—"}</span>
+          <span>{tokensLabel(entry)}</span>
+        </span>
+      }
       status={
         <span className={`legacy-credits-ledger-delta ui-tabular${entry.delta > 0 ? " is-positive" : ""}`}>
           <LedgerDelta delta={entry.delta} />
@@ -214,7 +253,7 @@ function LedgerListRow({ entry }: { entry: LedgerEntry }) {
   );
 }
 
-function LedgerRow({ entry }: { entry: LedgerEntry }) {
+function LedgerRow({ entry, canOpenTurnReplay }: { entry: LedgerEntry; canOpenTurnReplay: boolean }) {
   const locale = useLocale();
   return (
     <TableRow className="legacy-credits-ledger-row">
@@ -228,16 +267,17 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
       </td>
       <td className="legacy-credits-ledger-td">
         <span className="legacy-credits-ledger-meta">
-          {entry.workspace_id ? entry.workspace_id.slice(0, 8) : "—"}
+          <LedgerSpace entry={entry} />
         </span>
       </td>
       <td className="legacy-credits-ledger-td">
-        <span
-          title={entry.turn_id_short ? `turn id (full): ${entry.turn_id_short}` : undefined}
-          className="legacy-credits-ledger-meta"
-        >
-          {/* B14 privacy boundary: do not link /admin/turns/{id} */}
-          {entry.turn_id_short ?? "—"}
+        <span className="legacy-credits-ledger-meta">
+          {entry.session_id ? <span className="credits-ledger-id">{entry.session_id}</span> : "—"}
+        </span>
+      </td>
+      <td className="legacy-credits-ledger-td">
+        <span className="legacy-credits-ledger-meta">
+          <LedgerReference entry={entry} canOpenTurnReplay={canOpenTurnReplay} />
         </span>
       </td>
       <td className="legacy-credits-ledger-td legacy-credits-ledger-td--right legacy-credits-ledger-meta ui-num">

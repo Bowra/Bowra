@@ -350,6 +350,7 @@ class TurnRequest:
     # injected into Lead extra_instructions as the resolved-glossary hint.
     # None = fresh turn or pre-flight classification.
     resume_turn_id: str | None = None
+    membership_import_resume: dict[str, Any] | None = field(default=None, repr=False, compare=False)
     # Sprint chat-v4-streaming Phase 4C — resolved-glossary payload for resume.
     # Set by clarifications.resolve route when constructing the resume TurnRequest.
     # Lead orchestrator reads this and prepends a "user resolved ambiguity:

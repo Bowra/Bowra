@@ -184,3 +184,14 @@ describe("StreamingBanner — turnId 缺失", () => {
     expect(copy).not.toContain("张图");
   });
 });
+
+describe("StreamingBanner — Turn ID chip", () => {
+  it("shows the complete Turn ID, the same value Turn Replay and the credit ledger show", () => {
+    onSectionAdded({ section: chart("c1") });
+    startStep("查询数据");
+
+    renderIntl(<StreamingBanner turnId={TURN} />, { locale: "zh-CN" });
+
+    expect(screen.getByRole("button", { name: "复制对话轮次 ID" }).textContent).toBe(TURN);
+  });
+});

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TurnEventDTO } from "@/lib/api";
-import { buildTurnExecutionTrace, shouldPollTurnTrace } from "@/lib/turn-execution-trace";
+import { buildTurnExecutionTrace, shouldPollTurnTrace, withTracePromptRows } from "@/lib/turn-execution-trace";
 
 const start = Date.parse("2026-12-04T10:00:00.000Z");
 const stamp = (seconds: number) => new Date(start + seconds * 1000).toISOString();
@@ -9,6 +9,22 @@ const stamp = (seconds: number) => new Date(start + seconds * 1000).toISOString(
 function event(seq: number, event_type: string, time: number, payload: Record<string, unknown> = {}): TurnEventDTO {
   return { seq, event_type, occurred_at: stamp(time) + "#" + seq, payload };
 }
+
+it("keeps retries with an unchanged prompt but a different advertised tool list or choice", () => {
+  const rows = buildTurnExecutionTrace([event(2, "llm.call_started", 1, { trace_call_id: "call" })]).rows;
+  const request = { call_seq: 2, sent_at: stamp(1), model: "analyst", fingerprint: "same", tool_names: ["membership_import_preview"], tool_choice: "auto" };
+  const projected = withTracePromptRows(rows, [
+    { ...request, request_id: "first" },
+    { ...request, request_id: "same" },
+    { ...request, request_id: "none", tool_choice: "none" },
+    { ...request, request_id: "restricted", tool_names: ["configuration_submit"] },
+  ]);
+  expect(projected.filter((row) => row.kind === "prompt").map((row) => row.request)).toEqual([
+    { tool_names: ["membership_import_preview"], tool_choice: "auto" },
+    { tool_names: ["membership_import_preview"], tool_choice: "none" },
+    { tool_names: ["configuration_submit"], tool_choice: "auto" },
+  ]);
+});
 
 describe("administrative Turn Replay", () => {
   it("attributes published model text by call identity and settles historical timings", () => {

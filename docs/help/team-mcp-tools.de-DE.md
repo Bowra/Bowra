@@ -22,6 +22,8 @@ Wählen Sie in der Agent-Konfiguration die benötigten Team-Tools aus und veröf
 
 ## Zugriff und Verbindung verwalten
 
+Integrierte Helfer außer Lead, dem Konfigurationsassistenten und Coach können die Tools einer aktiven Verbindung in Unterhaltungen aufrufen. Ein Helfer kann zuerst einen Schritt **Team-Tools laden** zeigen: Er lädt die Tools, die die Aufgabe braucht, bevor er sie aufruft.
+
 Mitglieder können nur Tools verwenden, die für ihren Agent und ihre Rolle freigegeben wurden. Das Freigeben eines Team-Tools verleiht ihnen weder administrative Rechte für den MCP-Dienst noch persönliche Datenberechtigungen. Ändern oder deaktivieren Sie die Verbindung in den Team-Einstellungen, wenn Zugangsdaten erneuert werden müssen oder ein Dienst nicht mehr verwendet werden soll. Prüfen Sie danach betroffene Agents und deren Verfügbarkeit. Wenn Sie eine Verbindung über **Verbindung verwalten** auf der Tools-Seite oder aus den Details eines Tools öffnen, scrollt die Seite zu dieser Verbindung und hebt sie hervor; **Zurück zu Tools** im Seitenkopf führt zur ursprünglichen Liste zurück. Wurde die Verbindung aus dem Link gelöscht, weist die Seite darauf hin; suchen Sie die gewünschte Verbindung in der Liste.
 
 ## Tool-Liste aktualisieren

@@ -13,6 +13,7 @@ from bowhead_router.outbound import resolve_outbound_params
 from bowhead_router.runtime_notes import OUTPUT_RECOVERY_STATE_NAME
 from bowhead_router.runtime_parameters import effective_outbound_params, effective_policy, model_spec
 from bowhead_router.token_estimator import estimate_tokens
+from bowhead_router.tool_updates import unadded_deferred_wire_names
 
 if TYPE_CHECKING:
     from bowhead_router.outbound import ProtocolFamily
@@ -153,6 +154,10 @@ def estimate_body_input(body: dict[str, Any]) -> tuple[int, str]:
         return value
 
     content = {key: project(body[key]) for key in ("messages", "input", "instructions", "system", "tools", "response_format", "text") if key in body}
+    # A native deferred declaration stays out of the provider's context until a tool_addition names it.
+    unadded = unadded_deferred_wire_names(body)
+    if unadded:
+        content["tools"] = [tool for tool in content["tools"] if not (isinstance(tool, dict) and tool.get("name") in unadded)]
     # Media has provider-specific token costs. Keep coverage explicit, never count
     # base64 as text or report this estimate as a measured provider token count.
     return estimate_tokens(

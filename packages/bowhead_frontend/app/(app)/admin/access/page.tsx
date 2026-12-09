@@ -257,10 +257,11 @@ export default function AdminAccessPage() {
     teamId: auth.me?.team_id,
     teamName: auth.me?.team_name,
   }), [spaceNames, memberNames, groups, auth.me?.team_id, auth.me?.team_name]);
-  // The Space picker searches the team's Spaces on the server, page by page; archived ones are marked.
-  const loadSpaces: DirectoryLoad<"space"> = useCallback(async (term, cursor) => {
+  const searchSpaces = useCallback(async (
+    term: string, cursor: Parameters<DirectoryLoad<"space">>[1], status: "all" | "active",
+  ) => {
     const page = await fetchTeamSpacesPage({
-      status: "all",
+      status,
       q: term,
       pageSize: 50,
       cursor: typeof cursor === "string" ? cursor : null,
@@ -273,6 +274,8 @@ export default function AdminAccessPage() {
       nextCursor: page.next_cursor,
     };
   }, []);
+  const loadActiveSpaces: DirectoryLoad<"space"> = useCallback((term, cursor) => searchSpaces(term, cursor, "active"), [searchSpaces]);
+  const loadSpaces: DirectoryLoad<"space"> = useCallback((term, cursor) => searchSpaces(term, cursor, "all"), [searchSpaces]);
 
   useEffect(() => {
     if (auth.status !== "authed") return;
@@ -466,8 +469,7 @@ export default function AdminAccessPage() {
                   labelledBy={`${idBase}-group-space-label`}
                   placeholder={t("space_placeholder")}
                   kinds={["space"]}
-                  load={loadSpaces}
-                  renderMeta={(space) => (archivedSpaces.current.has(space.id) ? t("space_archived") : null)}
+                  load={loadActiveSpaces}
                   emptyText={() => t("space_no_results")}
                   selected={groupSpace}
                   onPick={setGroupSpace}

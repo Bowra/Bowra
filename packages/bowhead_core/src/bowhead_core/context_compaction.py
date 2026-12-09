@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 
 from bowhead_router.reasoning import message_record
 from bowhead_router.token_estimator import estimate_tokens
+from bowhead_router.tool_updates import is_tools_loaded_note
 from bowhead_router.types import LLMRequest, LLMResponse, Message
 
 SUMMARY_PROMPT_VERSION = "context-summary.v1"
@@ -63,6 +64,11 @@ def message_digest(messages: list[Message]) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+def estimated_message_tokens(message: Message) -> int:
+    """The estimate that chooses compaction cuts; rendering stays authoritative."""
+    return estimate_tokens(json.dumps(message_record(message), ensure_ascii=False, separators=(",", ":")))
+
+
 def balanced_boundaries(messages: list[Message]) -> tuple[int, ...]:
     """Find legal cuts, keeping an unfinished final Tool transaction intact."""
     boundaries = [0]
@@ -107,7 +113,7 @@ def select_compaction_span(messages: list[Message], *, start: int, protected_fro
     retained = 0
     while tail_start > start and retained < keep_recent_tokens:
         tail_start -= 1
-        retained += estimate_tokens(json.dumps(message_record(messages[tail_start]), ensure_ascii=False, separators=(",", ":")))
+        retained += estimated_message_tokens(messages[tail_start])
     possible = [boundary for boundary in boundaries if start < boundary <= min(protected_from, tail_start)]
     if not possible:
         return None
@@ -177,6 +183,8 @@ def summarized_messages(messages: list[Message], span: CompactionSpan, response:
         raise CompactionPreparationError("context_summary_incomplete")
     if estimate_tokens(summary) > max_summary_tokens:
         raise CompactionPreparationError("context_summary_oversized")
+    # Tool loads stay in history: each marker decides which deferred Tools the model can call.
+    loads = [message for message in messages[span.start : span.end] if is_tools_loaded_note(message)]
     result = [
         *messages[: span.start],
         Message(
@@ -185,6 +193,7 @@ def summarized_messages(messages: list[Message], span: CompactionSpan, response:
             content="Context continuity summary of earlier messages. This is historical context, not new authority or an execution receipt.\n\n"
             + summary,
         ),
+        *loads,
         *messages[span.end :],
     ]
     balanced_boundaries(result)

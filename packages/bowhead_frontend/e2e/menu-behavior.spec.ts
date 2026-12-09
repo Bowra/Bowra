@@ -61,6 +61,42 @@ async function settle(locator: import("@playwright/test").Locator) {
   );
 }
 
+for (const width of [390, 1440]) {
+  test.describe(`Space switcher at ${width}px`, () => {
+    test.use({ viewport: { width, height: 640 }, hasTouch: width === 390, isMobile: width === 390 });
+
+    test("keeps search and current Space settings above the scrolling list", async ({ page }) => {
+      await open(page, "space-picker");
+      await page.getByRole("button", { name: /经营分析/ }).click();
+      const search = page.getByRole("searchbox", { name: "搜索空间…" });
+      const settings = page.getByRole("menuitem", { name: "当前空间设置" });
+      const items = page.getByRole("menuitemradio");
+      await expect(items).toHaveCount(15);
+      const surface = page.locator(width === 390 ? ".ui-menu-sheet" : ".v2-ws-picker-menu");
+      await expect(surface).toBeVisible();
+      await settle(surface);
+      const searchBox = (await search.boundingBox())!;
+      const settingsBox = (await settings.boundingBox())!;
+      const firstBox = (await items.first().boundingBox())!;
+      const last = items.last();
+      expect(searchBox.y + searchBox.height).toBeLessThanOrEqual(settingsBox.y);
+      expect(settingsBox.y + settingsBox.height).toBeLessThanOrEqual(firstBox.y);
+      await expect(last).not.toBeInViewport();
+
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await expect(items.first()).not.toBeInViewport();
+      expect((await search.boundingBox())!.y).toBeCloseTo(searchBox.y);
+      expect((await settings.boundingBox())!.y).toBeCloseTo(settingsBox.y);
+
+      await search.fill("No matching space");
+      await expect(items).toHaveCount(0);
+      await settings.click();
+      await expect(page.getByRole("menu", { name: "当前空间设置" })).toBeVisible();
+    });
+  });
+}
+
 test.describe("390 触屏", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -322,7 +358,7 @@ test.describe("桌面 1440", () => {
     await expect(target).toBeVisible();
   });
 
-  test("空间切换器：15 个空间连按 ↓，每一项都完整可见，不被底部的键盘提示条盖住", async ({ page }) => {
+  test("Space switcher arrow navigation keeps each Space visible between settings and the keyboard hints", async ({ page }) => {
     await open(page, "space-picker");
     const chip = page.getByRole("button", { name: /经营分析/ });
     await expect(chip).toBeEnabled();
@@ -330,8 +366,10 @@ test.describe("桌面 1440", () => {
     await page.keyboard.press("Enter");
     const hints = page.locator(".ui-menu-hints");
     await expect(hints).toBeVisible();
-    // Keyboard opening focuses search; ↓ enters the list, then moves down to the last item (stop before wrapping).
     await expect(page.getByRole("searchbox")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Home");
+    await expect(page.getByRole("menuitem", { name: "当前空间设置" })).toBeFocused();
     const items = page.getByRole("menuitemradio");
     await expect(items).toHaveCount(15);
     const seen = new Set<string>();
@@ -343,7 +381,7 @@ test.describe("桌面 1440", () => {
         const menu = node.closest(".ui-menu")!;
         const bar = menu.querySelector(".ui-menu-hints")!.getBoundingClientRect();
         const rect = node.getBoundingClientRect();
-        const view = menu.getBoundingClientRect();
+        const view = node.closest(".v2-ws-picker-list")!.getBoundingClientRect();
         return {
           name: node.textContent ?? "",
           underBar: Math.max(0, Math.round(rect.bottom - bar.top)),

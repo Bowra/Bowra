@@ -198,13 +198,13 @@ describe("export history link (`?exports=<canvasId>`)", () => {
   afterEach(() => window.history.replaceState({}, "", "/"));
 
   it("opens the named canvas's history once and removes the parameter, keeping the rest of the address", () => {
-    window.history.replaceState({}, "", "/?session=s_1&report=1&exports=cv_9#top");
+    window.history.replaceState({}, "", "/s/s_1/?report=1&exports=cv_9#top");
     const onOpen = vi.fn();
 
     renderIntl(<ExportHistoryParam onOpen={onOpen} />);
 
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("cv_9");
-    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe("/?session=s_1&report=1#top");
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe("/s/s_1/?report=1#top");
   });
 
   it("opens the history in place only on the page that started the export, while that page shows it", () => {
@@ -213,7 +213,7 @@ describe("export history link (`?exports=<canvasId>`)", () => {
     expect(openExportHistoryHere("/reports/?q=x", "cv_1")).toBe(false);
 
     const view = renderIntl(<ExportHistoryParam onOpen={onOpen} />);
-    expect(openExportHistoryHere("/?session=s_1&report=1", "cv_1")).toBe(false);
+    expect(openExportHistoryHere("/s/s_1/?report=1", "cv_1")).toBe(false);
     expect(onOpen).not.toHaveBeenCalled();
     expect(openExportHistoryHere("/reports/?q=x", "cv_1")).toBe(true);
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("cv_1");

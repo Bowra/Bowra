@@ -14,7 +14,7 @@ import { useTranslations } from "next-intl";
 import { AgentBadge } from "./AgentBadge";
 import { agentDisplayName } from "./agent-meta";
 import type { RunGroup } from "./run-groups";
-import { RunGroups, returnedLine, type BandT, type RunGroupsProps, STEP_TIME_AFTER_MS } from "./RunGroups";
+import { footProseClass, RunGroups, returnedLine, type BandT, type RunGroupsProps, STEP_TIME_AFTER_MS } from "./RunGroups";
 import {
   chipsOf,
   longestSegment,
@@ -121,7 +121,7 @@ function Prose({ props }: { props: RunStyleViewProps }) {
   if (!prose) return null;
   return (
     <div className="bh-band__foot" data-row-kind="prose">
-      <span className={prose.isCode ? "bh-band__foot-prose bh-band__foot-prose--code" : "bh-band__foot-prose"} data-testid="running-band-prose">
+      <span className={footProseClass(prose)} data-testid="running-band-prose">
         {prose.text}
       </span>
     </div>

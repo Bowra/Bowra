@@ -216,7 +216,7 @@ for (const sample of [
     expect(Buffer.byteLength(html)).toBe(size);
     await mockReport(page, html, sample.maxBytes);
     const started = Date.now();
-    await page.goto(`/?session=${SESSION_ID}&report=1`);
+    await page.goto(`/s/${SESSION_ID}/?report=1`);
     const frame = page.frameLocator(`iframe[title="${TITLE}"]`);
     await expect(frame.locator("#report-end")).toHaveText("Complete report", { timeout: 30_000 });
     await expect(page.locator(`iframe[title="${TITLE}"]`)).toHaveAttribute("sandbox", "");
@@ -227,7 +227,7 @@ for (const sample of [
 
 test("explains the active Team HTML limit and retains original download access", async ({ page }) => {
   await mockReport(page, "<p>Over the configured limit</p>", 16);
-  await page.goto(`/?session=${SESSION_ID}&report=1`);
+  await page.goto(`/s/${SESSION_ID}/?report=1`);
   await expect(page.locator(".rc-embed-error")).toContainText("16 B");
   await expect(page.locator(".rc-embed-error")).toContainText("HTML");
   await expect(page.locator("iframe")).toHaveCount(0);
@@ -237,7 +237,7 @@ test("explains the active Team HTML limit and retains original download access",
 test("桌面：全屏盖住侧栏、顶栏与工作台，iframe 不重载，Esc 回焦到展开按钮", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockReport(page);
-  await page.goto(`/?session=${SESSION_ID}&report=1`);
+  await page.goto(`/s/${SESSION_ID}/?report=1`);
   const iframe = page.locator(`iframe[title="${TITLE}"]`);
   await expect(page.frameLocator(`iframe[title="${TITLE}"]`).locator("#fs-content")).toHaveText("Embedded result");
   await watchFrame(page);
@@ -286,7 +286,7 @@ test("桌面：全屏盖住侧栏、顶栏与工作台，iframe 不重载，Esc 
 test("桌面：全屏里 Tab 不出层，点遮罩关闭", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockReport(page);
-  await page.goto(`/?session=${SESSION_ID}&report=1`);
+  await page.goto(`/s/${SESSION_ID}/?report=1`);
   await expect(page.frameLocator(`iframe[title="${TITLE}"]`).locator("#fs-content")).toHaveText("Embedded result");
   const toggle = page.locator(".rc-embed-head").getByRole("button", { name: "展开", exact: true });
   await toggle.focus();
@@ -304,7 +304,7 @@ test("桌面：全屏里 Tab 不出层，点遮罩关闭", async ({ page }) => {
 test("手机：全屏盖住顶栏与报告区", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockReport(page);
-  await page.goto(`/?session=${SESSION_ID}&report=1`);
+  await page.goto(`/s/${SESSION_ID}/?report=1`);
   await page.getByRole("button", { name: /打开安全预览|Open safe preview/ }).click();
   const dialog = page.getByRole("dialog", { name: TITLE });
   await expect(dialog).toBeVisible();
@@ -324,7 +324,7 @@ for (const width of [1280, 390]) {
     await page.route("**/api/v1/results/capabilities", (route) => route.fulfill(json({
       dto_version: 1, workspace: true, complete_list: false, scale_nav: false, max_page_size: 50, interactive_html: true,
     })));
-    await page.goto(`/?session=${SESSION_ID}&report=1`);
+    await page.goto(`/s/${SESSION_ID}/?report=1`);
     const inner = page.frameLocator(`iframe[title="${TITLE}"]`).frameLocator('iframe[title="HTML content"]');
     await expect(inner.locator("#count")).toHaveText("0");
     await inner.locator("#count").click();

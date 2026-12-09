@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -17,6 +17,7 @@ import aiosqlite
 
 from bowhead_core.chat_turn_source import chat_turn_user_source_projection
 from bowhead_core.clarification_resume_context import OrdinaryLeadResumeContext, decode_clarification_context
+from bowhead_core.clarification_rounds import MAX_ROUNDS, history_contexts
 from bowhead_core.clarification_store import ClarificationRequest, ClarificationStore
 from bowhead_core.document_chat_continuation import DocumentTurnOwner
 from bowhead_core.sqlite_readable_schema import readable_table_exists
@@ -128,7 +129,7 @@ def content_hash(value: object) -> str:
 
 def tool_schema_digests(schemas: Sequence[Any]) -> dict[str, str]:
     """Digest each advertised Tool schema by name, in the form the list hash uses."""
-    return {schema.name: content_hash(asdict(schema))[:16] for schema in schemas}
+    return {schema.name: content_hash(schema.identity())[:16] for schema in schemas}
 
 
 def tool_schema_changes(saved: dict[str, str] | None, current: dict[str, str]) -> dict[str, str]:
@@ -310,33 +311,41 @@ def _epoch(value: object) -> float | None:
     return (moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)).timestamp()
 
 
-async def ordinary_question_wait_in_tx(db: aiosqlite.Connection, *, turn_id: str, now: float) -> tuple[float, float] | None:
-    """Return the epoch window in which the Turn waited for its user's answer.
-
-    The wait starts when Lead's question card is created and ends when the
-    continuation consumes the answer (``injected_at``). A card still pending,
-    or answered but not yet consumed, is waiting until ``now``. A card closed
-    without consumption, an unreadable timestamp or an ambiguous card set
-    returns ``None``, which keeps the caller's original deadline.
-    """
+async def lead_question_waits_in_tx(db: aiosqlite.Connection, *, turn_id: str, now: float) -> list[tuple[float, float]]:
+    """Read time spent waiting on a retained question or on effect-free rounds."""
     if not await readable_table_exists(db, "clarification_requests"):
-        return None
+        return []
     async with db.execute(
-        f"SELECT created_at,injected_at,status FROM clarification_requests WHERE turn_id=? AND {_ORDINARY_CARD_SQL} LIMIT 2",
-        (turn_id,),
+        "SELECT request_id,resume_context_json,created_at,chosen_at,injected_at,status,"
+        f" CASE WHEN {_ORDINARY_CARD_SQL} THEN 1 ELSE 0 END AS retained"
+        " FROM clarification_requests WHERE turn_id=? ORDER BY retained DESC,created_at,request_id LIMIT ?",
+        (turn_id, MAX_ROUNDS + 1),
     ) as cursor:
+        cursor.row_factory = aiosqlite.Row
         rows = await cursor.fetchall()
-    if len(rows) != 1:
-        return None
-    created_at, injected_at, status = rows[0]
-    start = _epoch(created_at)
-    if injected_at is not None:
-        end = _epoch(injected_at)
-    else:
-        end = now if status in {"pending", "resolved"} else None
-    if start is None or end is None or end < start:
-        return None
-    return start, end
+    retained = [row for row in rows if row["retained"]]
+    if retained:
+        if len(retained) != 1:
+            return []
+        row = retained[0]
+        start = _epoch(row["created_at"])
+        if row["injected_at"] is not None:
+            end = _epoch(row["injected_at"])
+        else:
+            end = now if row["status"] in {"pending", "resolved"} else None
+        return [(start, min(end, now))] if start is not None and end is not None and start <= min(end, now) else []
+    try:
+        history_contexts(rows)
+    except ValueError:
+        return []
+    waits = []
+    for row in rows:
+        start = _epoch(row["created_at"])
+        end = _epoch(row["chosen_at"]) if row["status"] == "resolved" else now if row["status"] == "pending" else None
+        if start is None or end is None or start > min(end, now) or (waits and start < waits[-1][1]):
+            break
+        waits.append((start, min(end, now)))
+    return waits
 
 
 def _cipher_scope(snapshot: OrdinaryLeadResumeContext) -> ReferenceScope:

@@ -23,6 +23,7 @@ from bowhead_core.published_diagnostics import (
     normalize_scheduled_failure_code,
 )
 from bowhead_core.scheduler_loop import RunOutcome
+from bowhead_core.session_path import session_path
 
 from bowhead_gateway.im.error_messages import im_interface_message
 from bowhead_gateway.public_url import public_app_url_for_base
@@ -52,7 +53,7 @@ async def _deep_link(
     team_id: str | None,
 ) -> str | None:
     """Absolute deep link back to the run's result, or None if no public app URL is configured
-    (then delivery degrades to summary-only — never blocks). Reuses the existing `/?session=` route."""
+    (then delivery degrades to summary-only — never blocks)."""
     public_entry_store = getattr(app.state, "public_entry_store", None)
     if public_entry_store is None or not team_id:
         return None
@@ -63,7 +64,7 @@ async def _deep_link(
                 return None
         else:
             entry = await public_entry_store.default_for_team(team_id)
-        return public_app_url_for_base(entry.base_url, f"/?session={session_id}") if entry is not None else None
+        return public_app_url_for_base(entry.base_url, session_path(session_id)) if entry is not None else None
     except Exception:
         logger.exception("scheduler.delivery_entry_unavailable job=%s", job.id)
         return None

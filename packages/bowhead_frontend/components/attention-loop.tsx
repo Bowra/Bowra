@@ -14,6 +14,7 @@
  * by one offer, whose answer is remembered per browser.
  */
 
+import { sessionHref } from "@/lib/session-path";
 import { useEffect } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -92,7 +93,7 @@ export function AttentionLoop() {
       }
     };
 
-    const openSession = (sessionId: string) => router.push(`/?session=${encodeURIComponent(sessionId)}`);
+    const openSession = (sessionId: string) => router.push(sessionHref(sessionId));
 
     const announceTurn = (item: TurnCompletion) => {
       if (shownTurns.has(item.turn_id)) return;

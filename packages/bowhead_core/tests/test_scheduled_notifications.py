@@ -87,7 +87,7 @@ def test_routine_delivered_is_updates_not_badge(tmp_path):
     item = _run(svc.emit_routine_delivered(_job(), run_id="t_1", session_id="s_sched_x", summary="GMV +8%"))
     assert item is not None and item.type == "routine.delivered"
     assert "routine.delivered" not in ACTION_REQUIRED_TYPES  # not a bell-badge item
-    assert item.action_url == "/?session=s_sched_x" and item.body == "GMV +8%"
+    assert item.action_url == "/s/s_sched_x/" and item.body == "GMV +8%"
     # Stored title is language-neutral; the frontend localizes it from metadata.jobName.
     assert "定时任务" not in item.title and item.metadata["jobName"] in item.title
     cnt = _run(store.notification_count(user_id="u_owner"))
@@ -108,7 +108,7 @@ def test_routine_needs_input_owner_only_and_action_required(tmp_path):
     item = _run(svc.emit_routine_needs_input(_job(), run_id="sr_1", session_id="s_sched_x"))
     assert item is not None and item.type == "routine.needs_input"
     assert "routine.needs_input" in ACTION_REQUIRED_TYPES
-    assert item.action_url == "/?session=s_sched_x"  # Deep link to the card's session
+    assert item.action_url == "/s/s_sched_x/"  # Deep link to the card's session
     assert _run(store.notification_count(user_id="u_owner")).action_required == 1
     assert _run(store.notification_count(user_id="u_admin")).action_required == 0
 
@@ -142,7 +142,7 @@ def test_routine_needs_input_hint_defaults_off(tmp_path):
 
 
 def test_routine_needs_input_without_session_falls_back_to_job_page(tmp_path):
-    """两个调用方的 RunOutcome 都允许 session_id 为 None——别拼出 `/?session=None` 死链。"""
+    """两个调用方的 RunOutcome 都允许 session_id 为 None——别拼出 `/s/None/` 死链。"""
     svc, store = _svc(tmp_path)
     item = _run(svc.emit_routine_needs_input(_job(), run_id="sr_1", session_id=None))
     assert item is not None and item.action_url == "/scheduled/"

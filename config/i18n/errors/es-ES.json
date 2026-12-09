@@ -633,7 +633,7 @@
   "workspace_access_denied": "Ya no tienes acceso a este espacio. Vuelve a la lista de espacios o contacta con un administrador del espacio.",
   "workspace_admin_or_creator_required": "Solo quien creó el recurso, un administrador del espacio o un administrador del equipo puede hacer esto.",
   "workspace_admin_required": "Solo un administrador del espacio o del equipo puede realizar esta acción.",
-  "workspace_archived": "Este espacio está archivado. Puedes consultar su historial, pero no puedes enviar mensajes nuevos.",
+  "workspace_archived": "Este espacio está archivado y es de solo lectura. Restáuralo antes de cambiar su configuración o enviar mensajes nuevos.",
   "workspace_member_not_found": "Este miembro ya no está en el espacio actual. Actualiza la lista de miembros del espacio.",
   "workspace_member_role_required": "Tu cuenta tiene acceso de solo lectura. Pide a un administrador del espacio acceso de miembro.",
   "workspace_not_found": "No se encontró este espacio. Es posible que esté archivado o fuera del equipo actual. Actualiza la lista de espacios.",

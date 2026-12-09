@@ -42,8 +42,8 @@ export interface RunGroupsProps {
   stepElapsedMs: (step: StepView) => number | null;
   /** Elapsed formatting shared with the heartbeat line. */
   formatTime: (ms: number) => string;
-  /** The agent whose prose or code is streaming ("lead" or a peer id), with its throttled text. */
-  owner: { id: string; text: string; isCode: boolean } | null;
+  /** The agent whose prose, code or reasoning (`isThinking`) is streaming ("lead" or a peer id), with its throttled text. */
+  owner: { id: string; text: string; isCode: boolean; isThinking?: boolean } | null;
 }
 
 function lineMeta(line: RunLine, t: BandT, stepTime: string): string {
@@ -69,6 +69,12 @@ function Line({ line, t, stepTime }: { line: RunLine; t: BandT; stepTime: string
       <span className="bh-band__rmeta">{lineMeta(line, t, stepTime)}</span>
     </div>
   );
+}
+
+/** The foot line's class: prose, the newest line of code, or the newest reasoning. */
+export function footProseClass(prose: { isCode: boolean; isThinking?: boolean }): string {
+  if (prose.isCode) return "bh-band__foot-prose bh-band__foot-prose--code";
+  return prose.isThinking ? "bh-band__foot-prose bh-band__foot-prose--thinking" : "bh-band__foot-prose";
 }
 
 /** A returned helper's one line ("已完成 · 9 步 · 2 分 38 秒"); shared by every display style. */
@@ -148,7 +154,7 @@ function GroupView({ group, props, t, isOwner }: { group: RunGroup; props: RunGr
           {prose ? (
             <div className="bh-band__foot" data-row-kind="prose">
               <span
-                className={prose.isCode ? "bh-band__foot-prose bh-band__foot-prose--code" : "bh-band__foot-prose"}
+                className={footProseClass(prose)}
                 data-testid="running-band-prose"
               >
                 {prose.text}

@@ -291,6 +291,37 @@ async def test_measure_metadata_cold_cache_returns_none_without_fetching(client:
 
 @pytest.mark.unit
 @respx.mock
+async def test_measures_only_in_models_without_a_time_series_are_marked(client: DatarcClient) -> None:
+    """116: 有效门店数 sits only in an unnamed model with `timeSeries: []`; a query adding a period to it fails."""
+    _mock_measures_and_models(
+        measures=[
+            {"id": 1, "names": ["营业额"]},
+            {"id": 2, "names": ["有效门店数"]},
+            {"id": 3, "names": ["客流量"]},
+            {"id": 4, "names": ["利润率"]},  # a formula measure: in no physical model
+        ],
+        models=[
+            {"uid": "m1", "name": "门店销售", "timeSeries": [{"id": 9}], "measures": [{"id": 1}, {"id": 3}]},
+            {"uid": "m2", "timeSeries": [], "measures": [{"id": 2}, {"id": 3}]},
+        ],
+    )
+    by_name = {m.primary_name: m.time_series for m in await client.list_measures("1")}
+    assert by_name == {"营业额": True, "有效门店数": False, "客流量": True, "利润率": None}
+
+
+@pytest.mark.unit
+@respx.mock
+async def test_models_without_time_series_field_leave_it_unknown(client: DatarcClient) -> None:
+    """Older instances report no `timeSeries`; nothing is marked, so readers behave as before."""
+    _mock_measures_and_models(
+        measures=[{"id": 1, "names": ["营业额"]}, {"id": 2, "names": ["有效门店数"]}],
+        models=[{"uid": "m1", "measures": [{"id": 1}]}, {"uid": "m2", "measures": [{"id": 2}]}],
+    )
+    assert [m.time_series for m in await client.list_measures("1")] == [None, None]
+
+
+@pytest.mark.unit
+@respx.mock
 async def test_models_fetched_once_per_workspace(client: DatarcClient) -> None:
     """缓存：list_measures 每次 spawn subagent 都会调，不缓存就是每轮多一跳。"""
     respx.get(f"{BASE}/openapi/v1/workspaces/1/measures/").respond(
@@ -329,7 +360,9 @@ async def test_models_transient_failure_is_retried_not_cached() -> None:
 
         first = await c.list_measures("1")
         assert first[0].value_format == ""  # Fail open for this failed attempt.
+        assert first[0].time_series is None
         assert "1" not in c._measure_format_cache  # ← Crucially, do not cache the failure.
+        assert "1" not in c._measure_time_series_cache
 
         second = await c.list_measures("1")
         assert route.call_count == 2  # A retry actually happened.

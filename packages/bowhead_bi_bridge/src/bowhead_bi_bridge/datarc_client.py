@@ -66,6 +66,13 @@ def _display_names(item: dict[str, Any]) -> dict[str, str]:
     return {str(k): str(v).strip() for k, v in raw.items() if isinstance(v, str) and v.strip()}
 
 
+def _int_or_zero(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _measure_format(item: dict[str, Any], model_formats: dict[int, str]) -> str:
     """measure 的数值形状：**概念层自带的 format 与模型层的 format 合并**。
 
@@ -80,10 +87,7 @@ def _measure_format(item: dict[str, Any], model_formats: dict[int, str]) -> str:
     冲突解法与 `_measure_formats` 内部一致：percentage 优先（任一处说是百分比就按
     百分比），其次 float 胜 int。
     """
-    try:
-        mid = int(item.get("id", 0))
-    except (TypeError, ValueError):
-        mid = 0
+    mid = _int_or_zero(item.get("id"))
     candidates = [str(item.get("format") or "").strip(), model_formats.get(mid, "")]
     candidates = [c for c in candidates if c]
     if not candidates:
@@ -146,6 +150,9 @@ class DatarcClient:
         # "this instance has no percentage measures" is stable. Never cache failed requests, or a transient 500
         # prevents this connection from obtaining formats for the entire process lifetime (see `_measure_formats`).
         self._measure_format_cache: dict[str, dict[int, str]] = {}
+        # From the same `/models/` read: (measure ids in a model with a time series, measure ids in any model),
+        # or None when the instance reports no `timeSeries` on its models. Cached and retried like the formats.
+        self._measure_time_series_cache: dict[str, tuple[frozenset[int], frozenset[int]] | None] = {}
         # Lowercase measure alias → actual units: {"currency": "CNY", "unit": "元", "format": "percentage"}.
         # Populated only by `list_measures` (schema prefetch); **queries read but never populate it**. ask_question
         # is the hottest path; labeling units must not add another HTTP call.
@@ -412,6 +419,9 @@ class DatarcClient:
         if cached is not None:
             return cached
         out: dict[int, str] = {}
+        timed: set[int] = set()
+        seen: set[int] = set()
+        reports_time_series = False
         try:
             dr = await self._request(
                 "GET",
@@ -420,6 +430,9 @@ class DatarcClient:
             for model in dr.data or []:
                 if not isinstance(model, dict):
                     continue
+                reports_time_series = reports_time_series or "timeSeries" in model
+                series = model.get("timeSeries")
+                has_series = isinstance(series, list) and bool(series)
                 for m in model.get("measures") or []:
                     if not isinstance(m, dict):
                         continue
@@ -427,6 +440,10 @@ class DatarcClient:
                         mid = int(m.get("id", 0))
                     except (TypeError, ValueError):
                         continue
+                    if mid:
+                        seen.add(mid)
+                        if has_series:
+                            timed.add(mid)
                     fmt = str(m.get("format") or "").strip()
                     if not mid or not fmt:
                         continue
@@ -441,7 +458,19 @@ class DatarcClient:
             )
             return {}  # ← Do not cache: transient failures must not poison the entire process; see the docstring.
         self._measure_format_cache[datarc_workspace_id] = out
+        self._measure_time_series_cache[datarc_workspace_id] = (frozenset(timed), frozenset(seen)) if reports_time_series else None
         return out
+
+    def _measure_time_series(self, datarc_workspace_id: str, measure_id: int) -> bool | None:
+        """Whether a measure can be read over time: True in a model with a time series, False only in models
+        without one, None when unknown (no successful `/models/` read, no `timeSeries` reported, or in no model)."""
+        known = self._measure_time_series_cache.get(datarc_workspace_id)
+        if known is None:
+            return None
+        timed, seen = known
+        if measure_id in timed:
+            return True
+        return False if measure_id in seen else None
 
     async def list_measures(self, datarc_workspace_id: str) -> list[MeasureMeta]:
         dr = await self._request(
@@ -479,6 +508,7 @@ class DatarcClient:
                 used=bool(item.get("used", True)),
                 value_format=_measure_format(item, formats),
                 display_names=_display_names(item),
+                time_series=self._measure_time_series(datarc_workspace_id, _int_or_zero(item.get("id"))),
                 raw=item,
             )
             for item in items

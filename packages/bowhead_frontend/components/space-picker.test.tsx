@@ -78,7 +78,7 @@ describe("SpacePicker menu", () => {
     fireEvent.keyDown(menu, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[2]);
     fireEvent.keyDown(menu, { key: "Home" });
-    expect(document.activeElement).toBe(items[0]);
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "current_space_settings" }));
   });
 
   it("switches space on Enter and returns focus to the chip", async () => {
@@ -176,7 +176,10 @@ describe("SpacePicker menu", () => {
     fireEvent.change(search, { target: { value: "华" } });
     await new Promise((resolve) => setTimeout(resolve, 20));
     fireEvent.keyDown(search, { key: "ArrowDown" });
-    expect(document.activeElement?.textContent).toContain("华东区");
+    const settings = screen.getByRole("menuitem", { name: "current_space_settings" });
+    expect(document.activeElement).toBe(settings);
+    fireEvent.keyDown(settings, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: /华东区/ }));
   });
 });
 

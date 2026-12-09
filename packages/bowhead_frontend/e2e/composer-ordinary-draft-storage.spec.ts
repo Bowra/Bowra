@@ -855,7 +855,7 @@ test.describe("Composer ordinary draft storage boundary", () => {
 
     await expect.poll(() => sendCount).toBe(1);
     await expect(page).toHaveURL(new RegExp(
-      `session=s_${actionId.slice("act_start_".length)}`,
+      `/s/s_${actionId.slice("act_start_".length)}/`,
     ));
     await expect(page.getByRole("region", { name: "发送状态待确认" })).toBeVisible();
     await expect(page.getByRole("button", { name: "恢复草稿或再次发送" }))
@@ -928,12 +928,12 @@ test.describe("Composer ordinary draft storage boundary", () => {
     await page.getByRole("menuitemradio", { name: /Alice Workspace/ }).press("Enter");
     releaseSend();
     await expect.poll(() => actionId).toMatch(/^act_start_[0-9a-f]{32}$/);
-    await expect(page).not.toHaveURL(/session=/);
+    await expect(page).not.toHaveURL(/\/s\/[^/]+\//);
 
     await page.getByTitle("Alice Workspace").first().click();
     await page.getByRole("menuitemradio", { name: /Test Workspace/ }).press("Enter");
     await expect(page).toHaveURL(new RegExp(
-      `session=s_${actionId.slice("act_start_".length)}`,
+      `/s/s_${actionId.slice("act_start_".length)}/`,
     ));
     expect(sendCount).toBe(1);
   });
@@ -993,7 +993,7 @@ test.describe("Composer ordinary draft storage boundary", () => {
     });
     await page.reload();
     await expect(page.getByRole("region", { name: "发送状态待确认" })).toBeVisible();
-    await expect(page).not.toHaveURL(/session=/);
+    await expect(page).not.toHaveURL(/\/s\/[^/]+\//);
 
     await page.evaluate(() => {
       window.sessionStorage.removeItem("fail-composer-settlement");
@@ -1003,7 +1003,7 @@ test.describe("Composer ordinary draft storage boundary", () => {
     await page.getByRole("button", { name: "重新核对结果" }).click();
 
     await expect(page).toHaveURL(new RegExp(
-      `session=s_${actionId.slice("act_start_".length)}`,
+      `/s/s_${actionId.slice("act_start_".length)}/`,
     ));
     expect(sendCount).toBe(1);
   });
@@ -1236,7 +1236,7 @@ test.describe("Composer ordinary draft storage boundary", () => {
     const loserPage = await firstRecovery.isVisible() ? page : secondPage;
     await loserPage.getByRole("button", { name: "重新核对结果" }).click();
     await expect(loserPage).toHaveURL(new RegExp(
-      `session=s_${acceptedActionId.slice("act_start_".length)}`,
+      `/s/s_${acceptedActionId.slice("act_start_".length)}/`,
     ));
     expect(sendCount).toBe(1);
     expect(lookupCount).toBe(2);
@@ -1712,7 +1712,7 @@ test.describe("Composer ordinary draft storage boundary", () => {
     releaseLookup();
 
     await expect(page).toHaveURL(new RegExp(
-      `session=s_${actionId.slice("act_start_".length)}`,
+      `/s/s_${actionId.slice("act_start_".length)}/`,
     ));
 
     await expect.poll(async () => {
@@ -2310,7 +2310,7 @@ test.describe("Composer reference compatibility reader", () => {
         const seeded = await seedReferenceDraft(page, { source: "ordinary", sessionId });
         const sends: string[] = [];
         await page.route("**/api/v1/chat/send", (route) => { sends.push(route.request().postData() ?? ""); return route.abort(); });
-        await page.goto(sessionId ? `/?session=${sessionId}` : "/");
+        await page.goto(sessionId ? `/s/${sessionId}/` : "/");
         const preview = page.getByRole("region", { name: "已保存的引用草稿" });
         for (let pass = 0; pass < 2; pass++) {
           await expect(preview).toBeVisible();
@@ -2428,7 +2428,7 @@ test.describe("Composer scoped reference transfers", () => {
         }, { prefix: STORAGE_MODULE_PATH, scope: seeded.scope, input: referenceDraftInput });
         const sends: string[] = [];
         await page.route("**/api/v1/chat/send", (route) => { sends.push(route.request().postData() ?? ""); return route.abort(); });
-        await page.goto(sessionId ? `/?session=${sessionId}` : "/");
+        await page.goto(sessionId ? `/s/${sessionId}/` : "/");
         const transfer = page.locator('[data-reference-transfer="handoff"]');
         for (let pass = 0; pass < 2; pass++) {
           await expect(transfer).toBeVisible();
@@ -2474,7 +2474,7 @@ test.describe("Composer scoped reference transfers", () => {
     await page.goto("/");
     await expect(page.locator("textarea").first()).toBeEditable();
     expect(await page.evaluate((key) => sessionStorage.getItem(key), handoff.key)).toBe(handoff.raw);
-    await page.goto("/?session=s_e2e");
+    await page.goto("/s/s_e2e/");
     await expect(page.getByRole("alert").filter({ hasText: "版本" })).toBeVisible();
     await expect(page.locator("textarea").first()).not.toBeEditable();
     await page.reload();

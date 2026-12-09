@@ -10,6 +10,7 @@
  * raw source/origin enums are no longer user-facing (the Canvas Data tab still consumes origin).
  */
 
+import { sessionHref } from "@/lib/session-path";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { useTranslations } from "next-intl";
@@ -855,7 +856,7 @@ function FilesPageContent({ modern, page: libraryPage }: { modern: boolean; page
                   f.session_id ? (
                     <a
                       className="srclink"
-                      href={appPath(`/?session=${encodeURIComponent(f.session_id)}`)}
+                      href={sessionHref(f.session_id)}
                       title={f.session_title ?? f.session_id}
                       onClick={(e) => e.stopPropagation()}
                     >{f.session_title || f.session_id}</a>

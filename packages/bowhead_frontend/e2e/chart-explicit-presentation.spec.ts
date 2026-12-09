@@ -38,7 +38,7 @@ test("saved explicit tables and Decile plot retain fields and constant grouping 
       return fillText.call(this, text, ...parameters);
     };
   });
-  await page.goto("/?session=s_explicit&report=1");
+  await page.goto("/s/s_explicit/?report=1");
   for (let load = 0; load < 2; load++) {
     await expect(page.getByRole("heading", { name: "Explicit presentation", level: 1 })).toBeVisible({ timeout: 30_000 });
     const all = page.getByRole("region", { name: "All fields", exact: true });

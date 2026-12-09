@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 model_trace_call: ContextVar[tuple[str, str] | None] = ContextVar("model_trace_call", default=None)
-_MODEL_TRACE_OUTPUT_EVENTS = frozenset({"narrative.delta", "partial_answer", "llm.stream_restarted"})
+_MODEL_TRACE_OUTPUT_EVENTS = frozenset({"narrative.delta", "partial_answer", "thinking.delta", "llm.stream_restarted"})
 
 EventType = Literal[
     # chat-solidify 2026-07-03: remove 14 declared names with zero repository emit sites
@@ -41,8 +41,6 @@ EventType = Literal[
     "tool_call",
     "tool_result",
     "partial_answer",
-    # thinking removed: P4.D incremental emit path broken (zero repository sites); frontend vertical slice
-    # (allowlist/reducer/state) temporarily retained; repair emit or delete all per chat-pipeline.md.
     "error",
     "done",
     # Canvas mode (TD §12.3)
@@ -122,6 +120,7 @@ EventType = Literal[
     # tool_called retired chat-redesign Phase 1.5 — 0 backend emit sites,
     # chat-redesign step_started covers the surface. FE listener also dropped.
     "peer_dispatched",  # payload: {spawn_id, peer_name, call_id, parent_step_id, ...}
+    "configuration.membership_dispatch",
     "peer_dispatch_failed",  # payload: {card_id, spawn_id, peer_name, reason_code, diagnostics}
     "turn_failed",  # payload: {reason, value?}; exception text is log-only
     "turn_aborted",  # payload: {turn_id, partial_state}
@@ -175,6 +174,8 @@ EventType = Literal[
     # Emitted alongside scanner-gated safe_text deltas in lead_orchestrator
     # so FE LeadNarrative renders Lead's voice progressively (above StepListCard).
     "narrative.delta",  # payload: NarrativeDeltaPayload — Lead prose delta (post-scanner safe_text)
+    # A model call's reasoning as it streams, Lead's and helpers' (`parent_agent_id`), with `trace_call_id`.
+    "thinking.delta",  # payload: {card_id, delta, elapsed_ms, done?} — combined every 0.25 s / 2,048 chars; `done` closes the call's reasoning
     # Step retry/skip ack: ⚠ actual state (chat-solidify 2026-07-03): both endpoints
     # are 202-ack stubs, never rerun; frontend never listened, O5 removed all retry/skip buttons
     # (unresponsive fake buttons). Names retained for API compatibility only. Restore buttons upon real redispatch

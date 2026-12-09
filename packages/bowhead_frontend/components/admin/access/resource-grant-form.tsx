@@ -38,7 +38,7 @@ function matches(option: Option, query: string) {
 }
 
 async function spaceOptions(query: string) {
-  const result = await fetchTeamSpacesPage({ status: "all", q: query, pageSize: 50 });
+  const result = await fetchTeamSpacesPage({ status: "active", q: query, pageSize: 50 });
   return result.items.map((space) => ({ id: space.workspace_id, label: space.name }));
 }
 

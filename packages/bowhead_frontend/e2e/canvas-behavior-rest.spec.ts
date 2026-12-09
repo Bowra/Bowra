@@ -95,7 +95,7 @@ async function open(page: Page, width: number, sessionTurnStatus?: string) {
       })),
     );
   }
-  await page.goto(`/?session=${SESSION}`);
+  await page.goto(`/s/${SESSION}/`);
   await expect(page.locator("textarea").first()).toBeEditable({ timeout: 15_000 });
 }
 
@@ -569,7 +569,7 @@ for (const width of [412, 1440]) {
       })),
     );
     await enableResultsWorkspace(page);
-    await page.goto("/?session=s_shared");
+    await page.goto("/s/s_shared/");
     await expect(page.getByText("Dogfood shared report body is visible.")).toBeVisible({ timeout: 15_000 });
     await showResults(page, width);
     const bar = toolbar(page);
@@ -725,7 +725,7 @@ for (const width of [1440, 412]) {
       // Later registered routes match first; source probes use their own route.
       await routeMdPreview(page);
       await enableResultsWorkspace(page);
-      await page.goto("/?session=s_md");
+      await page.goto("/s/s_md/");
       await expect(page.getByText("三季度营业额").first()).toBeVisible({ timeout: 15_000 });
       await showResults(page, width);
       await expectMarkdownDrawer(page);

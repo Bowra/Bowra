@@ -162,7 +162,7 @@ beforeEach(() => {
   for (const mock of Object.values(apiMocks)) mock.mockReset();
   apiMocks.startExportJob.mockRejectedValue(new Error("unexpected start"));
   apiMocks.startExportJobV2.mockRejectedValue(new Error("unexpected V2 start"));
-  window.history.replaceState({}, "", "/?session=s_1&report=1");
+  window.history.replaceState({}, "", "/s/s_1/?report=1");
 });
 
 afterEach(() => {
@@ -412,7 +412,7 @@ describe("export task toast: the export did not start", () => {
 
 describe("export task toast: polling gives up", () => {
   it("describes the deadline as background processing and links to the starting page's export history", async () => {
-    window.history.replaceState({}, "", "/?session=s_1&report=1&export=pdf");
+    window.history.replaceState({}, "", "/s/s_1/?report=1&export=pdf");
     apiMocks.startExportJob.mockResolvedValueOnce(job({ status: "running", url: null, artifactId: null }));
     apiMocks.fetchExportJob.mockImplementation(async () => job({ status: "running", url: null, artifactId: null }));
     renderExport();
@@ -428,7 +428,7 @@ describe("export task toast: polling gives up", () => {
     expect(warning.textContent).not.toMatch(/超时/);
     const link = within(warning).getByRole("link", { name: zh.export_ui.open_history });
     // The one-time `export=` intent is not replayed by the link.
-    expect(link.getAttribute("href")).toBe("/?session=s_1&report=1&exports=cv_1");
+    expect(link.getAttribute("href")).toBe("/s/s_1/?report=1&exports=cv_1");
     expect(link.getAttribute("target")).toBeNull();
     expect(screen.getByTestId("export-busy").textContent).toBe("idle");
   });
@@ -459,7 +459,7 @@ describe("export task toast: polling gives up", () => {
   });
 
   it("navigates back to the starting page when the history link is pressed anywhere else", async () => {
-    window.history.replaceState({}, "", "/?session=s_1&report=1");
+    window.history.replaceState({}, "", "/s/s_1/?report=1");
     const onOpen = vi.fn();
     apiMocks.startExportJob.mockResolvedValueOnce(job({ status: "running", url: null, artifactId: null }));
     apiMocks.fetchExportJob.mockImplementation(async () => job({ status: "running", url: null, artifactId: null }));
@@ -477,7 +477,7 @@ describe("export task toast: polling gives up", () => {
     await click(within(toastOf("warning")).getByRole("link", { name: zh.export_ui.open_history }));
 
     expect(onOpen).not.toHaveBeenCalled();
-    expect(appRouter.push).toHaveBeenCalledWith("/?session=s_1&report=1&exports=cv_4");
+    expect(appRouter.push).toHaveBeenCalledWith("/s/s_1/?report=1&exports=cv_4");
   });
 
   it("keeps the deployment prefix on the history link", async () => {

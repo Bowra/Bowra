@@ -18,6 +18,8 @@ Si le service utilise OAuth, connectez un compte dont les contenus accessibles p
 
 ## Gérer les outils ajoutés
 
+Les assistants intégrés, sauf Lead, l’assistant de configuration et Coach, peuvent appeler les outils d’une source activée dans les conversations. Un assistant peut d’abord afficher une étape **Charger les outils d’équipe** : il charge les outils dont la tâche a besoin avant de les appeler.
+
 Vérifiez la connexion, modifiez nom et identifiants ou désactivez la source. Une désactivation bloque les nouveaux appels ; un appel externe en cours peut se terminer. Supprimer la source efface aussi ses identifiants et ne peut pas être annulé. Si vous ouvrez une connexion depuis **Gérer la connexion** sur la page Outils ou depuis le détail d’un outil, la page défile jusqu’à cette connexion et la met en évidence, et **Retour aux outils** dans l’en-tête ramène à la liste d’origine. Si la connexion du lien a été supprimée, la page l’indique ; retrouvez la connexion voulue dans la liste.
 
 Si des Agents, tâches en cours ou planifications l’utilisent, vérifiez les conséquences et résolvez les dépendances avant désactivation ou suppression. Les services externes peuvent exécuter des actions irréversibles : vérifiez les règles d’utilisation des données de l’équipe et les autorisations du service avant activation.

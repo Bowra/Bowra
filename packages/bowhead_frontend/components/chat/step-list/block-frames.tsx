@@ -9,7 +9,7 @@
  *
  * Class/token-driven; labels come from the production message catalog.
  */
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { useTranslations } from "next-intl";
 
 /* ── neutral multi-agent group ────────────────────────────────────────── */
@@ -51,10 +51,23 @@ export function Prose({ children }: { children: ReactNode }) {
   const text = typeof children === "string" ? children : null;
   const collapsible = text !== null && text.length > PROSE_COLLAPSE_CHARS;
   const clipped = collapsible && !showAll;
+  // Paragraphs (a blank line; each later model call starts one) begin on their own line instead of running together.
+  const paragraphs = text !== null ? text.trim().split(/\n[ \t]*\n\s*/) : null;
 
   return (
     <div className={`prosewrap${clipped ? " is-clipped" : ""}`}>
-      <div className="prose">“{children}”</div>
+      <div className="prose">
+        “
+        {paragraphs && paragraphs.length > 1
+          ? paragraphs.map((paragraph, index) => (
+              <Fragment key={index}>
+                {index > 0 ? <br /> : null}
+                {paragraph}
+              </Fragment>
+            ))
+          : children}
+        ”
+      </div>
       {collapsible && (
         <button
           type="button"

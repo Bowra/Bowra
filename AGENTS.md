@@ -27,5 +27,5 @@ For settings changes, maintain registered DTO descriptions, constraints and guid
 
 ## Page routes
 
-- Give each independent page a dedicated path with a trailing slash. Queries carry inputs such as tokens, object IDs, search, filters and pagination; do not use them to select another page or module.
+- Give each independent page a dedicated path with a trailing slash. Queries carry inputs such as tokens, object IDs, search, filters and pagination; do not use them to select another page or module. The conversation permalink is `/s/<session-id>/`.
 - Generate prefixed navigation through `useAppRouter()` / `appPath()`. Update route producers, active navigation, help and relevant navigation tests together.

@@ -30,6 +30,7 @@ tools:
     - space_create
     - space_list
     - space_archive
+    - space_delete
 plugins:
   - builtin:settings-space-metadata@4
   - builtin:settings-personal-appearance@6

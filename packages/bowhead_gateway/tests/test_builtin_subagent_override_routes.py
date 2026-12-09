@@ -176,15 +176,17 @@ def test_list_follows_the_manifest_listing_and_its_override_fields(tmp_path):
 
 def test_list_and_writes_carry_the_manifest_tools(tmp_path):
     from bowhead_core.agents.registry import AgentRegistry
+    from bowhead_core.system_plugins import manifest_tool_names
 
     client = _client(tmp_path, _user())
     items = client.get(f"{_BASE}/builtins").json()["items"]
     registry = AgentRegistry.bootstrap()
     for item in items:
-        # Exact, sorted Tool names from the manifest allowlist, for every listed Agent.
-        assert item["tools"] == sorted(registry.get(item["name"]).tools.allow), item["name"]
+        # Exact, sorted Tool names from the manifest allowlist and its built-in Plugins, for every listed Agent.
+        assert item["tools"] == sorted(manifest_tool_names(registry.get(item["name"]))), item["name"]
     compute = next(item for item in items if item["name"] == "compute")
-    assert "bi_query" in compute["tools"]
+    # compute's Datarc Tools come from the data-analysis Plugin, not its allowlist.
+    assert "bi_query" in compute["tools"] and "bi_query" not in registry.get("compute").tools.allow
 
     saved = client.put(
         f"{_BASE}/builtins/compute/override",

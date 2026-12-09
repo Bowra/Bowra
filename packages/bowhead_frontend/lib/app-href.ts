@@ -3,10 +3,17 @@
  * (AppLink, ButtonLink) can build their href without the router module, which many tests replace with a stub.
  */
 import { appPath, unprefixAppPath } from "@/lib/base-path";
+import { isSessionPath } from "@/lib/session-path";
 
 export function appNavigationHref(href: string): string {
   const canonicalHref = canonicalizeInternalRoute(href);
-  return unprefixAppPath(canonicalHref);
+  const internalHref = unprefixAppPath(canonicalHref);
+  // Keep the browser URL when the runtime bootstrap would mistake Next's
+  // internal conversation path for one that already has the deployment prefix.
+  if (isSessionPath(internalHref.split(/[?#]/, 1)[0]) && unprefixAppPath(internalHref) !== internalHref) {
+    return canonicalHref;
+  }
+  return internalHref;
 }
 
 /**

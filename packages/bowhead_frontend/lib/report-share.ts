@@ -1,13 +1,12 @@
 "use client";
 
+import { publicSessionRoute, sessionHref, sessionIdFromPath } from "@/lib/session-path";
 import { staticTranslator } from "@/lib/locale-messages";
-import { appPath, unprefixAppPath } from "@/lib/base-path";
+import { unprefixAppPath } from "@/lib/base-path";
 import { copyShareLink } from "@/lib/share-link";
 
-// Internal <Link>/router paths omit the public-entry prefix (browser history/fetch patches outside Next
-// add it; prefixed paths passed to Link would fail route matching).
 export function reportHrefForSession(sessionId: string): string {
-  return `/?session=${encodeURIComponent(sessionId)}&report=1`;
+  return `${sessionHref(sessionId)}?report=1`;
 }
 
 /** The report library and its one-time export intent share the same format list. Word uses the workbench's existing DOCX job. */
@@ -49,7 +48,7 @@ export function reportAutoExportReadiness(
   hydratedSessionId: string | null,
 ): ReportAutoExportReadiness {
   if (!url.searchParams.has("export")) return "none";
-  const targetSessionId = url.searchParams.get("session");
+  const targetSessionId = sessionIdFromPath(url.pathname);
   if (!targetSessionId || hydratedSessionId !== targetSessionId) return "waiting";
   return canvasId ? "ready" : "empty";
 }
@@ -73,18 +72,18 @@ export function exportOriginRoute(url: URL): string {
   return unprefixAppPath(`${route.pathname}${route.search}`);
 }
 
-/** The export history link for a canvas: its origin route with `?exports=<canvasId>` (internal, unprefixed). */
+/** The export history link for a canvas, with `?exports=<canvasId>` and the conversation's public prefix. */
 export function exportHistoryHref(originRoute: string, canvasId: string): string {
   const url = new URL(originRoute, "http://bowhead.invalid");
   url.searchParams.set(EXPORT_HISTORY_PARAM, canvasId);
-  return `${url.pathname}${url.search}`;
+  return publicSessionRoute(`${url.pathname}${url.search}`);
 }
 
 // External sharing: copied links leave this page, recipients load a fresh page, requiring
 // the public-entry prefix for reverse proxy forwarding to gateway.
 export function reportShareUrl(sessionId: string, origin?: string): string {
   const base = origin ?? (typeof window !== "undefined" ? window.location.origin : "");
-  return new URL(appPath(reportHrefForSession(sessionId)), base || "http://localhost").toString();
+  return new URL(reportHrefForSession(sessionId), base || "http://localhost").toString();
 }
 
 export async function copyPermissionedReportLink(sessionId: string): Promise<boolean> {

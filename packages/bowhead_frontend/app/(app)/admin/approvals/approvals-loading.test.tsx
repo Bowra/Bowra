@@ -225,3 +225,15 @@ describe("approval scope switching", () => {
     expect(screen.queryByText(LOAD_FAILED)).toBeNull();
   });
 });
+
+describe("approval card identifiers", () => {
+  it("shows the complete Session, Turn and Space IDs of the request", async () => {
+    api.fetchApprovals.mockResolvedValue([{ ...item("S1"), sessionId: "s_15280a184542", turnId: "t_72740169cfb7", workspaceId: "ws_66a932057ebd" }]);
+    renderIntl(<ApprovalsPage />);
+    const title = await screen.findByText("tool_S1");
+    const meta = title.parentElement?.querySelector(".ap-meta")?.textContent ?? "";
+    expect(meta).toContain("会话 ID s_15280a184542");
+    expect(meta).toContain("对话轮次 ID t_72740169cfb7");
+    expect(meta).toContain("空间 ID ws_66a932057ebd");
+  });
+});

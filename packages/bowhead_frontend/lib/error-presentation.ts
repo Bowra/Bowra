@@ -50,6 +50,8 @@ export interface ErrorDiagnostics {
   occurrenceId?: string;
   digest?: string;
   traceId?: string;
+  /** The conversation the failure belongs to; added where the page knows it (the chat), never sent by the server. */
+  sessionId?: string;
   turnId?: string;
   operationId?: string;
   safeDetail?: string;
@@ -377,6 +379,18 @@ export function errorDiagnosticsFrom(
   );
 }
 
+/**
+ * Add the page's conversation to diagnostics that do not name one. A Session ID the diagnostics format cannot carry
+ * is left out, so it never discards the rest of the diagnostics.
+ */
+export function withDiagnosticSession(
+  diagnostics: ErrorDiagnostics,
+  sessionId: string | null | undefined,
+): ErrorDiagnostics {
+  if (!sessionId || diagnostics.sessionId) return diagnostics;
+  return normalizeErrorDiagnostics({ ...diagnostics, sessionId }) ?? diagnostics;
+}
+
 export function normalizeErrorDiagnostics(
   value: unknown,
 ): ErrorDiagnostics | undefined {
@@ -391,6 +405,7 @@ export function normalizeErrorDiagnostics(
   const occurrenceId = optionalRequestOrOccurrenceId(value, "occurrenceId");
   const digest = optionalOtherId(value, "digest");
   const traceId = optionalOtherId(value, "traceId");
+  const sessionId = optionalOtherId(value, "sessionId");
   const turnId = optionalOtherId(value, "turnId");
   const operationId = optionalOtherId(value, "operationId");
   const safeDetail = optionalSafeDetail(value, "safeDetail");
@@ -411,6 +426,7 @@ export function normalizeErrorDiagnostics(
     occurrenceId === null ||
     digest === null ||
     traceId === null ||
+    sessionId === null ||
     turnId === null ||
     operationId === null ||
     safeDetail === null ||
@@ -432,6 +448,7 @@ export function normalizeErrorDiagnostics(
     ...(occurrenceId ? { occurrenceId } : {}),
     ...(digest ? { digest } : {}),
     ...(traceId ? { traceId } : {}),
+    ...(sessionId ? { sessionId } : {}),
     ...(turnId ? { turnId } : {}),
     ...(operationId ? { operationId } : {}),
     ...(safeDetail ? { safeDetail } : {}),
@@ -489,6 +506,9 @@ export function buildDiagnosticCopyBundle({
       : []),
     ...(safe.traceId
       ? ([["trace_id", safe.traceId]] as Array<[string, string]>)
+      : []),
+    ...(safe.sessionId
+      ? ([["session_id", safe.sessionId]] as Array<[string, string]>)
       : []),
     ...(safe.turnId
       ? ([["turn_id", safe.turnId]] as Array<[string, string]>)

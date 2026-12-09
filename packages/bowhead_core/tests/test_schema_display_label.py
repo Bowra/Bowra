@@ -108,15 +108,22 @@ def test_schema_tool_tells_the_model_to_use_display_in_prose() -> None:
 
 
 @pytest.mark.unit
-def test_compute_prompt_teaches_display_for_user_facing_text() -> None:
-    """The compute prompt follows the same display-name contract as bi_schema."""
+def test_data_query_protocol_teaches_display_for_user_facing_text() -> None:
+    """The Data query protocol, which compute and the analysts read, follows bi_schema's display-name contract."""
     from pathlib import Path
 
-    md = Path(__file__).resolve().parents[1] / "src/bowhead_core/agents/prompts/system/compute.md"
+    md = Path(__file__).resolve().parents[1] / "src/bowhead_core/agents/prompts/capabilities/data-query-datarc-protocol-v1.md"
     body = md.read_text(encoding="utf-8")
-    assert "display" in body, "compute.md 没教 display——它会继续用中文原名写散文"
-    assert "用户会看到的一切文字" in body
+    assert "Use the display name in every piece of text a person reads" in body
     # Preserve query-side constraints: replacing names prevents bi_query from resolving them.
-    assert "`names` 只用来拼 `bi_query`" in body
+    assert "Build queries from the engine name" in body
     # Entity values must not be replaced.
-    assert "实体**值**" in body
+    assert "Entity values keep their original text" in body
+
+
+@pytest.mark.unit
+def test_only_a_measure_without_a_time_series_is_marked() -> None:
+    """A query that adds a period to such a measure fails; the schema states it. Unknown and timed stay unmarked."""
+    assert _measure_public(_measure(time_series=False), "zh-CN")["time_series"] is False
+    assert "time_series" not in _measure_public(_measure(time_series=True), "zh-CN")
+    assert "time_series" not in _measure_public(_measure(), "zh-CN")

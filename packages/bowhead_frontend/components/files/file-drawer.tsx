@@ -8,6 +8,7 @@
  *   2. Category uses badges, distinguishing automatic/manual knowledge base additions
  *   3. Bottom actions vary by tab + in_kb; knowledge base files **have no delete button**, only navigation (D2)
  */
+import { sessionHref } from "@/lib/session-path";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
@@ -164,7 +165,7 @@ export function FileDrawer({
               backLabel: lt("back_to_list"),
               source: file.session_id && <span className="library-reader-source">{lt.rich("reader_source", {
                 title: file.session_title || t("source_session"),
-                link: chunks => <a href={appPath("/?session=" + encodeURIComponent(file.session_id!))}>{chunks}</a>,
+                link: chunks => <a href={sessionHref(file.session_id!)}>{chunks}</a>,
               })}</span>,
             } : undefined}
             onClose={libraryFile ? onClose : undefined}
@@ -204,7 +205,7 @@ export function FileDrawer({
           <div className="dr-sec" role="note">
             <p className="muted">{t(`export_state.${file.trust}`)}</p>
             {file.trust === "export_copy_legacy_regenerable" && file.session_id ? (
-              <a className="btn pri" href={appPath(`/?session=${encodeURIComponent(file.session_id)}`)}>
+              <a className="btn pri" href={sessionHref(file.session_id)}>
                 {t("export_state.open_report")}
               </a>
             ) : null}
@@ -290,7 +291,7 @@ export function FileDrawer({
                 <div className="use" key={u.turn_id}>
                   <i className="ud" aria-hidden />
                   <div>
-                    <a className="ut" href={appPath(`/?session=${encodeURIComponent(u.session_id)}`)}>
+                    <a className="ut" href={sessionHref(u.session_id)}>
                       {u.session_title || u.session_id}
                     </a>
                     <div className="um">#{u.turn_seq} · {fmtTime(u.used_at)}</div>

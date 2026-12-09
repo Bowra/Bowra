@@ -312,12 +312,13 @@ describe("export history link from the export toast", () => {
       artifactId: "art_1", filename: "history.pdf", size: 2048, error: null,
       createdAt: "2026-11-30T00:00:00Z", updatedAt: "2026-11-30T00:00:01Z",
     }]);
-    window.history.replaceState({}, "", `/?session=s_1&report=1&exports=${canvasId}`);
+    window.history.replaceState({}, "", `/s/s_1/?report=1&exports=${canvasId}`);
     renderWorkbench();
 
     const drawer = await screen.findByTestId("exports-drawer");
     expect(exportApi.listExportJobs).toHaveBeenCalledWith(canvasId);
-    expect(window.location.search).toBe("?session=s_1&report=1");
+    expect(window.location.pathname).toBe("/s/s_1/");
+    expect(window.location.search).toBe("?report=1");
     await within(drawer).findByText("history.pdf");
     // Regenerate exports the report on screen, so another canvas's history does not offer it.
     expect(within(drawer).queryByRole("button", { name: "重新生成" }) !== null).toBe(regenerate);
@@ -558,14 +559,14 @@ describe("report toolbar share and status", () => {
     expect(screen.queryByRole("button", { name: "分享报告" })).toBeNull();
   });
 
-  it("写作中且有轮次 ID：「更多」里有「复制轮次 ID」，复制后菜单不关、原位写「已复制」；不在写作时没有这一项", async () => {
+  it("写作中且有轮次 ID：「更多」里有「复制对话轮次 ID」，复制后菜单不关、原位写「已复制」；不在写作时没有这一项", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     canvasState.status = "streaming";
     canvasState.currentTurnId = "t_abcdef123456";
     renderWorkbench();
     fireEvent.click(screen.getAllByRole("button", { name: "更多操作" })[0]);
-    const item = await screen.findByRole("menuitem", { name: "复制轮次 ID" });
+    const item = await screen.findByRole("menuitem", { name: "复制对话轮次 ID" });
     fireEvent.click(item);
     expect(writeText).toHaveBeenCalledWith("t_abcdef123456");
     expect(await screen.findByRole("menuitem", { name: "已复制" })).toBeTruthy();
@@ -575,18 +576,18 @@ describe("report toolbar share and status", () => {
     renderWorkbench();
     fireEvent.click(screen.getAllByRole("button", { name: "更多操作" })[0]);
     await screen.findByRole("menu");
-    expect(screen.queryByRole("menuitem", { name: "复制轮次 ID" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "复制对话轮次 ID" })).toBeNull();
   });
 
-  it("「复制轮次 ID」：浏览器没有 navigator.clipboard 时走兜底（弹出可手动复制的对话框）；兜底也没复制成功时写「复制失败」", async () => {
+  it("「复制对话轮次 ID」：浏览器没有 navigator.clipboard 时走兜底（弹出可手动复制的对话框）；兜底也没复制成功时写「复制失败」", async () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
     const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
     canvasState.status = "streaming";
     canvasState.currentTurnId = "t_abcdef123456";
     renderWorkbench();
     fireEvent.click(screen.getAllByRole("button", { name: "更多操作" })[0]);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "复制轮次 ID" }));
-    await waitFor(() => expect(prompt).toHaveBeenCalledWith("复制轮次 ID", "t_abcdef123456"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "复制对话轮次 ID" }));
+    await waitFor(() => expect(prompt).toHaveBeenCalledWith("复制对话轮次 ID", "t_abcdef123456"));
     expect(await screen.findByRole("menuitem", { name: "复制失败" })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "已复制" })).toBeNull();
     prompt.mockRestore();

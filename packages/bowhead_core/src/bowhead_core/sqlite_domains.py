@@ -207,6 +207,10 @@ DOMAIN_TABLES: dict[str, tuple[str, ...]] = {
         "slack_oauth_states",
         "slack_workspace_bindings",
         "smtp_outbox",
+        "space_archive_clock",
+        "space_deletion_jobs",
+        "space_deletion_objects",
+        "space_deletion_rows",
         "space_instruction_versions",
         "system_agent_effective_revision",
         "system_agent_revision_behavior",
@@ -478,6 +482,10 @@ TABLE_DOMAINS = {table: domain for domain, tables in DOMAIN_TABLES.items() for t
 # The split's frozen map (`sqlite_domain_schema.json`) never lists them; a layout upgraded only to an
 # earlier revision does not have them yet.
 APPENDED_TABLES: dict[str, tuple[str, str]] = {
+    "space_archive_clock": ("core", "0251_space_deletion"),
+    "space_deletion_jobs": ("core", "0251_space_deletion"),
+    "space_deletion_objects": ("core", "0251_space_deletion"),
+    "space_deletion_rows": ("core", "0251_space_deletion"),
     "member_storage_reservations": ("content", "0242_member_storage"),
     "process_files": ("content", "0250_process_files"),
     "turn_file_settlements": ("content", "0250_process_files"),
@@ -508,6 +516,7 @@ APPENDED_TABLES: dict[str, tuple[str, str]] = {
 # single-file schema stays frozen at the reviewed split revision. A table lists one
 # ``(columns, revision)`` entry per appending revision, oldest first.
 APPENDED_COLUMNS: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
+    "space_deletion_jobs": ((("failure_json",), "0252_space_deletion_rejection"), (("retry_code",), "0254_space_deletion_retry")),
     "feishu_user_bindings": ((("space_intro_pending",), "0247_im_space_intro"),),
     "wecom_bindings": ((("space_intro_pending",), "0247_im_space_intro"),),
     "feishu_binding_sessions": ((("proof_digest", "redirect_uri"), "0244_feishu_connections"),),

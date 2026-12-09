@@ -437,7 +437,7 @@ export function useSessionList(
   }, [pagesKey, firstPage, firstCursor]);
 
   // While the space list is still loading, the scope is the tab's remembered id, not yet validated against the
-  // account's spaces (116 cold load of `/?session=…`: a stale remembered id answered with an empty list and the
+  // account's spaces (116 cold load of a conversation: a stale remembered id answered with an empty list and the
   // sidebar said "No sessions yet" before the real space resolved). The fetch still starts early, but an empty or
   // failed answer for an unvalidated scope is not a verdict: stay in the loading state until the space resolves.
   const scopeProvisional =

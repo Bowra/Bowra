@@ -403,3 +403,129 @@ async def test_protocol_correction_cannot_finish_without_the_intended_native_cal
     assert [{key: value.get(key) for key in fields} for value in replayed if value.get("status") == "error"] == [
         {key: done[0][key] for key in fields}
     ]
+
+
+@pytest.mark.parametrize("mode", ["add", "sync"])
+async def test_membership_mode_card_resumes_the_same_preview(http_start, monkeypatch, mode):
+    from bowhead_core.agents.agent_runner_adapter import manifest_to_profile
+    from bowhead_core.agents.clarification_tool import MembershipImportQuestion, make_clarification_sentinel
+    from bowhead_core.agents.registry import AgentRegistry
+    from bowhead_core.configuration_agent import register_configuration_agent_tools
+    from bowhead_gateway.routes import clarifications
+
+    from bowhead_router import AgentBinding
+
+    case = http_start
+    enable_lead_writer(case, monkeypatch)
+    monkeypatch.setenv("FEATURE_CHAT_REFERENCE_LEAD_DELEGATION", "0")
+    orchestrator = case.app.state.orchestrator
+    orchestrator.router.bind(AgentBinding(agent_type="analyst", primary=("primary", "large")))
+    case.app.include_router(clarifications.router, prefix="/api/v1/clarifications")
+    monkeypatch.setattr(event_bus, "_default_registry", orchestrator.event_registry)
+    monkeypatch.setitem(PROFILES, "configuration-agent", manifest_to_profile(AgentRegistry.bootstrap().get("configuration-agent")))
+    registry = orchestrator.tool_registry
+    register_configuration_agent_tools(registry)
+    choices = {"Add only": "add", "Synchronize from the spreadsheet": "sync"}
+    question = "Keep existing Space memberships, or also remove unlisted active Spaces?"
+    calls = []
+
+    async def preview(args, ctx):
+        calls.append((ctx.turn_id, args))
+        if args.get("mode") == "inspect":
+            return {"ok": True, "detected_mode": None}
+        if "artifact_id" not in args:
+            return MembershipImportQuestion(
+                make_clarification_sentinel(
+                    candidates=list(choices),
+                    fallback_text=question,
+                    questions=[{"question": question, "options": list(choices), "type": "single_select"}],
+                    aborted_turn_id=ctx.turn_id,
+                    store_persisted="deferred",
+                ),
+                {"artifact_id": "art_original"},
+                choices,
+            )
+        return {"ok": True, "status": "awaiting_confirmation"}
+
+    registry.register(
+        ToolSpec(
+            schema=ToolSchema(name="membership_import_preview", description="Preview membership import", input_schema={"type": "object"}),
+            handler=preview,
+            allowed_for_roles=frozenset({"analyst"}),
+        )
+    )
+
+    def respond(request):
+        body = json.loads(request.content)
+        tools = {tool["function"]["name"] for tool in body.get("tools", [])}
+        if "membership_import_preview" in tools:
+            if mode == "sync" and not calls:
+                name, args = "membership_import_preview", {"mode": "inspect"}
+            elif not calls or calls[-1][1].get("mode") == "inspect":
+                name, args = "membership_import_preview", {"mode": "sync"}
+            else:
+                name, args = "configuration_submit", {"message": "Review the import before applying it."}
+        elif "subagent_spawn" in tools and not calls:
+            name, args = (
+                "subagent_spawn",
+                {
+                    "profile": "configuration-agent",
+                    "task": "Assign users from the attached spreadsheet.",
+                    "required_source_urls": [],
+                },
+            )
+        else:
+            name, args = None, {}
+        message = {"role": "assistant", "content": "" if name else "Review the import before applying it."}
+        if name:
+            message["tool_calls"] = [
+                {
+                    "index": 0,
+                    "id": f"{name}-{len(calls)}",
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args)},
+                }
+            ]
+        reason = "tool_calls" if name else "stop"
+        usage = {"prompt_tokens": 11, "completion_tokens": 7}
+        if not body.get("stream"):
+            return httpx2.Response(200, json={"choices": [{"message": message, "finish_reason": reason}], "usage": usage})
+        frames = [{"choices": [{"delta": message, "finish_reason": None}]}, {"choices": [{"delta": {}, "finish_reason": reason}], "usage": usage}]
+        return httpx2.Response(200, text="".join("data: " + json.dumps(frame) + "\n\n" for frame in frames) + "data: [DONE]\n\n")
+
+    with respx.mock() as mock:
+        mock.post(url__regex=r"https://api\..*").mock(side_effect=respond)
+        accepted = await case.client.post(
+            "/api/v1/chat/send",
+            json={"workspace_id": case.fixture.scope.workspace_id, "message": "Use the spreadsheet to assign users to Spaces."},
+            headers={"Content-Type": "application/json"},
+        )
+        assert accepted.status_code == 200, accepted.text
+        turn_id = accepted.json()["turn_id"]
+        await settled(turn_id)
+        turn = await case.fixture.case.store.get_turn(turn_id)
+        assert turn.status == "clarification_pending", turn
+        [row] = [row for row in rows(case, "clarification_requests") if row["turn_id"] == turn_id]
+        context = json.loads(row["resume_context_json"])
+        assert context["question_round"]["round"] == 1
+        card_url = f"/api/v1/clarifications/{row['request_id']}"
+        card = await case.client.get(card_url)
+        assert card.status_code == 200, card.text
+        assert card.json()["questions"][0]["options"] == list(choices)
+        invalid = await case.client.post(
+            card_url + "/resolve", json={"answers": [{"question": question, "source": "custom", "answer": "Decide for me"}]}
+        )
+        assert invalid.status_code == 422, invalid.text
+        assert len(calls) == (2 if mode == "sync" else 1)
+        label = next(label for label, value in choices.items() if value == mode)
+        resolved = await case.client.post(
+            card_url + "/resolve",
+            json={"answers": [{"question": question, "source": "candidate", "answer": label}]},
+        )
+        assert resolved.status_code == 200, resolved.text
+        assert resolved.json()["resume_turn_id"] == turn_id
+        await settled(turn_id)
+    turn = await case.fixture.case.store.get_turn(turn_id)
+    assert turn.status == "completed", turn
+    inspection = [(turn_id, {"mode": "inspect"})] if mode == "sync" else []
+    assert calls == [*inspection, (turn_id, {"mode": "sync"}), (turn_id, {"artifact_id": "art_original", "mode": mode})]

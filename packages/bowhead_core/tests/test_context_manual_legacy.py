@@ -76,8 +76,6 @@ async def test_legacy_manual_success_has_the_same_live_and_replayed_completion(c
     agent_runner = SubagentRunner(router=context_case.router, tool_registry=ToolRegistry(), team_subagent_store=UserStore(collab.path))
     policy = context_case.registry.definition_for("provider")["models"][0]["context_policy"]
     policy.update(enabled=False, keep_recent_tokens=1)
-    if not reduction:
-        context_case.response.content = "Summary detail. " * 180
     ctx = ToolExecutionContext(
         workspace_id=worker.workspace_id,
         member_uid=worker.user_id,
@@ -105,7 +103,9 @@ async def test_legacy_manual_success_has_the_same_live_and_replayed_completion(c
     result = await run_manual_context(runner, request, ctx=ctx, bus=bus, agent_runner=agent_runner)
     await sink.drain()
     assert result.status.value == "completed" and result.final_answer == ""
-    assert len(context_case.sent) == 1 and context_case.sent[0].summary_only
+    # A history too small to shrink completes as no-change before any summary call.
+    assert len(context_case.sent) == (1 if reduction else 0)
+    assert all(sent.summary_only for sent in context_case.sent)
     live = [(event.event_type, event.payload) for event in bus.snapshot()]
     async with open_shared_ctx(collab.path) as db:
         replay = [
@@ -119,7 +119,7 @@ async def test_legacy_manual_success_has_the_same_live_and_replayed_completion(c
         ]
     assert live == replay
     activities = [payload for kind, payload in live if kind == "agent.context"]
-    assert [payload["phase"] for payload in activities] == ["running", "committed" if reduction else "skipped"]
+    assert [payload["phase"] for payload in activities] == (["running", "committed"] if reduction else ["skipped"])
     if not reduction:
         assert activities[-1]["reason"] == "no_change"
     assert bool(await store.context_conversation_generation(session_id=session.id)) is reduction

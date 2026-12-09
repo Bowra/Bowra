@@ -12,19 +12,19 @@ import {
 
 describe("report-share", () => {
   it("builds a session report href", () => {
-    expect(reportHrefForSession("s 1")).toBe("/?session=s%201&report=1");
+    expect(reportHrefForSession("s 1")).toBe("/s/s%201/?report=1");
   });
 
   it("builds an absolute permissioned report URL", () => {
     expect(reportShareUrl("s_123", "https://bowhead.example")).toBe(
-      "https://bowhead.example/?session=s_123&report=1",
+      "https://bowhead.example/s/s_123/?report=1",
     );
   });
 
   describe("报告库「下载」→ 工作台导出", () => {
     it("带上导出意图", () => {
-      expect(reportExportHrefForSession("s_123", "xlsx")).toBe("/?session=s_123&report=1&export=xlsx");
-      expect(reportExportHrefForSession("s 1", "pdf")).toBe("/?session=s%201&report=1&export=pdf");
+      expect(reportExportHrefForSession("s_123", "xlsx")).toBe("/s/s_123/?report=1&export=xlsx");
+      expect(reportExportHrefForSession("s 1", "pdf")).toBe("/s/s%201/?report=1&export=pdf");
     });
 
     it("★分享链接绝不能带导出意图——否则接收方一打开就自动下载", () => {
@@ -56,12 +56,12 @@ describe("report-share", () => {
 
 describe("读走 ?export=（顺序不能写反）", () => {
   it("★ 返回格式，并把参数摘掉", () => {
-    const url = new URL("https://x/?session=s_1&report=1&export=xlsx");
+    const url = new URL("https://x/s/s_1/?report=1&export=xlsx");
 
     expect(consumeReportExportParam(url)).toBe("xlsx");
     expect(url.searchParams.has("export")).toBe(false);
     // Do not remove any other parameters
-    expect(url.searchParams.get("session")).toBe("s_1");
+    expect(url.pathname).toBe("/s/s_1/");
     expect(url.searchParams.get("report")).toBe("1");
   });
 
@@ -83,15 +83,15 @@ describe("读走 ?export=（顺序不能写反）", () => {
   });
 
   it("负对照：压根没有这个参数时无事发生", () => {
-    const url = new URL("https://x/?session=s_1");
+    const url = new URL("https://x/s/s_1/");
 
     expect(consumeReportExportParam(url)).toBeNull();
-    expect(url.searchParams.get("session")).toBe("s_1");
+    expect(url.pathname).toBe("/s/s_1/");
   });
 });
 
 describe("reportAutoExportReadiness", () => {
-  const target = new URL("https://x/?session=s_target&report=1&export=xlsx");
+  const target = new URL("https://x/s/s_target/?report=1&export=xlsx");
 
   it("waits until the target session canvas hydration resolves", () => {
     expect(reportAutoExportReadiness(target, null, null)).toBe("waiting");
@@ -106,7 +106,7 @@ describe("reportAutoExportReadiness", () => {
   it("does nothing when the URL has no automatic export intent", () => {
     expect(
       reportAutoExportReadiness(
-        new URL("https://x/?session=s_target&report=1"),
+        new URL("https://x/s/s_target/?report=1"),
         "cv_1",
         "s_target",
       ),

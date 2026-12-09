@@ -48,6 +48,10 @@ test("Turn Replay follows a running model, a workspace wait, and a resumed query
   push("step_started", 18, { ...schema, step_id: "schema", started_at: time(18), arguments_preview: "{}", input_preview: "商超零售场景" });
   push("tool_result", 22, { ...schema, result_preview: schemaResult });
   push("step_done", 22, { ...schema, step_id: "schema", duration_ms: 4000, state: "success", output_preview: "1 测度 + 1 维度" });
+  push("configuration.membership_dispatch", 22, { outcome: "form_hint_ignored" });
+  push("configuration.membership_dispatch", 22, {
+    outcome: "tools_blocked", reason: "membership_settings_scope", tools: ["membership_import_preview"],
+  });
   push("final_answer", 23, { text: answer });
   push("done", 23, { status: "completed", ended_at: time(23) });
 
@@ -61,7 +65,10 @@ test("Turn Replay follows a running model, a workspace wait, and a resumed query
       server_now: time(12),
       events: events.slice(0, visibleCount),
       prompt_status: "available",
-      prompts: [{ call_seq: 2, request_id: "request_choice", sent_at: time(1), model: "lead", fingerprint: "choice", preview: "Select a data source before querying." }],
+      prompts: [{
+        call_seq: 2, request_id: "request_choice", sent_at: time(1), model: "lead", fingerprint: "choice", preview: "Select a data source before querying.",
+        tool_names: ["membership_import_preview", "configuration_submit"], tool_choice: "auto",
+      }],
     },
   }));
   await page.route("**/api/v1/admin/turns/" + turnId + "/trace/download", (route) => route.fulfill({
@@ -77,6 +84,8 @@ test("Turn Replay follows a running model, a workspace wait, and a resumed query
   const model = trace.locator("tr[data-kind=model]").first();
   await expect(model).toContainText("请先选择工作区。");
   await expect(trace.locator("tr[data-kind=prompt]").first()).toContainText("Select a data source before querying.");
+  await expect(trace.locator("tr[data-kind=prompt]").first()).toContainText("调用策略：auto");
+  await expect(trace.locator("tr[data-kind=prompt]").first()).toContainText("已发送的工具：membership_import_preview, configuration_submit");
   await expect(model).toContainText("进行中");
 
   visibleCount = waiting;
@@ -102,15 +111,19 @@ test("Turn Replay follows a running model, a workspace wait, and a resumed query
   await expect(tool.locator("td").last()).toHaveText("4 秒");
   await expect(trace.locator("button, details")).toHaveCount(0);
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "下载本轮追踪" }).click();
+  await page.getByRole("button", { name: "下载运行追踪" }).click();
   expect((await download).suggestedFilename()).toBe(`bowhead-turn-${turnId}.jsonl`);
   const beforeRefresh = await trace.innerText();
+  await expect(trace).toContainText("已忽略与本次成员分配无关的设置表单参数。");
+  await expect(trace).toContainText("成员工具在调用前已被阻止");
+  await expect(trace).toContainText("本轮只处理指定的设置表单。请在普通对话中发起成员或空间管理任务。");
   await page.reload();
   await expect(trace).toHaveText(beforeRefresh, { useInnerText: true });
   await expectSchemaPreviewFits(tool);
   await page.setViewportSize({ width: 360, height: 800 });
   const list = page.getByRole("list", { name: "运行追踪" });
   await expect(list).toContainText(answer);
+  await expect(list).toContainText("membership_import_preview, configuration_submit");
   await expectSchemaPreviewFits(list);
   expect(await list.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 });

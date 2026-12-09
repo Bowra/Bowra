@@ -128,7 +128,7 @@ for (const width of [412, 1440]) {
       await route.fulfill({ json: { ok: true } });
     });
     await page.goto(
-      "/?session=s_browser&agent_draft=sad_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke",
+      "/s/s_browser/?agent_draft=sad_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke",
     );
     const compact = width < 480;
     await chooseObject(page, compact, "Sales helper");
@@ -268,7 +268,7 @@ for (const width of [412, 1440]) {
       metadata = { ...metadata, ...payload, revision: 8 };
       return route.fulfill({ json: metadata });
     });
-    await page.goto("/?session=s_browser&canvas_settings=space_general&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke");
+    await page.goto("/s/s_browser/?canvas_settings=space_general&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke");
     const name = page.getByRole("textbox", { name: "Space 名称", exact: true });
     await expect(name).toHaveValue("Original Space");
     expect(writes).toHaveLength(0);
@@ -293,7 +293,7 @@ for (const width of [412, 1440]) {
     await expect(name).toHaveValue("Finance");
     await closeObject(page).click();
     await expect(name).toHaveCount(0);
-    await expect(page).toHaveURL("/?session=s_browser");
+    await expect(page).toHaveURL("/s/s_browser/");
     await page.goto("/space/settings/general/");
     await expect(name).toHaveValue("Finance");
     expect(writes).toHaveLength(1);

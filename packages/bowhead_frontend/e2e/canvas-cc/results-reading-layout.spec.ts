@@ -62,7 +62,7 @@ for (const [locale, messages] of [["en-US", en], ["zh-CN", zh], ["de-DE", de], [
       });
       await page.setViewportSize({ width: 1280, height: 844 });
       await openReport(page);
-      await page.goto("/?session=s_e2e&result=report");
+      await page.goto("/s/s_e2e/?result=report");
       const toolbar = page.locator(".results-report-object-toolbar");
       await expect(toolbar).toHaveCount(1);
       await expect(toolbar).toHaveClass(/results-report-unified-toolbar/);
@@ -161,7 +161,7 @@ for (const width of [1280, 768, 390]) {
   test(`HTML preview follows the pane height at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await openReport(page);
-    await page.goto("/?session=s_e2e&result=art_delivery&mode=preview");
+    await page.goto("/s/s_e2e/?result=art_delivery&mode=preview");
     const frame = page.locator('iframe[title="executive-brief.html"]');
     await expect(frame).toBeVisible();
     const measure = () => frame.evaluate((element) => {
@@ -190,7 +190,7 @@ for (const width of [1280, 768, 390]) {
     const height = 844;
     await page.setViewportSize({ width, height });
     await openReport(page);
-    await page.goto("/?session=s_e2e&result=art_delivery&mode=preview");
+    await page.goto("/s/s_e2e/?result=art_delivery&mode=preview");
     await expect(page.locator('iframe[title="executive-brief.html"]')).toBeVisible();
     const trigger = page.getByRole("button", { name: "全屏查看", exact: true });
     await trigger.click();
@@ -235,7 +235,7 @@ test("Results Raw content scrolls by keyboard and short text stays compact", asy
   await page.route("**/api/v1/files/art_stdout/representations/raw**", (route) => route.fulfill({
     json: { family: "text", representation: "raw", mode: "text", revision: "raw-1", truncated: false, text },
   }));
-  await page.goto("/?session=s_e2e&result=art_stdout&mode=raw");
+  await page.goto("/s/s_e2e/?result=art_stdout&mode=raw");
   const body = page.getByRole("region", { name: "sandbox-stdout.txt", exact: true });
   await expect(body).toContainText("Line 150");
   await expect.poll(() => body.evaluate((element) => {
@@ -265,7 +265,7 @@ test("Results tables use one scroll region and short sheets keep their natural h
     json: { family: "spreadsheet", representation: "preview", mode: "text", revision: "sheet-1", truncated: false,
       text: `--- sheet: Sales ---\n${wideRows.join("\n")}\n--- sheet: Summary ---\nTotal\t369` },
   }));
-  await page.goto("/?session=s_e2e&result=art_sheet&mode=preview");
+  await page.goto("/s/s_e2e/?result=art_sheet&mode=preview");
   const grid = page.locator(".artifact-table-scroll");
   const measure = () => grid.evaluate((element) => {
     const bounds = element.getBoundingClientRect();
@@ -333,7 +333,7 @@ test("Results media fits after its controls at short viewport heights", async ({
       body: videoFixture.subarray(start, end + 1),
     });
   });
-  await page.goto("/?session=s_e2e&result=art_portrait&mode=preview");
+  await page.goto("/s/s_e2e/?result=art_portrait&mode=preview");
   const image = page.locator(".artifact-image-stage img");
   const imageFits = () => image.evaluate((element: HTMLImageElement) => {
     const image = element.getBoundingClientRect();
@@ -354,7 +354,7 @@ test("Results media fits after its controls at short viewport heights", async ({
   await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.goto("/?session=s_e2e&result=art_video&mode=preview");
+  await page.goto("/s/s_e2e/?result=art_video&mode=preview");
   const player = page.locator(".video-artifact-stage video");
   await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0);
   await page.getByRole("button", { name: zh.artifact_viewer.video_play.replace("{filename}", "walkthrough.mp4") }).click();
@@ -443,16 +443,16 @@ test.describe("compact report entry and reading", () => {
   test("explicit report, file and code links retain the addressed pane through hydration and history", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openReport(page);
-    await page.goto("/?session=s_e2e&result=report");
+    await page.goto("/s/s_e2e/?result=report");
     await expect(page.locator(".canvas-report-article")).toBeVisible();
     await expect(page.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
     await page.reload();
     await expect(page.locator(".canvas-report-article")).toBeVisible();
     await expect(page.locator("[data-phone-reading-bar]")).toBeVisible();
     await expect(page.locator(".canvas-report-history-btn")).toHaveCount(0);
-    await page.goto("/?session=s_e2e&result=code");
+    await page.goto("/s/s_e2e/?result=code");
     await expect(page.locator(".results-body--code")).toBeVisible();
-    await page.goto("/?session=s_e2e&result=art_stdout");
+    await page.goto("/s/s_e2e/?result=art_stdout");
     await expect(page.locator(".results-body--artifact")).toBeVisible();
     await page.goBack();
     await expect(page.locator(".results-body--code")).toBeVisible();
@@ -468,7 +468,7 @@ test.describe("compact report entry and reading", () => {
   test("phone return actions restore the report and code sources", async ({ page }) => {
     await page.setViewportSize({ width: 400, height: 786 });
     await openReport(page);
-    await page.goto("/?session=s_e2e&result=report");
+    await page.goto("/s/s_e2e/?result=report");
     const tableAction = page.locator(".canvas-report-article .v2-chart-table").first().locator(".is-more");
     const more = page.locator(".result-file-toolbar").getByRole("button", { name: "更多操作", exact: true });
     await tableAction.click();
@@ -478,7 +478,7 @@ test.describe("compact report entry and reading", () => {
     await page.getByRole("menuitem", { name: "返回报告：各市场净营收", exact: true }).click();
     await expect(tableAction).toBeFocused();
 
-    await page.goto("/?session=s_e2e&result=code");
+    await page.goto("/s/s_e2e/?result=code");
     const output = page.getByRole("button", { name: "打开输出", exact: true });
     await output.click();
     await expect(page).toHaveURL(/result=art_stdout/);
@@ -504,7 +504,7 @@ test.describe("compact report entry and reading", () => {
       await route.fulfill({ json: dto });
     });
     await openReport(page);
-    await page.goto("/?session=s_e2e&result=report");
+    await page.goto("/s/s_e2e/?result=report");
     const chart = page.getByRole("img", { name: "Revenue and cost", exact: true });
     await expect(chart).toBeVisible();
     for (const width of [1440, 1280, 768, 390, 320, 1280]) {
@@ -544,7 +544,7 @@ for (const colorMode of ["palette", "HEX"] as const) for (const width of [390, 1
       await route.fulfill({ json: dto });
     });
     await openReport(page);
-    await page.goto("/?session=s_e2e&result=report");
+    await page.goto("/s/s_e2e/?result=report");
     const figure = page.getByRole("figure", { name: "Native green counts", exact: true });
     const greenPixels = () => figure.locator("canvas").first().evaluate((canvas: HTMLCanvasElement, exactHex: boolean) => {
       const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;

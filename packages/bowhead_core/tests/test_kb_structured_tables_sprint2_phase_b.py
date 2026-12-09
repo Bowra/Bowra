@@ -259,24 +259,28 @@ async def test_llm_path_invalid_json_soft_fails(tmp_path) -> None:
     assert result is None
 
 
-async def test_llm_path_timeout_soft_fails(tmp_path) -> None:
-    """Router timeout → ClassifyError(LLM_TIMEOUT) → returns None + circuit tick."""
+async def test_llm_path_timeout_soft_fails(tmp_path, monkeypatch) -> None:
+    """Classifier timeout cancels a stalled request and falls back."""
     _reset_circuit_for_test()
     store = await _make_doc_type_store(tmp_path)
-
-    async def slow_invoke(role: str, req: Any) -> FakeLLMResp:
-        await asyncio.sleep(10)  # > 5s timeout
-        return FakeLLMResp(content="")
+    monkeypatch.setattr("bowhead_core.kb.doc_type_classifier._LLM_TIMEOUT_S", 0.05)
+    pending = asyncio.Event()
+    cancelled = asyncio.Event()
 
     class SlowRouter:
         async def invoke(self, role: str, req: Any) -> FakeLLMResp:
-            return await slow_invoke(role, req)
+            try:
+                await pending.wait()
+            finally:
+                cancelled.set()
+            return FakeLLMResp(content="")
 
     clf = DocTypeClassifier(router=SlowRouter(), doc_type_store=store)
-    # Force LLM path with sample that doesn't match fast-path
+    # Force the LLM path with a sample that bypasses the catalog fast path.
     sample = "完全不像任何 doctype 的随机文本"
     result = await clf.classify(workspace_id="ws_test", chunk_sample=sample)
     assert result is None
+    assert cancelled.is_set()
 
 
 # ─── 4. Cross-ws / injection ───────────────────────────────

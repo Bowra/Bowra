@@ -58,7 +58,7 @@ function jsonResponse(status: number, body: unknown): Response {
 
 describe("resultPinRoute", () => {
   it("opens a file in its conversation's Results on the newest version", () => {
-    expect(resultPinRoute(filePin())).toBe("/?session=s_1&result=art_v3&mode=preview");
+    expect(resultPinRoute(filePin())).toBe("/s/s_1/?result=art_v3&mode=preview");
   });
 
   it("opens an own file without a conversation in the Files drawer", () => {
@@ -70,7 +70,7 @@ describe("resultPinRoute", () => {
   });
 
   it("opens a report in its conversation the way the Reports list does", () => {
-    expect(resultPinRoute(reportPin())).toBe("/?session=s_2&report=1");
+    expect(resultPinRoute(reportPin())).toBe("/s/s_2/?report=1");
   });
 });
 

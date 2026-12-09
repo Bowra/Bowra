@@ -201,6 +201,15 @@ def is_canvas_tool(tool_name: str) -> bool:
     return name.startswith("canvas") or name in _RENAMED_CANVAS_ADD_TOOLS or name in _UNPREFIXED_CANVAS_EDIT_TOOLS
 
 
+#: Kinds whose built-in tools only read: a failed call of one changed nothing.
+_READING_KINDS: Final[frozenset[str]] = frozenset({"query", "lookup", "fetch"})
+
+
+def reads_only(tool_name: str) -> bool:
+    """Whether a built-in tool only reads. Unlisted tools (team, MCP and personal MCP tools) are not assumed to."""
+    return _TOOL_KIND_MAP.get(canonical_tool_name(tool_name)) in _READING_KINDS
+
+
 def lookup_kind(tool_name: str) -> str:
     """Tool name → kind. Unknown tools fall back to ``compute`` (same as FE)."""
     # C4 consolidation (display): **historical turns retain names from before renaming**; `tool_invocations` /

@@ -14,11 +14,12 @@
  */
 import { Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useContext } from "react";
 
-import { copyDiagnostics } from "@/components/error-notice";
+import { copyDiagnostics, DiagnosticSessionContext } from "@/components/error-notice";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { useCopyFeedback } from "@/components/ui/copy-button";
-import { normalizeErrorDiagnostics } from "@/lib/error-presentation";
+import { normalizeErrorDiagnostics, withDiagnosticSession } from "@/lib/error-presentation";
 
 import { useStepIssuesRecovered } from "./step-recovery";
 import { useTurnRunning } from "./turn-running";
@@ -97,6 +98,7 @@ export function StepFailureDetail({ error, reason }: StepFailureDetailProps) {
   const recovered = useStepIssuesRecovered();
   // Shared copy outcome: 「已复制」 returns to the copy icon after a moment; a failure stays until the next attempt.
   const { state: copyState, busy: copyBusy, run: runCopy } = useCopyFeedback();
+  const pageSessionId = useContext(DiagnosticSessionContext);
   const code = error.code ?? "";
   // Only diagnostics that pass the shared disclosure checks can be copied, as in the shared diagnostics panel.
   const diagnostics = error.diagnostics && normalizeErrorDiagnostics(error.diagnostics);
@@ -117,7 +119,8 @@ export function StepFailureDetail({ error, reason }: StepFailureDetailProps) {
   const gap = /[\u3002\uff01\uff1f]$/.test(namedReason) ? "" : " ";
   const copy = () => {
     if (!diagnostics || copyBusy) return;
-    void runCopy(() => copyDiagnostics(diagnostics, "chat", tDiagnostics("copyFallbackPrompt")));
+    // The copy names the conversation's Session next to the Turn, as every chat diagnostics copy does.
+    void runCopy(() => copyDiagnostics(withDiagnosticSession(diagnostics, pageSessionId), "chat", tDiagnostics("copyFallbackPrompt")));
   };
   return (
     <div className="stp-fail" data-testid="step-failure-detail">

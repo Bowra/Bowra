@@ -1109,6 +1109,8 @@ async def _actor_planner_roster(
     if not agent_behavior_m3_enabled():
         return roster, capabilities, produces, None, {}
 
+    from bowhead_core.system_plugins import manifest_tool_names
+
     peers: list[Any] = []
     for name, description in roster:
         try:
@@ -1121,7 +1123,7 @@ async def _actor_planner_roster(
                 description=description,
                 source="system",
                 agent_id=f"system:{name}",
-                tool_names=frozenset(manifest.tools.allow),
+                tool_names=frozenset(manifest_tool_names(manifest)),
                 primary_capability=str(getattr(manifest, "primary_capability", "") or ""),
             )
         )

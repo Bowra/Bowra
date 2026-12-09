@@ -598,7 +598,7 @@ async def capture_ordinary_lead_loop(
         max_iterations=max_iterations,
         loop_budget=loop_budget,
         next_iteration=next_iteration,
-        tool_schema_hash=content_hash([asdict(schema) for schema in schemas]),
+        tool_schema_hash=content_hash([schema.identity() for schema in schemas]),
         tool_schema_digests=tool_schema_digests(schemas),
         answer_card_entry=getattr(ctx, "answer_card_entry", False) is True,
         preferred_provider=getattr(ctx, "preferred_provider", None),

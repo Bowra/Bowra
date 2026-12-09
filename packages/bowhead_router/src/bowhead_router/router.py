@@ -768,7 +768,7 @@ class Router:
                                 break
                             if chunk.delta or chunk.thinking_delta or chunk.tool_call_delta or chunk.tool_call_partial:
                                 progress_at = monotonic()
-                            content, reasoning = inline_reasoning.feed(chunk.delta)
+                            content, reasoning = inline_reasoning.feed(chunk.delta, provider_reasoning=bool(chunk.thinking_delta))
                             if chunk.finish_reason is not None:
                                 tail, tail_reasoning = inline_reasoning.finish()
                                 content += tail
@@ -964,7 +964,7 @@ def _inject_runtime_context(req: LLMRequest) -> LLMRequest:
 
 
 def _move_inline_reasoning_to_thinking(resp: LLMResponse) -> None:
-    content, reasoning = split_inline_reasoning(resp.content or "")
+    content, reasoning = split_inline_reasoning(resp.content or "", provider_reasoning=bool(resp.thinking))
     if not reasoning and content == resp.content:
         return
     resp.content = content

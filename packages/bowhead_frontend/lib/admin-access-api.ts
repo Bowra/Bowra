@@ -93,6 +93,7 @@ export type AdminAccessErrorKey =
   | "error_not_found_user"
   | "error_not_found_group"
   | "error_not_found_space"
+  | "error_space_archived"
   | "error_not_found"
   | "error_invalid"
   | "action_failed";
@@ -106,6 +107,7 @@ export function adminAccessErrorKey(error: unknown): AdminAccessErrorKey {
   if (!(error instanceof AdminAccessError)) return "action_failed";
   const reason = (error.reason ?? "").toLowerCase();
   if (error.code === "E_SKILL_APPROVAL_REQUIRED") return "error_skill_approval_required";
+  if (error.code === "workspace_archived") return "error_space_archived";
   if (error.status === 409) return "error_conflict";
   if (error.status === 404) {
     if (reason.startsWith("group member ")) return "error_not_found_member";

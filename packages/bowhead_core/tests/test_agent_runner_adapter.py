@@ -99,6 +99,7 @@ def test_manifest_to_profile_materializes_python_sandbox_scope() -> None:
                 default_enabled=False,
                 allow=["python_sandbox"],
             ),
+            "plugins": [],
         },
     )
 
@@ -946,7 +947,7 @@ async def test_chapter_block_never_uses_the_deliverable_as_the_chapter_title() -
     """planner 约定里步级 `deliverable` 是「期望产出形态 (insight/表/章节)」——它不是章名。
 
     此前按词表猜哪些是形态词、其余当章名下发：116 先后出现 `## insight`（an observed task）、
-    `## 表+图+insight`（1.3.47）、`## 章节(表+图+关键指标)`（1.3.51 `s_bb8f798ebe34`），planner 换个写法就漏。
+    `## 表+图+insight`（1.3.47）、`## 章节(表+图+关键指标)`（1.3.51 `an observed conversation`），planner 换个写法就漏。
     2026-09-25 用户拍板：章名由写手按本章内容起；deliverable 一律只当形态下发。
     """
     registry = AgentRegistry.bootstrap()

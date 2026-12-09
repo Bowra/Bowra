@@ -316,7 +316,7 @@ test.describe("Chinese file controls", () => {
       ).toBeVisible();
       await expect(reader.getByRole("link", { name: item.session_title })).toHaveAttribute(
         "href",
-        /session=s_library_report/,
+        /\/s\/s_library_report\//,
       );
       expect(await reader.locator(".dr").evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe("0px");
       if (width >= 768) {

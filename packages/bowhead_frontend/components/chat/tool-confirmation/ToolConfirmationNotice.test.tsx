@@ -137,13 +137,13 @@ describe("ToolConfirmationNotice", () => {
     mocks.list.mockResolvedValue([summary("ttc_a", "s one", "Quarterly review")]);
     render(<ToolConfirmationNotice />);
     fireEvent.click(await screen.findByRole("button", { name: "view" }));
-    expect(mocks.push).toHaveBeenCalledWith("/?session=s%20one");
+    expect(mocks.push).toHaveBeenCalledWith("/s/s%20one/");
     expect(consumeConfirmationFocus("ttc_a")).toBe(true);
   });
 
   it("scrolls to a card already in the page instead of navigating", async () => {
     mocks.list.mockResolvedValue([summary("ttc_a", "s_one", "Quarterly review")]);
-    window.history.replaceState({}, "", "/?session=s_one");
+    window.history.replaceState({}, "", "/s/s_one/");
     const card = document.createElement("div");
     card.dataset.toolConfirmationId = "ttc_a";
     card.tabIndex = -1;

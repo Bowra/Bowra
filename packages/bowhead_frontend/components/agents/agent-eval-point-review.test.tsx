@@ -54,6 +54,9 @@ function Harness({ initial, onPoints, saved = null, onCheck }: {
   );
 }
 
+beforeEach(() => setAgentEvalAlignmentCapabilityForTest(true));
+afterEach(() => setAgentEvalAlignmentCapabilityForTest(null));
+
 describe("Coach point review on the evaluation tab", () => {
   beforeEach(() => {
     vi.mocked(previewAgentEvalPoints).mockResolvedValue({ kind: "agent_eval_point_preview", schema_version: 1, answer: null, points: [] });

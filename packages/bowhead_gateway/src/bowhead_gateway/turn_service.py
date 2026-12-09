@@ -2710,6 +2710,31 @@ def _resume_chart_projection(app: Any, *, session_id: str, workspace_id: str, te
     return actor_chart_authoring_projection(app, session_id=session_id, workspace_id=workspace_id, team_id=team_id, user_id=user_id)
 
 
+def selected_membership_import_mode(question: dict, answers: list[dict], values: list[str]) -> str | None:
+    if answers:
+        if len(answers) != 1 or answers[0].get("source") not in {"candidate", "custom"} or answers[0].get("skipped"):
+            return None
+        values = [answers[0].get("answer")]
+    if len(values) != 1 or not isinstance(values[0], str):
+        return None
+    mode = question.get("modes", {}).get(values[0])
+    return mode if mode in {"add", "sync", "remove_team", "remove_spaces", "undo_archive"} else None
+
+
+def membership_import_resume_for_clarification(req: Any) -> dict | None:
+    question = (req.resume_context or {}).get("membership_import_question")
+    if not question:
+        return None
+    mode = selected_membership_import_mode(
+        question,
+        getattr(req, "answers", None) or [],
+        getattr(req, "chosen_values", None) or [getattr(req, "chosen_value", None)],
+    )
+    if mode == "undo_archive":
+        return {**question["preview_args"], "mode": "remove_team", "cleanup_undo": True, "cleanup_archive": True}
+    return {**question["preview_args"], "mode": mode} if mode else None
+
+
 def build_resume_turn_request(
     req: Any,
     *,
@@ -2802,6 +2827,9 @@ def build_resume_turn_request(
     session_id = str(rc.get("session_id") or "")
     if not (user_text and session_id):
         return None
+    membership_resume = membership_import_resume_for_clarification(req)
+    if rc.get("membership_import_question") and membership_resume is None:
+        return None
     workspace_id = rc.get("workspace_id") or getattr(req, "workspace_id", "")
     user_id = rc.get("user_id") or getattr(req, "user_id", "")
     return TurnRequest(
@@ -2810,6 +2838,7 @@ def build_resume_turn_request(
             app, session_id=session_id, workspace_id=workspace_id, team_id=rc.get("team_id") or "", user_id=user_id
         ),
         configuration_settings_target=unrestored_settings_target(rc),
+        membership_import_resume=membership_resume,
         coach_canvas_target=unrestored_coach_canvas_target(rc),
         workspace_id=workspace_id,
         active_datarc_project=rc.get("active_datarc_project") or rc.get("datarc_workspace_id"),

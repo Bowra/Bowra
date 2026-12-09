@@ -27,13 +27,15 @@ type ObjectView = {
 };
 type State = { scope: string | null; objects: ObjectView[]; selectedKey: string | null; rememberedKey: string | null };
 const empty = (scope: string | null): State => ({ scope, objects: [], selectedKey: null, rememberedKey: null });
-const routeIdentity = (params: URLSearchParams) => JSON.stringify(readDocumentCanvasRoute(params));
+const liveRoute = () => readDocumentCanvasRoute(new URLSearchParams(window.location.search), window.location.pathname);
+const liveRouteIdentity = () => JSON.stringify(liveRoute());
 
 /** Retained view instances are independent of selection and canonical document storage. */
 export function useDocumentCanvasObjects(
   scope: DocumentCanvasScope | null,
   searchParams: URLSearchParams,
   onRoute: (mode: DocumentCanvasMode | null) => void,
+  pathname = typeof window === "undefined" ? "" : window.location.pathname,
 ) {
   const scopeKey = documentCanvasScopeKey(scope);
   const [state, setState] = useState(() => empty(scopeKey));
@@ -100,7 +102,7 @@ export function useDocumentCanvasObjects(
       });
       if (history !== "none") {
         writeDocumentCanvasRoute(object.context, mode, history);
-        consumed.current = routeIdentity(new URLSearchParams(window.location.search));
+        consumed.current = liveRouteIdentity();
       }
       return object;
     },
@@ -149,7 +151,7 @@ export function useDocumentCanvasObjects(
       });
       if (selected) {
         writeDocumentCanvasRoute(context, "editor", "replace");
-        consumed.current = routeIdentity(new URLSearchParams(window.location.search));
+        consumed.current = liveRouteIdentity();
       }
       admission.onOpened(selected);
     } catch {
@@ -171,10 +173,10 @@ export function useDocumentCanvasObjects(
       const previous = current.current;
       const object = previous.objects.find((item) => item.key === previous.rememberedKey);
       commit({ ...previous, selectedKey: null });
-      const live = readDocumentCanvasRoute(new URLSearchParams(window.location.search));
+      const live = liveRoute();
       if (object && live && documentCanvasKey(live.target) === object.key) {
         writeDocumentCanvasRoute(object.context, mode, live.mode === "editor" ? "push" : "replace");
-        consumed.current = routeIdentity(new URLSearchParams(window.location.search));
+        consumed.current = liveRouteIdentity();
       }
     },
     [commit],
@@ -197,10 +199,10 @@ export function useDocumentCanvasObjects(
         selectedKey: previous.selectedKey === key ? (replacement?.key ?? null) : previous.selectedKey,
         rememberedKey: previous.rememberedKey === key ? (replacement?.key ?? null) : previous.rememberedKey,
       });
-      const live = readDocumentCanvasRoute(new URLSearchParams(window.location.search));
+      const live = liveRoute();
       if (live && documentCanvasKey(live.target) === key) {
         writeDocumentCanvasRoute(replacement?.context ?? null, live.mode);
-        consumed.current = routeIdentity(new URLSearchParams(window.location.search));
+        consumed.current = liveRouteIdentity();
       }
       return { selectedKey: current.current.selectedKey };
     },
@@ -239,15 +241,15 @@ export function useDocumentCanvasObjects(
   }, [commit]);
   const query = searchParams.toString();
   useEffect(() => {
-    const identity = routeIdentity(new URLSearchParams(query));
+    const route = readDocumentCanvasRoute(new URLSearchParams(query), pathname);
+    const identity = JSON.stringify(route);
     if (
       !scope ||
       consumed.current === identity ||
-      routeIdentity(new URLSearchParams(window.location.search)) !== identity
+      liveRouteIdentity() !== identity
     )
       return;
     consumed.current = identity;
-    const route = readDocumentCanvasRoute(new URLSearchParams(query));
     if (route && documentCanvasMatches(route.target, scope)) {
       open(route.target.jobId, route.mode, "none");
       latest.current.onRoute(route.mode);
@@ -255,7 +257,7 @@ export function useDocumentCanvasObjects(
       commit({ ...current.current, selectedKey: null });
       latest.current.onRoute(null);
     }
-  }, [query, scopeKey, open, commit]);
+  }, [pathname, query, scopeKey, open, commit]);
   const visible = state.scope === scopeKey ? state : empty(scopeKey);
   return {
     objects: visible.objects,

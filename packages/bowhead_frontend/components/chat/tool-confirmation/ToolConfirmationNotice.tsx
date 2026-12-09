@@ -15,6 +15,7 @@
  * region, no modal, no focus trap. In a visible chat column the notice docks above
  * the composer (`ToolConfirmationNoticeSlot`); elsewhere it floats at the bottom right.
  */
+import { sessionHref } from "@/lib/session-path";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
@@ -129,7 +130,7 @@ export function ToolConfirmationNotice() {
     if (!group.sessionId) return;
     // The card mounts after the session loads; it scrolls into view and takes focus then.
     requestConfirmationFocus(id);
-    router.push(`/?session=${encodeURIComponent(group.sessionId)}`);
+    router.push(sessionHref(group.sessionId));
   };
 
   const notice = (

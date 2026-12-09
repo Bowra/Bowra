@@ -61,7 +61,9 @@ async def test_multiple_data_files_are_called_out() -> None:
     out = await _run(_ctx("t-partial-multicsv", _download(csv_count=3)))
     assert out["_partial_data"] is True
     hint = out.get("_preflight_hint") or ""
-    assert "3 个数据文件" in hint and "只读了第一个" in hint
+    assert "3 data files and only the first was read" in hint
+    # The note states which shapes return one table; it does not tell the model to split by period.
+    assert "continuous range with a breakdown" in hint
 
 
 @pytest.mark.asyncio
@@ -69,7 +71,7 @@ async def test_failed_data_items_are_called_out() -> None:
     out = await _run(_ctx("t-partial-errors", _download(csv_count=1, download_errors=[1, 2])))
     assert out["_partial_data"] is True
     hint = out.get("_preflight_hint") or ""
-    assert "2 个数据项下载失败" in hint
+    assert "2 data items failed to download" in hint
 
 
 @pytest.mark.asyncio
@@ -77,7 +79,7 @@ async def test_complete_result_says_nothing() -> None:
     """正对照：单文件、无失败项时不许出现这条提醒——天天响的提醒等于没有提醒。"""
     out = await _run(_ctx("t-partial-clean", _download(csv_count=1)))
     assert "_partial_data" not in out
-    assert "数据不完整" not in (out.get("_preflight_hint") or "")
+    assert "incomplete" not in (out.get("_preflight_hint") or "")
 
 
 @pytest.mark.asyncio

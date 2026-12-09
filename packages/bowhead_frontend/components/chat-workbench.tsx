@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionIdFromPath, setSessionPath } from "@/lib/session-path";
 import { exportHiddenSeriesFor } from "@/lib/chart/export-hidden-series";
 import { useCallback, useId, useRef, useSyncExternalStore, useState, useEffect, useLayoutEffect, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -1784,8 +1785,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   useEffect(() => {
     if (resultsWorkspaceShellEnabled) return;
     const url = new URL(window.location.href);
-    // Replace only a session already in the URL; do not add one to a clean URL (`?session=` belongs to page synchronization; see results-workspace-route).
-    if (reportSessionId && url.searchParams.has("session")) url.searchParams.set("session", reportSessionId);
+    // Replace only a session already in the URL; do not add one to a clean URL (the session path belongs to page synchronization, see results-workspace-route).
+    if (reportSessionId && sessionIdFromPath(url.pathname)) setSessionPath(url, reportSessionId);
     if (selectedTab === "report") {
       url.searchParams.delete("tab");
       url.searchParams.delete("focus");
@@ -3476,6 +3477,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             return sendAndFollow(text, attachments, draftRevision, submissionContext);
           }}
           onSteer={onSteer}
+          // A context compaction takes no instructions; the next message waits for it to finish.
+          steerUnavailablePrompt={runner.operationKind === "context_maintenance" ? tChat("compact_context_running_prompt") : null}
           onResolveDraftSubmissionProtocol={onResolveDraftSubmissionProtocol}
           onCaptureSubmissionWireSnapshot={onCaptureSubmissionWireSnapshot}
           disabled={runner.running}
@@ -3759,7 +3762,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
               />
             </div>
           ) : null}
-          {/* Batch 4b: writing progress lives in the toolbar, so `复制轮次 ID` (troubleshooting) is here;
+          {/* Batch 4b: writing progress lives in the toolbar, so `复制对话轮次 ID` (troubleshooting) is here;
               show only while writing with a turn ID available. */}
           {reportWriting && canvas.currentTurnId ? (
             <CopyTurnIdMenuItem turnId={canvas.currentTurnId} />
@@ -4693,7 +4696,7 @@ async function waitForReportView(
 
 /** Report-header `更多操作` menu item (`.ws-menu button` appearance unchanged). */
 /**
- * Appearance refresh batch 4b: `复制轮次 ID` in `更多` uses the shared copy feedback (`useCopyFeedback`, with the
+ * Appearance refresh batch 4b: `复制对话轮次 ID` in `更多` uses the shared copy feedback (`useCopyFeedback`, with the
  * manual-copy dialog when the clipboard is unavailable); the menu stays open and the item reads `已复制` in place for
  * a moment, or `复制失败` until the next attempt (polite announcement).
  */

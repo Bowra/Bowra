@@ -23,6 +23,7 @@ from bowhead_core.context_compaction import (
     CompactionSpan,
     balanced_boundaries,
     bounded_summary_request,
+    estimated_message_tokens,
     message_digest,
     select_compaction_span,
     summarized_messages,
@@ -249,6 +250,10 @@ class ContextMaintenance:
         )
         if span is None:
             return await continue_without_summary("protected_recent_messages")
+        if manual and sum(estimated_message_tokens(message) for message in request.messages[span.start : span.end]) <= output:
+            # A summary may use its whole output target, so a range no larger than that
+            # target has no assured reduction (for example, only an earlier summary).
+            return await continue_without_summary("covered_range_within_summary_budget")
         draft = summary_request(request, span, output_tokens=output)
         summary = await measure(draft, stream=False)
         if summary is None:

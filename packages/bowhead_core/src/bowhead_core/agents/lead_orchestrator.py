@@ -2599,9 +2599,10 @@ async def _gather_lead_peers(
                     name,
                 )
                 continue
-            tool_names = tuple(
-                getattr(getattr(m, "tools", None), "allow", ()) or (),
-            )
+            # Tools that arrive through a declared general Plugin (data-analysis) count too.
+            from bowhead_core.system_plugins import manifest_tool_names
+
+            tool_names = manifest_tool_names(m)
             if not tool_names:
                 # Lightweight test/legacy registry adapters may expose only a
                 # description. Derive from the executable profile rather than
@@ -7335,6 +7336,17 @@ async def _lead_loop(
             if _helper_dispatch is not None:
                 _forced_resume_calls = [_helper_dispatch]
 
+        if not _forced_resume_calls and getattr(runtime.parent_ctx, "membership_import_resume", None):
+            from bowhead_router.types import ToolCall
+
+            _forced_resume_calls = [
+                ToolCall(
+                    id="membership_import_dispatch",
+                    name="subagent_spawn",
+                    arguments={"profile": "configuration-agent", "task": user_text, "required_source_urls": [], "canvas_mode": "append"},
+                )
+            ]
+
     _lead_mark("runner_setup")
     with contextlib.suppress(Exception):  # Timing logs must never affect turn
         logger.info(
@@ -7682,6 +7694,9 @@ async def _lead_loop(
             and inv.result.get("error_kind") == "schema_invalid"
         )
     ]
+    from bowhead_core.agents.clarification_tool import membership_import_pause
+
+    _membership_question = membership_import_pause(_question_actions, tool_name="subagent_spawn")
     _reference_lead_predispatch_question = bool(
         reference_lead_input is not None
         and (reference_runtime.generation == 1 or _bounded_questions_available)
@@ -7726,7 +7741,8 @@ async def _lead_loop(
         and (reference_runtime is None or _reference_lead_predispatch_question)
         and len(_ch2_sentinels) == 1
         and (
-            (len(_question_actions) == 1 and _question_actions[0].tool_name == "clarification_ask")
+            _membership_question is not None
+            or (len(_question_actions) == 1 and _question_actions[0].tool_name == "clarification_ask")
             or (
                 reference_runtime is None
                 and reference_lead_input is None
@@ -7838,6 +7854,8 @@ async def _lead_loop(
                     _merged_fallback = _payload.get("fallback_text")
                 if _merged_clar_id is None and _payload.get("clarification_id"):
                     _merged_clar_id = _payload.get("clarification_id")
+            if _membership_question is not None:
+                _localized_questions = _merged_questions
             if _merged_clar_id is None:
                 _merged_clar_id = _gen_clarification_id(sctx.turn_id)
             _n_sentinels = len(_ch2_sentinels)
@@ -7926,6 +7944,13 @@ async def _lead_loop(
                         "tool": _merged_tool,
                     }
                     _resume_context = _clarification_resume_context(sctx, user_text, runtime.parent_ctx)
+                    if _membership_question is not None:
+                        _resume_context["membership_import_question"] = {
+                            "preview_args": _membership_question.preview_args,
+                            "modes": _membership_question.modes,
+                        }
+                        if not _bounded_question:
+                            _card_fields["kind"] = "options"
                     if _merged_clar_kind == "tool_context_select" and _n_sentinels == 1 and reference_runtime is None:
                         from bowhead_core.datarc_switch_continuation import capture_datarc_switch_call
 
@@ -7941,7 +7966,7 @@ async def _lead_loop(
                     if _bounded_question:
                         # Persist the localized questions with the card so GET
                         # /clarifications/{id} can render it (hashes use question text only).
-                        _localized_questions = await _localize_clarification_options(_merged_questions, runtime.parent_ctx)
+                        _localized_questions = _localized_questions or await _localize_clarification_options(_merged_questions, runtime.parent_ctx)
                         _card_fields["bounded_question"] = {
                             **question_worker_identity(runtime.parent_ctx),
                             "questions": _localized_questions,
@@ -7956,7 +7981,7 @@ async def _lead_loop(
                         from bowhead_core.ordinary_lead_checkpoint import OrdinaryLeadCapture
                         from bowhead_core.ordinary_lead_runtime import worker_identity
 
-                        _localized_questions = await _localize_clarification_options(_merged_questions, runtime.parent_ctx)
+                        _localized_questions = _localized_questions or await _localize_clarification_options(_merged_questions, runtime.parent_ctx)
                         _multi_select = False
                         _merged_candidates = []
                         _card_fields.update(candidates=[], multi_select=False)

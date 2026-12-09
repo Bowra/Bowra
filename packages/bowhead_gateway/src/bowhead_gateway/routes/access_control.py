@@ -15,6 +15,7 @@ from bowhead_core.resource_access import (
     canonical_permission,
     list_builtin_capability_ids,
 )
+from bowhead_core.space_governance import SpaceGovernanceError, SpaceOperation
 from bowhead_core.subagent_write_boundary import (
     TeamSubagentWriteBoundaryError,
     reject_obsolete_team_subagent_write,
@@ -287,6 +288,12 @@ async def _audit(
         )
 
 
+def _access_space_error(error: SpaceGovernanceError) -> HTTPException:
+    if error.code == "workspace_archived":
+        return HTTPException(409, {"code": error.code})
+    return HTTPException(404, "workspace not found")
+
+
 async def _assert_workspace_in_team(store: UserStore, team_id: str, workspace_id: str) -> None:
     ws_team = await store.get_workspace_team_id(workspace_id)
     if ws_team != team_id:
@@ -376,6 +383,16 @@ async def _validate_principal(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "user not found")
 
 
+async def _team_kb_file(request: Request, team_id: str, file_id: str):
+    files_store = getattr(request.app.state, "kb_files_store", None)
+    if files_store is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "kb files store not configured")
+    file = await files_store.get(file_id)
+    if file is None or getattr(file, "soft_deleted_at", None) or getattr(file, "team_id", None) != team_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "kb file not found")
+    return file
+
+
 async def _canonical_resource(
     *,
     request: Request,
@@ -399,14 +416,7 @@ async def _canonical_resource(
         await _assert_workspace_in_team(user_store, user.team_id, workspace_id)
         return "kb_scope", f"workspace:{workspace_id}"
     if resource_kind == "kb_file":
-        files_store = getattr(request.app.state, "kb_files_store", None)
-        if files_store is None:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "kb files store not configured")
-        file = await files_store.get(rid)
-        if file is None or getattr(file, "soft_deleted_at", None):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "kb file not found")
-        if getattr(file, "team_id", None) != user.team_id:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "kb file not found")
+        await _team_kb_file(request, user.team_id, rid)
         return "kb_file", rid
     if resource_kind == "skill":
         catalog = getattr(request.app.state, "skill_catalog", None)
@@ -529,11 +539,10 @@ async def create_group(
         )
     except aiosqlite.IntegrityError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, "group already exists") from exc
+    except SpaceGovernanceError as exc:
+        raise _access_space_error(exc) from exc
     except ValueError as exc:
-        code = str(exc)
-        if code == "workspace_not_in_team":
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "workspace not found") from exc
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, code or "invalid group") from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc) or "invalid group") from exc
     await _audit(
         request=request,
         store=user_store,
@@ -741,13 +750,20 @@ async def upsert_resource_grant(
     access_store: AccessControlStore = Depends(_access_store),
     user_store: UserStore = Depends(_store),
 ) -> ResourceGrantDTO:
-    resource_kind, resource_id = await _canonical_resource(
-        request=request,
-        user=user,
-        user_store=user_store,
-        kind=body.resource_kind,
-        resource_id=body.resource_id,
-    )
+    resource_workspace_id = None
+    if body.resource_kind.strip() == "kb_file":
+        resource_kind, resource_id = "kb_file", body.resource_id.strip()
+        file = await _team_kb_file(request, user.team_id, resource_id)
+        if getattr(file, "scope", None) in {"space", "workspace"}:
+            resource_workspace_id = file.scope_id
+    else:
+        resource_kind, resource_id = await _canonical_resource(
+            request=request,
+            user=user,
+            user_store=user_store,
+            kind=body.resource_kind,
+            resource_id=body.resource_id,
+        )
     _reject_obsolete_team_subagent_write(resource_kind)
     permission = canonical_permission(body.permission, resource_kind=resource_kind)
     if permission is None:
@@ -824,17 +840,22 @@ async def upsert_resource_grant(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 {"error": {"code": share_service.SkillApprovalRequiredError.code, "message": "team skill not approved"}},
             ) from None
-    grant = await access_store.create_or_update_resource_grant(
-        team_id=user.team_id,
-        resource_kind=resource_kind,
-        resource_id=resource_id,
-        principal_type=body.principal_type,
-        principal_id=body.principal_id,
-        permission=permission,
-        effect=body.effect,
-        created_by=user.id,
-        expires_at=_validate_expires_at(body.expires_at),
-    )
+    try:
+        grant = await access_store.create_or_update_resource_grant(
+            team_id=user.team_id,
+            resource_kind=resource_kind,
+            resource_id=resource_id,
+            principal_type=body.principal_type,
+            principal_id=body.principal_id,
+            permission=permission,
+            effect=body.effect,
+            created_by=user.id,
+            require_active_space=True,
+            resource_workspace_id=resource_workspace_id,
+            expires_at=_validate_expires_at(body.expires_at),
+        )
+    except SpaceGovernanceError as exc:
+        raise _access_space_error(exc) from exc
     await _audit(
         request=request,
         store=user_store,
@@ -990,6 +1011,7 @@ async def explain_permission(
         request,
         user=user,
         workspace_id=body.workspace_id,
+        operation=SpaceOperation.READ_HISTORY,
     )
     decision = await access_store.explain_decision(
         ctx,

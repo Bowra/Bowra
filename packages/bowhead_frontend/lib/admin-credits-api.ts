@@ -141,7 +141,12 @@ export interface LedgerEntry {
   id: string;
   type: "turn" | "admin_grant" | "admin_set_balance" | "period_reset" | string;
   workspace_id: string | null;
-  turn_id_short: string | null;
+  /** The Space's current name; null when the Space no longer exists. */
+  workspace_name?: string | null;
+  /** The complete reference the entry charged: a Turn ID for `turn`, otherwise the charged job's ID. */
+  reference_id: string | null;
+  /** The Session of a Turn-backed entry; null for other entries or when it could not be resolved. */
+  session_id?: string | null;
   tokens_input: number;
   tokens_output: number;
   model_usage?: Array<{

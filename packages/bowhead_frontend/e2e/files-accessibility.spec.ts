@@ -423,7 +423,7 @@ test("运行数据行显示来源会话链接", async ({ page }) => {
 
   const link = page.locator('[data-file-id="art_rows"] a.srclink');
   await expect(link).toHaveText("Q3 华东区销售分析");
-  await expect(link).toHaveAttribute("href", /session=s_q3east/);
+  await expect(link).toHaveAttribute("href", /\/s\/s_q3east\//);
 });
 
 test("删除有报告引用的文件 → 警告弹层而非普通确认", async ({ page }) => {

@@ -10,7 +10,7 @@ import { useReportAutoExport } from "./use-report-auto-export";
 describe("useReportAutoExport", () => {
   beforeEach(() => {
     toastMock.mockReset();
-    window.history.replaceState({}, "", "/?session=s_target&report=1&export=xlsx");
+    window.history.replaceState({}, "", "/s/s_target/?report=1&export=xlsx");
   });
 
   afterEach(() => {
@@ -69,7 +69,7 @@ describe("useReportAutoExport", () => {
   });
 
   it.each(["xlsx", "docx"])("opens a hydrated report and requests a single %s export", async (format) => {
-    window.history.replaceState({}, "", `/?session=s_target&report=1&export=${format}`);
+    window.history.replaceState({}, "", `/s/s_target/?report=1&export=${format}`);
     const triggerExport = vi.fn(async () => true);
 
     renderHook(() => useReportAutoExport({
@@ -88,7 +88,7 @@ describe("useReportAutoExport", () => {
   });
 
   it("consumes an unsupported format without exporting or retrying on refresh", () => {
-    window.history.replaceState({}, "", "/?session=s_target&report=1&export=exe");
+    window.history.replaceState({}, "", "/s/s_target/?report=1&export=exe");
     const triggerExport = vi.fn(async () => true);
 
     renderHook(() => useReportAutoExport({

@@ -53,7 +53,7 @@ for (const width of [412, 1440]) {
         detail: { error: { code: "artifact_representation_busy", message: "Private worker diagnostics" } },
       } }) : route.fulfill({ contentType: "application/pdf", body: previewPdf() });
     });
-    await page.goto("/?session=s_preview_busy&result=art_preview_busy&mode=preview");
+    await page.goto("/s/s_preview_busy/?result=art_preview_busy&mode=preview");
     const copy = messages.artifact_viewer;
     await expect(page.getByRole("status").filter({ hasText: copy.presentation_preview_busy })).toBeVisible();
     await expect(page.getByText(copy.presentation_preview_failed, { exact: true })).toBeHidden();

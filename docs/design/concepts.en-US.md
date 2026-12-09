@@ -57,3 +57,5 @@ Preserve `workspace:{id}`, `X-Workspace-Id`, `kb_ws_*`, and existing stored `wor
 Run `packages/bowhead_core/tests/test_workspace_datarc_namespace_guard.py` after changing naming boundaries or connection resolution.
 
 Coach proposal review groups related Agent changes or suggested tests. The Owner may expand the review to inspect differences or select individual items. Adopting tests does not run them or release an Agent. Direct Coach writes to an existing draft retain their original receipt and do not require a second adoption.
+
+**Showing identifiers.** User-facing pages show an ID complete, never a prefix or suffix of it, so the same Turn or Session reads the same everywhere; long IDs (such as IM Sessions) wrap instead of being cut. A troubleshooting surface that shows a Turn ID also shows its Session ID: Turn replay, the credit ledger and its CSV, approvals, and chat diagnostics. The interface names are **Session** and **Turn** (Chinese 会话 and 对话轮次), with labels **Session ID** and **Turn ID**.

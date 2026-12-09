@@ -9,6 +9,10 @@ import messagesZh from "@/messages/zh-CN.json";
 import { LedgerTable } from "./ledger-table";
 
 vi.mock("@/lib/admin-credits-api", () => ({ fetchUserLedger: vi.fn() }));
+vi.mock("@/lib/use-app-router", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useAppRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 
 const ledgerTypes = [
   "subagent_draft_reservation",
@@ -22,7 +26,7 @@ const entries: LedgerEntry[] = ledgerTypes.map((type, index) => ({
   id: `ledger_${index}`,
   type,
   workspace_id: null,
-  turn_id_short: null,
+  reference_id: null,
   tokens_input: 0,
   tokens_output: 0,
   delta: index === 0 ? -100 : 25,
@@ -99,4 +103,58 @@ it("shows each model and the frozen token multipliers while old rows remain read
   expect(screen.getByText("300/600/200")).toBeTruthy();
   expect(screen.getByText(/fast: 200 × 2 \+ 600 × 0.25 \+ 100 × 4/)).toBeTruthy();
   expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+});
+
+describe("complete identifiers", () => {
+  const turnEntry: LedgerEntry = {
+    ...entries[0],
+    id: "turn_entry",
+    type: "turn",
+    workspace_id: "ws_66a932057ebd",
+    workspace_name: "Sales",
+    reference_id: "t_sched_0b7d49c77d",
+    session_id: "s_sched_00b6cec8f5",
+  };
+  const draftEntry: LedgerEntry = {
+    ...entries[0],
+    id: "draft_entry",
+    type: "subagent_draft_reservation",
+    workspace_id: "ws_66a932057ebd",
+    workspace_name: null,
+    reference_id: "sadreq_3ccb09c0a1b2",
+    session_id: null,
+  };
+
+  it("shows the complete Space, Session and reference IDs and opens a Turn in Turn Replay", async () => {
+    vi.mocked(fetchUserLedger).mockResolvedValue({ items: [turnEntry, draftEntry], total: 2, page: 1, size: 50 });
+    render(
+      <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
+        <LedgerTable userId="usr_member" canOpenTurnReplay />
+      </NextIntlClientProvider>,
+    );
+
+    expect(await screen.findByRole("columnheader", { name: "会话 ID" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "关联 ID" })).toBeTruthy();
+    expect(screen.getByText("Sales")).toBeTruthy();
+    expect(screen.getAllByText("ws_66a932057ebd")).toHaveLength(2);
+    expect(screen.getByText("s_sched_00b6cec8f5")).toBeTruthy();
+    const replay = screen.getByRole("link", { name: "在对话轮次回放中打开 t_sched_0b7d49c77d" });
+    expect(replay.textContent).toBe("t_sched_0b7d49c77d");
+    expect(replay.getAttribute("href")).toContain("/admin/turns/?id=t_sched_0b7d49c77d");
+    // A job reference is shown complete but is not a Turn, so it does not open Turn Replay.
+    expect(screen.getByText("sadreq_3ccb09c0a1b2").closest("a")).toBeNull();
+  });
+
+  it("keeps a Turn reference as text for viewers who cannot open Turn Replay", async () => {
+    vi.mocked(fetchUserLedger).mockResolvedValue({ items: [turnEntry], total: 1, page: 1, size: 50 });
+    render(
+      <NextIntlClientProvider locale="en-US" messages={messagesEn}>
+        <LedgerTable userId="usr_member" />
+      </NextIntlClientProvider>,
+    );
+
+    expect(await screen.findByText("t_sched_0b7d49c77d")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Session ID" })).toBeTruthy();
+  });
 });

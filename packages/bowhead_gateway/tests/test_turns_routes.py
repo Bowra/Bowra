@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import httpx2
 import pytest
+from bowhead_core.session_store import RecentTurnRef
 from bowhead_core.terminal_effect_contract import EffectProbeEvidence
 from bowhead_core.terminal_protocol import (
     EffectAttemptContext,
@@ -218,10 +219,11 @@ async def test_v1_history_keeps_reader_reserved_marker_sequence_contiguous(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("requested_limit", [1, 200])
+@pytest.mark.parametrize(("requested_limit", "session_id"), [(1, None), (200, None), (200, "s_new")])
 async def test_list_turns_uses_canonical_team_scope_in_authenticated_mode(
     monkeypatch: pytest.MonkeyPatch,
     requested_limit: int,
+    session_id: str | None,
 ) -> None:
     user = User(
         id="u_admin",
@@ -231,14 +233,18 @@ async def test_list_turns_uses_canonical_team_scope_in_authenticated_mode(
     )
 
     class CanonicalStore:
-        async def list_recent_turn_ids(self, **kwargs):
+        async def list_recent_turns(self, **kwargs):
             assert kwargs == {
                 "workspace_ids": ["ws_a"],
                 "user_id": None,
                 "limit": max(requested_limit, 25),
                 "offset": 0,
+                "session_id": session_id,
             }
-            return ["t_hidden", "t_new"]
+            return [
+                RecentTurnRef(turn_id="t_hidden", session_id="s_hidden", user_id="u_other", workspace_id="ws_hidden"),
+                RecentTurnRef(turn_id="t_new", session_id="s_new", user_id="u_other", workspace_id="ws_a"),
+            ]
 
     class Users:
         async def get_team_role(self, user_id: str, team_id: str):
@@ -256,14 +262,18 @@ async def test_list_turns_uses_canonical_team_scope_in_authenticated_mode(
     async def current_user(_request):
         return user
 
-    async def require_access(turn_id: str, *_args, **_kwargs):
-        if turn_id == "t_hidden":
+    memos: set[int] = set()
+
+    async def require_access(_request, caller, *, session_user_id: str, workspace_id: str, operation, memo):
+        assert (caller, session_user_id, operation) == (user, "u_other", turns_routes.SpaceOperation.READ_HISTORY)
+        memos.add(id(memo))
+        if workspace_id == "ws_hidden":
             raise HTTPException(404, "turn not found")
-        return user
+        return "team_a", True
 
     monkeypatch.setattr(turns_routes, "_dev_user_fallback_enabled", lambda _request: False)
     monkeypatch.setattr(turns_routes, "_current_user", current_user)
-    monkeypatch.setattr(turns_routes, "_require_turn_access", require_access)
+    monkeypatch.setattr(turns_routes, "_require_session_read_access", require_access)
     request = SimpleNamespace(
         app=SimpleNamespace(
             state=SimpleNamespace(
@@ -273,9 +283,12 @@ async def test_list_turns_uses_canonical_team_scope_in_authenticated_mode(
         ),
     )
 
-    result = await turns_routes.list_turns(request, Response(), LegacyLog(), requested_limit)
+    result = await turns_routes.list_turns(request, Response(), LegacyLog(), requested_limit, session_id)
 
     assert result.turn_ids == ["t_new"]
+    assert [item.model_dump() for item in result.items] == [{"turn_id": "t_new", "session_id": "s_new"}]
+    # One list request shares one memo of Space-level reads across its Turns.
+    assert len(memos) == 1
 
 
 # ── Feishu 07.06 #7: Stop cascades durable plan cancellation ─────────────────

@@ -259,6 +259,56 @@ async def test_groups_grants_and_explain_routes(client, stores) -> None:
 
 
 @pytest.mark.asyncio
+async def test_archived_spaces_are_readable_for_access_review_but_rejected_for_new_grants(client, stores) -> None:
+    users, _access = stores
+    team, creator, member, workspace_id = await _seed_team_ws(users)
+    await users.create_local_workspace(team_id=team.id, name="Other Space", creator_user_id=creator.id)
+
+    async def get_file(file_id):
+        if file_id == "space-file":
+            return SimpleNamespace(team_id=team.id, scope="space", scope_id=workspace_id)
+        if file_id == "team-file":
+            return SimpleNamespace(team_id=team.id, scope="team", scope_id=team.id, workspace_id=workspace_id)
+        return None
+
+    client.app.state.kb_files_store = SimpleNamespace(get=get_file)
+    cookies = {"bowhead_jwt": _jwt(creator.id)}
+    group = {"name": "Sales reviewers", "workspace_id": workspace_id}
+    grant = {
+        "resource_kind": "kb_scope",
+        "resource_id": f"workspace:{workspace_id}",
+        "principal_type": "user",
+        "principal_id": member.id,
+        "permission": "read",
+        "effect": "allow",
+    }
+    initial = client.post("/api/v1/resource-grants", json=grant, cookies=cookies)
+    assert initial.status_code == 201, initial.text
+    assert await users.set_workspace_status(workspace_id=workspace_id, team_id=team.id, status="archived")
+    space_principal = {**grant, "resource_id": f"team:{team.id}", "principal_type": "workspace", "principal_id": workspace_id}
+    space_file = {**grant, "resource_kind": "kb_file", "resource_id": "space-file"}
+    for route, body in (("groups", group), ("resource-grants", grant), ("resource-grants", space_principal), ("resource-grants", space_file)):
+        response = client.post(f"/api/v1/{route}", json=body, cookies=cookies)
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "workspace_archived"
+
+    team_file = {**space_file, "resource_id": "team-file"}
+    assert client.post("/api/v1/resource-grants", json=team_file, cookies=cookies).status_code == 201
+
+    listed = client.get("/api/v1/resource-grants", cookies=cookies)
+    assert initial.json()["id"] in {item["id"] for item in listed.json()["items"]}
+    explanation = client.post(
+        "/api/v1/permissions/explain",
+        json={key: grant[key] for key in ("resource_kind", "resource_id", "permission")} | {"workspace_id": workspace_id},
+        cookies=cookies,
+    )
+    assert explanation.status_code == 200, explanation.text
+    assert await users.set_workspace_status(workspace_id=workspace_id, team_id=team.id, status="active")
+    assert client.post("/api/v1/groups", json=group, cookies=cookies).status_code == 201
+    assert client.post("/api/v1/resource-grants", json=space_principal, cookies=cookies).status_code == 201
+
+
+@pytest.mark.asyncio
 async def test_create_group_duplicate_returns_409(client, stores) -> None:
     users, _access = stores
     _team, creator, _member, ws_id = await _seed_team_ws(users)

@@ -8,6 +8,7 @@
  * One list per tab is shared by every surface (sidebar, Results, Files, Reports) through a small store, so a pin made
  * in Results shows in the sidebar at once without a second request.
  */
+import { sessionHref } from "@/lib/session-path";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { ApiError, apiJson, apiVoid } from "@/lib/api-client";
@@ -116,7 +117,7 @@ export function resultPinRoute(pin: ResultPin): string {
   if (pin.opens === "shared_view") return `/files/view/?file=${encodeURIComponent(pin.pin_id)}`;
   const fileId = encodeURIComponent(pin.artifact_id ?? pin.pin_id);
   if (pin.opens === "session" && pin.session_id) {
-    return `/?session=${encodeURIComponent(pin.session_id)}&result=${fileId}&mode=preview`;
+    return `${sessionHref(pin.session_id)}?result=${fileId}&mode=preview`;
   }
   return `/files/?focus=${fileId}`;
 }

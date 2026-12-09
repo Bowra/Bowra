@@ -6,7 +6,14 @@ from pathlib import Path
 
 import pytest
 from bowhead_core.agents.registry import AgentRegistry
-from bowhead_core.system_plugins import builtin_plugin, builtin_plugins, load_registry, resolve_system_plugins
+from bowhead_core.system_plugins import (
+    builtin_plugin,
+    builtin_plugins,
+    general_plugin_prompt_modules,
+    load_registry,
+    manifest_tool_names,
+    resolve_system_plugins,
+)
 from pydantic import ValidationError
 
 # The Tools every settings Plugin compiled to before the registry moved into a manifest.
@@ -194,6 +201,33 @@ def test_general_plugin_resolves_to_its_tools_without_a_skill_grant():
     tools, grants = resolve_system_plugins(["builtin:data-analysis@1"], ["web_search"], [])
     assert tools == ["web_search", "bi_schema", "bi_query", "bi_concept_resolve", "tool_list_workspaces"]
     assert grants == []
+
+
+def test_a_plugin_without_skill_grants_keeps_an_ordinary_skill_scope():
+    # A manifest without skill_grants keeps its ordinary Skill scope (None); only a Plugin that grants a Skill makes it exact.
+    tools, grants = resolve_system_plugins(["builtin:data-analysis@1"], ["skill_read", "python_exec"], None)
+    assert tools == ["skill_read", "python_exec", "bi_schema", "bi_query", "bi_concept_resolve", "tool_list_workspaces"]
+    assert grants is None
+    _, settings_grants = resolve_system_plugins(["builtin:settings-language-preferences@1"], [], None)
+    assert settings_grants
+
+
+def test_manifest_tool_names_add_the_declared_general_plugins_after_allow():
+    registry = AgentRegistry.bootstrap()
+    compute = registry.get("compute")
+    assert compute.plugins == ["builtin:data-analysis@1"]
+    tools = manifest_tool_names(compute)
+    assert tools[: len(compute.tools.allow)] == tuple(dict.fromkeys(compute.tools.allow))
+    assert {"bi_query", "bi_schema", "bi_concept_resolve", "tool_list_workspaces"} <= set(tools)
+    assert len(tools) == len(set(tools))
+    # Settings Plugins compile through resolve_system_plugins; they are not general Plugins.
+    assert "configuration_read" not in manifest_tool_names(registry.get("configuration-agent"))
+
+
+def test_general_plugin_prompt_modules_follow_the_declared_plugins():
+    assert general_plugin_prompt_modules(["builtin:data-analysis@1"]) == ("data-query-datarc-protocol@1",)
+    assert general_plugin_prompt_modules(["builtin:settings-language-preferences@1"]) == ()
+    assert general_plugin_prompt_modules([]) == ()
 
 
 # ─── Built-in Plugin selection for team Agents (tech design §6) ─────────

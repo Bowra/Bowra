@@ -146,6 +146,21 @@ const PROFILE_IGNORE: Record<string, string[] | undefined> = {
 
 const shouldStartWebServer = E2E_PROFILE !== "live";
 
+// A project's testMatch overrides the root match, so scope WebKit explicitly.
+function webkitSpecs(): string[] {
+  switch (E2E_PROFILE) {
+    case "gate":
+    case "all":
+      return CROSS_BROWSER_SPECS;
+    case "sse":
+      return CROSS_BROWSER_SPECS.filter((spec) => SSE_E2E_SPECS.includes(spec));
+    case "canvas":
+      return [...new Set(CROSS_BROWSER_SPECS.map((spec) => spec.replace(/^\*\*\/(?!canvas-cc\/)/, "**/canvas-cc/")))];
+    default:
+      return [];
+  }
+}
+
 /**
  * Playwright E2E: start Next.js dev server (mock mode), run a smoke case.
  * CI: `pnpm install`, then `pnpm exec playwright install --with-deps chromium`, then `pnpm test:e2e`.
@@ -200,7 +215,7 @@ export default defineConfig({
       // (button click unfocused, Tab skips buttons by default); green Chromium does not prove Safari usability.
       // First use needs `npx playwright install webkit`; list in CROSS_BROWSER_SPECS.
       name: "webkit-zh",
-      testMatch: CROSS_BROWSER_SPECS,
+      testMatch: webkitSpecs(),
       use: { ...devices["Desktop Safari"], locale: "zh-CN", colorScheme: "light" },
     },
     {

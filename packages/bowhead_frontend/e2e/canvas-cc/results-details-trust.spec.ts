@@ -127,7 +127,7 @@ for (const { storageTrust, completeList, trust } of [
       }
 
       surfaces.length = 0;
-      await page.goto(`/?session=${sessionId}&result=art_delivery&mode=details`);
+      await page.goto(`/s/${sessionId}/?result=art_delivery&mode=details`);
       await expect(filename).toHaveText("renamed-report.pdf", { timeout: 15_000 });
       await expect.poll(() => surfaces.filter((surface) => surface !== "changes")).toContain("explorer");
       await page.screenshot({ path: testInfo.outputPath(`${trust}-details-1280.png`) });

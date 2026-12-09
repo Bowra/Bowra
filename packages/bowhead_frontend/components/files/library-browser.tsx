@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionHref } from "@/lib/session-path";
 import { useCallback, useEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { PageTabs } from "@/components/shell/page-frame";
@@ -27,7 +28,6 @@ import {
   type LibraryFilters,
 } from "./library-filters";
 import { deriveArtifactViewerProfile } from "@/lib/artifact-viewer-profile";
-import { appPath } from "@/lib/base-path";
 import { fmtSize, type FilesTab } from "@/lib/files-taxonomy";
 import {
   FILE_LIBRARY_PATHS,
@@ -622,7 +622,7 @@ export function LibraryBrowser({
                           <>
                             {" "}
                             ·{" "}
-                            <a href={appPath("/?session=" + encodeURIComponent(item.session_id))}>
+                            <a href={sessionHref(item.session_id)}>
                               {item.session_title || f("source_session")}
                             </a>
                           </>

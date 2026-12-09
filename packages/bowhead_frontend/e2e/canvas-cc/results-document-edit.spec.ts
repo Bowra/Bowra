@@ -163,7 +163,7 @@ async function openDocument(page: Page, options: { refusal?: string } = {}) {
       started_at: "2026-11-27T00:00:00Z", ended_at: "2026-11-27T00:00:01Z", final_answer: "报告已生成",
       trace_steps: [], summary: null }],
   } }));
-  await page.goto(`/?session=${sessionId}&result=art_doc_1&mode=preview`);
+  await page.goto(`/s/${sessionId}/?result=art_doc_1&mode=preview`);
   return state;
 }
 

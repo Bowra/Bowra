@@ -1343,29 +1343,94 @@ async def test_configuration_empty_closeout_respects_the_runtime_decision_budget
     assert not settings[1] and not settings[2].proposals
 
 
-@pytest.mark.parametrize("rejected", [False, True])
-async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(settings, tmp_path, rejected):
+async def test_retry_uses_only_the_latest_substantive_request_in_the_owned_conversation():
+    from bowhead_core.configuration_agent import _membership_import_requested
+
+    lead = context()
+    lead.user_text = "再试试？ 还是使用配置智能体"
+    history = ["按 Excel 表格执行用户与空间的分配。", "继续"]
+
+    async def get_session(_):
+        return SimpleNamespace(user_id=lead.user_id, workspace_id=lead.workspace_id, deleted_at=None)
+
+    async def get_turn(_):
+        return SimpleNamespace(session_id=lead.session_id, seq=3)
+
+    async def list_history(**_):
+        return [SimpleNamespace(user_text=text) for text in history]
+
+    lead.session_store = SimpleNamespace(get_session=get_session, get_turn=get_turn, list_context_history_page=list_history)
+    assert await _membership_import_requested(lead)
+    history[-1] = "请修改空间指令。"
+    assert not await _membership_import_requested(lead)
+    lead.user_text = "请读取 Excel 附件。"
+    assert not await _membership_import_requested(lead)
+    lead.user_text = "不要按 Excel 分配成员，请修改空间指令。"
+    assert not await _membership_import_requested(lead)
+
+
+async def test_documented_file_sync_requests_require_a_ready_spreadsheet_in_the_owned_conversation():
+    from bowhead_core.configuration_agent import _membership_import_requested
+
+    lead = context()
+    spreadsheet = SimpleNamespace(workspace_id=lead.workspace_id, filename="membership.xlsx", status="ready")
+    attachments = []
+
+    async def list_attachments(**scope):
+        assert scope == {
+            "session_id": lead.session_id,
+            "user_id": lead.user_id,
+            "workspace_id": lead.workspace_id,
+            "through_turn_id": lead.turn_id,
+        }
+        return attachments
+
+    async def get_artifact(artifact_id, *, check_created_by, reject_null_owner):
+        assert artifact_id == "art_membership" and check_created_by == lead.user_id and reject_null_owner
+        return spreadsheet
+
+    lead.session_store = SimpleNamespace(list_conversation_input_attachments=list_attachments)
+    lead.artifact_store = SimpleNamespace(get=get_artifact)
+    lead.user_text = "按照已上传的这个 Excel 文件进行同步。"
+    assert not await _membership_import_requested(lead)
+    attachments.append((lead.turn_id, "art_membership"))
+    assert await _membership_import_requested(lead)
+    lead.user_text = "Synchronize using this file."
+    assert await _membership_import_requested(lead)
+    lead.user_text = "按表同步"
+    assert await _membership_import_requested(lead)
+    spreadsheet.workspace_id = "ws_other"
+    assert not await _membership_import_requested(lead)
+
+
+@pytest.mark.parametrize("case", ["model_hint", "selected_form", "non_admin"])
+async def test_membership_dispatch_corrects_model_hint_and_traces_blocks_before_invocation(settings, tmp_path, case):
+    from bowhead_core.configuration_agent import _binding
+    from bowhead_core.configuration_settings_target import AdmittedWorkspaceSettingsTarget, WorkspaceSettingsSendTarget
     from bowhead_core.tool_outcome import ToolOutcome, ToolRejection
     from bowhead_core.tool_registry import RuntimeToolAccess, ToolSpec
     from bowhead_router.types import ToolSchema
 
-    message = (
-        "The task is bound to a settings form. Start the import from chat."
-        if rejected
-        else "No membership changes were prepared. Row 76 needs a valid email address."
-    )
+    reason = {"selected_form": "membership_settings_scope", "non_admin": "membership_role_required"}.get(case)
+    message = "The membership preview could not run." if reason else "Row 76 needs a valid email address."
     calls = []
 
-    async def preview_tool(_args, _ctx):
-        calls.append(_args)
+    async def preview_tool(args, ctx):
+        assert _binding(ctx).form_id == ""
+        calls.append(args)
         return {"ok": True, "status": "no_changes", "issues": [{"line": 76, "code": "invalid_email"}]}
 
-    async def admit(_ctx):
+    async def admit(ctx):
+        form = _binding(ctx).form_id
+        if reason is None and not form:
+            return RuntimeToolAccess(frozenset({"membership_import_preview"}))
+        if case == "selected_form":
+            assert form == "workspace_i18n"
         return RuntimeToolAccess(
             frozenset(),
             ToolRejection(
                 {"ok": False, "error": "membership_access_denied", "message": message},
-                ToolOutcome("failure", "tool_request_rejected", reason="membership_settings_scope"),
+                ToolOutcome("failure", "tool_request_rejected", reason=reason or "membership_settings_scope"),
             ),
         )
 
@@ -1381,11 +1446,16 @@ async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(s
                         "profile": AGENT_NAME,
                         "task": "Review membership import.",
                         "required_source_urls": [],
+                        "configuration_form_id": "space_instructions",
                     },
                 )
             ],
         ),
-        LLMResponse(content="", tool_calls=[ToolCall(id="preview", name="membership_import_preview", arguments={})]),
+        *(
+            [LLMResponse(content="", tool_calls=[ToolCall(id="preview", name="membership_import_preview", arguments={})])]
+            if case != "selected_form"
+            else []
+        ),
         LLMResponse(content="", tool_calls=[ToolCall(id="finish", name=TOOL_SUBMIT, arguments={"message": message})]),
     ]
     providers = ProviderRegistry()
@@ -1402,7 +1472,7 @@ async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(s
             schema=ToolSchema(name="membership_import_preview", description="Review a membership import.", input_schema={"type": "object"}),
             handler=preview_tool,
             allowed_for_roles=frozenset({"analyst"}),
-            runtime_access=admit if rejected else None,
+            runtime_access=admit,
         )
     )
     lead = context()
@@ -1413,6 +1483,25 @@ async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(s
     lead.workspace_id = fixture.workspace_id
     lead.turn_id = fixture.turn_id
     lead.access_control_store = AccessControlStore(fixture.db_path)
+    lead.user_text = "请按 Excel 对照表执行用户与空间分配。"
+    if case == "selected_form":
+
+        async def recheck():
+            pass
+
+        lead.configuration_settings_target = AdmittedWorkspaceSettingsTarget(
+            WorkspaceSettingsSendTarget(
+                form_id="workspace_i18n",
+                user_id=lead.user_id,
+                team_id=lead.team_id,
+                workspace_id=lead.workspace_id,
+                edit_generation=0,
+                saved_ready=True,
+                pending_writes=0,
+                unconfirmed_fields=[],
+            ),
+            recheck,
+        )
     runner = SubagentRunner(router=router, tool_registry=registry, team_subagent_store=fixture.users)
     lead.subagent_runner = runner
 
@@ -1422,13 +1511,21 @@ async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(s
     assert result.ok and result.final_answer == message
     events = lead.parent_bus.snapshot()
     assert not any(event.event_type == "config.lite_propose" for event in events)
-    assert calls == ([] if rejected else [{}])
-    if rejected:
-        assert all(tool.name != "membership_import_preview" for request in adapter.requests for tool in request.tools)
-        assert any(message in str(item.content) for request in adapter.requests for item in request.messages if item.role == "tool")
-        step = next(event.payload for event in events if event.event_type == "step_done" and event.payload.get("call_id") == "preview")
-        tool = next(event.payload for event in events if event.event_type == "tool_result" and event.payload.get("call_id") == "preview")
-        assert step["error"]["code"] == tool["failure_code"] == "tool_request_rejected"
-        assert step["error"]["diagnostics"] == tool["diagnostics"]
-        assert tool["diagnostics"]["safe_detail"] == "reason=membership_settings_scope"
-        assert message not in str(tool)
+    assert calls == ([] if reason else [{}])
+    assert any(tool.name == "membership_import_preview" for request in adapter.requests for tool in request.tools) is (reason is None)
+    notices = [event.payload for event in events if event.event_type == "configuration.membership_dispatch"]
+    assert any(item["outcome"] == "form_hint_ignored" for item in notices) is (case != "selected_form")
+    blocks = [item for item in notices if item["outcome"] == "tools_blocked"]
+    if reason:
+        assert [(item["reason"], item["tools"]) for item in blocks] == [(reason, ["membership_import_preview"])]
+        first_peer_request = next(
+            event.payload["seq"] for event in events if event.event_type == "llm.call_started" and event.payload.get("profile") == AGENT_NAME
+        )
+        assert blocks[0]["seq"] < first_peer_request
+        if case == "selected_form":
+            assert not any(event.payload.get("tool_name") == "membership_import_preview" for event in events)
+        else:
+            step = next(event.payload for event in events if event.event_type == "step_done" and event.payload.get("call_id") == "preview")
+            assert step["error"]["diagnostics"]["safe_detail"] == "reason=membership_role_required"
+    else:
+        assert blocks == []

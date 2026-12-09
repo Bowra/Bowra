@@ -29,7 +29,7 @@ category: analysis
 
 - "同比 / YoY" → NL 里写「同比」（vs 去年同期）
 - "环比 / QoQ / MoM / WoW" → NL 里写「环比」（vs 上一周期）
-- "同环比"（两者都要）→ 2 条 query：`["<metric> <time> 同比", "<metric> <time> 环比"]`
+- "同环比"（两者都要）→ one query: `["<metric> <time> 同比 环比"]` returns both comparison values and both change rates in one table
 - 用户没说 → 默认同比
 
 ## ⭐ datarc 原生时间语法（本 SOP 的地基，禁拆）
@@ -73,19 +73,17 @@ bi_query(queries=[
 **首选路径** (透明 + 用户公式可对齐, 见 framework §0.45 G4):
 
 ```
-bi_query(queries=[
-  "<time> <metric> 按<主维度>",        # 当期
-  "<上期time> <metric> 按<主维度>",    # 上期
-])
-→ python_exec(code="from period_growth import compare_growth ...")  # 同期对齐 + delta + 排名
+bi_query(queries=["<time> <metric> 按<主维度> 每月 同比"])  # 一条：本期各月 + `同比<metric>` 列（上年同月）+ 变化率
+→ python_exec(code="from period_growth import compare_growth ...")  # 读这张表：同期对齐 + delta + 排名
 → add_chart(data_artifact_id=<growth.csv>, hint="rank",
                    title="<metric> 同比归因 Top 10")
 ```
 
 ⚠ 本期没走完（年初至今 / 当月未完）时，上期**必须是同一时段**，不能拿去年全年比。两期对齐、
 剔除没过完的月份这两件事交给 `compare_growth` 做（见下「增长排名」），别手写 `groupby().sum()` 再相除。
+一条同比查询已经带了上年同月，不必再单独查上期。
 
-**Fallback 路径** (用户没明示 + budget 紧)——一条原生语法直接要分维度同比:
+**Fallback 路径** (用户没明示 + budget 紧，不需要逐月对齐)——同一种原生语法不分月，直接要整段的分维度同比:
 
 ```
 bi_query(queries=["<time> <metric> 按<主维度> 同比"])
@@ -97,7 +95,8 @@ bi_query(queries=["<time> <metric> 按<主维度> 同比"])
 
 ```python
 from period_growth import compare_growth
-r = compare_growth([df_本期年, df_上年], value="<metric 列>", period="<期间列>", group="<主维度列>", top_n=<N>)
+r = compare_growth(df_同比, value="<metric 列>", period="<期间列>", group="<主维度列>", top_n=<N>)
+# df_同比 = 一条「… 每月 同比」查询的表
 print(r.summary)                          # 口径与结论事实：照它写结论
 r.table.to_csv("growth.csv", index=False) # add_chart 用；「增长率」列 column_types={"增长率": "percent_fraction"}
 ```

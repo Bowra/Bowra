@@ -63,7 +63,7 @@ def test_fallback_prompt_keeps_contract_and_body() -> None:
     assert "INPUTS[key]['path']" in prompt, "python_sandbox 载入段（inputs 唯一取法）不见了"
     assert "AnalysisPayload" in prompt
     assert "G2 Reality Check" in prompt
-    assert "G4.5 Derivation" in prompt
+    assert "Datarc queries follow the Data query protocol in this prompt" in prompt
     # The old hard BOOT mandate removed by chat-truth must not return.
     assert "## 🔴 BOOT 铁律 (BEFORE ANY ANALYSIS, 不准跳)" not in prompt
     assert "第 1 个 tool call 必须是" not in prompt
@@ -74,7 +74,6 @@ def test_compute_preserves_source_selection_and_optional_tool_boundaries() -> No
     assert "Use the source the user requested" in prompt
     assert "verified supplied source material" in prompt
     assert "absence of attachments does not select Datarc" in prompt
-    assert "This section applies only to Datarc queries" in prompt
     assert "report the gap instead of guessing fields or inventing a call" in prompt
     assert "`python_sandbox` Skill is authorized" in prompt
     assert "use another authorized computation Tool or report the missing capability" in prompt
@@ -101,11 +100,22 @@ def test_fallback_whitelist_matches_manifest_allow() -> None:
     动作在兜底路上无声失效」。whitelist 是过滤器不是注册器，缺集才是问题，多集不是。
     """
     from bowhead_core.agents.registry import AgentRegistry
+    from bowhead_core.system_plugins import manifest_tool_names
 
-    allow = set(AgentRegistry.bootstrap().get("compute").tools.allow)
+    allow = set(manifest_tool_names(AgentRegistry.bootstrap().get("compute")))
     fallback = set(get_compute_profile().tool_whitelist)
     missing = sorted(allow - fallback - {"bi_fetch_rows"})  # bi_fetch_rows is hidden and belongs in neither set.
     assert not missing, f"兜底 profile 少了 manifest 允许的工具，prompt 教的动作会静默失效: {missing}"
+
+
+def test_fallback_matches_manifest_plugin_prompt_modules() -> None:
+    """compute.md defers Datarc rules to the Data query protocol, so the fallback profile carries the same module."""
+    from bowhead_core.agents.agent_runner_adapter import manifest_to_profile
+    from bowhead_core.agents.registry import AgentRegistry
+
+    manifest_profile = manifest_to_profile(AgentRegistry.bootstrap().get("compute"))
+    assert manifest_profile.plugin_prompt_modules == ("data-query-datarc-protocol@1",)
+    assert get_compute_profile().plugin_prompt_modules == manifest_profile.plugin_prompt_modules
 
 
 def test_fallback_survives_unreadable_compute_md(monkeypatch) -> None:

@@ -1555,11 +1555,11 @@ def test_large_result_tables_leave_room_for_the_answer_and_full_result_link() ->
     tables = [
         {"kind": "table", "data": {"columns": ["A", "B", "C", "D"], "rows": [["明" * 160] * 4] * 10}} for _ in range(renderer.MAX_TABLES_PER_CARD)
     ]
-    card = renderer.answer_card("分析完成。", artifacts=tables, locale="zh-CN", result_url="https://bowhead.example/portal/?session=s_result")
+    card = renderer.answer_card("分析完成。", artifacts=tables, locale="zh-CN", result_url="https://bowhead.example/portal/s/s_result/")
     assert renderer.card_request_bytes(card) <= renderer.MAX_CARD_BODY_BYTES
     assert 0 < sum(element["tag"] == "table" for element in card["elements"]) < len(tables)
     output = json.dumps(card, ensure_ascii=False)
-    assert "分析完成。" in output and "[查看完整结果](https://bowhead.example/portal/?session=s_result)" in output
+    assert "分析完成。" in output and "[查看完整结果](https://bowhead.example/portal/s/s_result/)" in output
 
 
 def test_answer_card_preserves_the_data_of_a_chart_without_a_native_mapping() -> None:
@@ -3180,9 +3180,7 @@ async def test_feishu_delivers_published_office_files_and_falls_back_per_file(
     assert len(fallback) == 3
     for message, artifact_id in zip(fallback, ("art_upload_fails", "art_reply_fails", "art_large"), strict=True):
         assert message["message_id"] == "om_msg"
-        assert f"https://example.com/nested/bowhead/?session={result['session_id']}&result={artifact_id}&mode=preview" in json.dumps(
-            message["content"]
-        )
+        assert f"https://example.com/nested/bowhead/s/{result['session_id']}/?result={artifact_id}&mode=preview" in json.dumps(message["content"])
     assert _answer_cards(fixture.fake_client)
     link = await fixture.feishu_store.get_turn_link(result["turn_id"])
     assert link is not None and sorted(link.meta["result_files"].values()) == ["fallback"] * 3 + ["sent"] * 5
@@ -4958,7 +4956,7 @@ async def test_clarification_updates_task_card_or_uses_scoped_fallback(tmp_path,
         assert [item["content"] for item in content["body"]["elements"] if item["tag"] == "markdown"] == ["Which letter should we use?"]
         buttons = [item for item in content["body"]["elements"] if item["tag"] == "button"]
         value = buttons[1]["behaviors"][0]["value"]
-        assert buttons[-1]["behaviors"][0]["default_url"].startswith("https://bowhead.example/customer/bowhead/?session=")
+        assert buttons[-1]["behaviors"][0]["default_url"].startswith("https://bowhead.example/customer/bowhead/s/")
     else:
         if delivery == "group":
             [record] = client.ephemeral_cards
@@ -4978,7 +4976,7 @@ async def test_clarification_updates_task_card_or_uses_scoped_fallback(tmp_path,
         assert question_text == (["Which letters fit your task?"] if delivery in {"patch", "web"} else [])
         if not question_text:
             assert content["header"]["title"]["content"] == "Choose an option"
-        assert buttons[-1]["url"].startswith("https://bowhead.example/customer/bowhead/?session=")
+        assert buttons[-1]["url"].startswith("https://bowhead.example/customer/bowhead/s/")
         if delivery == "web":
             assert all("value" not in button for button in buttons)
             value = None
@@ -5005,7 +5003,7 @@ def test_clarification_dropdown_uses_choice_placeholder():
         allowed_open_id="ou_user",
         locale="zh-CN",
         native_selector=True,
-        web_url="https://bowhead.example/?session=s_test",
+        web_url="https://bowhead.example/s/s_test/",
     )
 
     [selector_row, web_row] = card["elements"]
@@ -5179,7 +5177,7 @@ async def test_team_messages_reuse_the_localized_feishu_session(tmp_path, monkey
     assert "这是最终答案" in json.dumps(card_updates[-1][1], ensure_ascii=False)
     elements = card_updates[-1][1]["body"]["elements"]
     assert any(element["tag"] == "chart" for element in elements)
-    assert elements[-1]["content"] == f"[查看完整结果](https://bowhead.example/portal/?session={request.session_id})"
+    assert elements[-1]["content"] == f"[查看完整结果](https://bowhead.example/portal/s/{request.session_id}/)"
     second = copy.deepcopy(first)
     second["event"]["message"]["content"] = json.dumps({"text": "再看看上个月"})
     second["header"]["event_id"] = "evt_2"

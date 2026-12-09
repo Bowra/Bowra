@@ -134,17 +134,19 @@ def _system_registry() -> Any:
 def system_agent_definition(name: str) -> dict[str, Any] | None:
     """A definition-like view of a system Agent for ``agent_resources``.
 
-    System manifests list Tools directly; a Tool that belongs to a general built-in Plugin counts as
-    coming from it (Capability Center tech design §7, option C). Internal parts are left out.
+    System manifests list Tools directly or declare a general built-in Plugin; a Tool that belongs to
+    a general built-in Plugin counts as coming from it (Capability Center tech design §7, option C).
+    Internal parts are left out.
     """
     from bowhead_core.agents._generated.tool_kinds import USER_VISIBLE_TOOLS
     from bowhead_core.resource_disable import attribute_system_tools, runtime_tool_name
+    from bowhead_core.system_plugins import manifest_tool_names
 
     try:
         manifest = _system_registry().get(name)
     except (KeyError, ValueError):
         return None
-    provenance = attribute_system_tools(runtime_tool_name(tool) for tool in manifest.tools.allow)
+    provenance = attribute_system_tools(runtime_tool_name(tool) for tool in manifest_tool_names(manifest))
     return {
         "builtin_plugin_ids": [f"builtin:{plugin.id}" for plugin in provenance.plugins],
         "tool_refs": [tool for tool in provenance.direct_tools if tool in USER_VISIBLE_TOOLS],

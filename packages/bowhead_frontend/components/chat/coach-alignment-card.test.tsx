@@ -117,6 +117,9 @@ function render(locale: "en-US" | "zh-CN" = "en-US") {
   return renderIntl(<CoachAlignmentCards turnId={TURN} sessionId={SESSION} />, { locale });
 }
 
+beforeEach(() => setAgentEvalAlignmentCapabilityForTest(true));
+afterEach(() => setAgentEvalAlignmentCapabilityForTest(null));
+
 describe("Coach alignment question card", () => {
   const sent: string[] = [];
   let unsubscribe: () => void = () => undefined;

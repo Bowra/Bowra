@@ -77,24 +77,7 @@ export function PinnedAttachmentsStrip({ sessionId, refreshKey = 0 }: Props) {
   }
 
   return (
-    <div
-      className="v2-pinned-strip"
-      style={{
-        display: "flex",
-        alignItems: "center",
-        // ψ-G r2: alignContent (not alignItems) controls multi-row cross-axis
-        // gap; keeps single-row center alignment (Eng review P1-6).
-        alignContent: "flex-start",
-        gap: 6,
-        padding: "6px 10px",
-        flexWrap: "wrap",
-        background: "var(--c-surface-subtle, var(--c-surface))",
-        // ψ-G r2: scroll when many pinned (54 pin case); iOS momentum scroll.
-        maxHeight: 120,
-        overflowY: "auto",
-        WebkitOverflowScrolling: "touch",
-      }}
-    >
+    <div className="v2-pinned-strip">
       <button
         type="button"
         onClick={() => setCollapsed((v) => !v)}

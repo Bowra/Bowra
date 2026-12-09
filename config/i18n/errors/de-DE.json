@@ -634,7 +634,7 @@
   "workspace_access_denied": "Sie haben keinen Zugriff mehr auf diesen Space. Kehren Sie zur Space-Liste zurück oder wenden Sie sich an eine Space-Administration.",
   "workspace_admin_or_creator_required": "Nur die erstellende Person der Ressource, eine Space-Administration oder eine Team-Administration kann dies tun.",
   "workspace_admin_required": "Nur eine Space- oder Team-Administration kann diese Aktion ausführen.",
-  "workspace_archived": "Dieser Space ist archiviert. Sie können den Verlauf ansehen, aber keine neuen Nachrichten senden.",
+  "workspace_archived": "Dieser Space ist archiviert und schreibgeschützt. Stellen Sie ihn wieder her, bevor Sie Einstellungen ändern oder neue Nachrichten senden.",
   "workspace_member_not_found": "Dieses Mitglied gehört nicht mehr zum aktuellen Space. Aktualisieren Sie die Mitgliederliste des Space.",
   "workspace_member_role_required": "Ihr Konto hat nur Lesezugriff. Bitten Sie eine Space-Administration um Mitgliedszugriff.",
   "workspace_not_found": "Dieser Space wurde nicht gefunden. Er ist möglicherweise archiviert oder gehört nicht zum aktuellen Team. Aktualisieren Sie die Space-Liste.",

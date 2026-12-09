@@ -70,6 +70,9 @@ import {
   applyPeerAgentAttribution,
   applyPeerName,
   applyPeerProse,
+  applyThinkingDelta,
+  applyThinkingWithdrawn,
+  callParagraphBreak,
   applyPeerProseKey,
   applyPeerProseWithdrawn,
   applyPeerRestart,
@@ -110,6 +113,7 @@ import { readTrialAttribution } from "./agent-trial";
 import type {
   EmojiAckEvent,
   NarrativeDeltaEvent,
+  ThinkingDeltaEvent,
   StepDoneEvent,
   StepListCardCreatedEvent,
   StepListCardFinalizedEvent,
@@ -146,6 +150,10 @@ interface NarrativeCursor {
   segId: string;
   seq: number;
   active: boolean;
+  /** The model call that wrote the segment's latest text (`narrative.delta.trace_call_id`). */
+  callId?: string;
+  /** The segment's text so far, last two characters: enough to tell whether a later call needs a paragraph break. */
+  tail?: string;
 }
 
 function applyAgentAttribution(
@@ -308,6 +316,10 @@ export function dispatchToTurnStore(
       if (withdrawal.parentAgentId) {
         applyPeerProseWithdrawn(turnId, withdrawal.parentAgentId, withdrawal.partialAnswerChars);
       }
+      // A Router restart (no `reason`) also drops the reasoning the call streamed; the new attempt reasons anew.
+      // The final-answer gate's withdrawal leaves it: that reasoning led to the reply it sent back.
+      const restartedCall = typeof payload.trace_call_id === "string" ? payload.trace_call_id : "";
+      if (restartedCall && !withdrawal.reason) applyThinkingWithdrawn(turnId, restartedCall, withdrawal.parentAgentId ?? undefined);
       // Narrative characters apply whatever the scope: a reference primary streams Lead
       // narrative from a helper-scoped stream; an ordinary helper reports zero.
       if (withdrawal.narrativeChars > 0) {
@@ -911,7 +923,8 @@ export function dispatchToTurnStore(
         // peer prose (caught by golden replay tests).
         if (shouldSkipAppliedSeq(cardId, payload)) return true;
         const delta = typeof payload.delta === "string" ? payload.delta : "";
-        if (delta) applyPeerProse(cardId, parentAgentId, delta, options?.frameBatchedText === true);
+        const callId = typeof payload.trace_call_id === "string" && payload.trace_call_id ? payload.trace_call_id : undefined;
+        if (delta) applyPeerProse(cardId, parentAgentId, delta, options?.frameBatchedText === true, callId);
         return true;
       }
       return false;
@@ -972,6 +985,21 @@ export function dispatchToTurnStore(
       return true;
     }
 
+    case "thinking.delta": {
+      // A model call's reasoning: Lead's as a beat, a helper's (`parent_agent_id`) under its group.
+      if (!cardId) return false;
+      if (shouldSkipAppliedSeq(cardId, payload)) return true;
+      const ev = payload as unknown as ThinkingDeltaEvent;
+      const peerId = typeof ev.parent_agent_id === "string" && ev.parent_agent_id ? ev.parent_agent_id : undefined;
+      const callId = typeof ev.trace_call_id === "string" && ev.trace_call_id ? ev.trace_call_id : undefined;
+      const delta = typeof ev.delta === "string" ? ev.delta : "";
+      const elapsedMs = typeof ev.elapsed_ms === "number" && Number.isFinite(ev.elapsed_ms) && ev.elapsed_ms >= 0 ? ev.elapsed_ms : 0;
+      const opened = applyThinkingDelta({ turnId: cardId, peerId, callId, delta, elapsedMs, done: ev.done === true, frameBatched: options?.frameBatchedText === true });
+      // The call's text starts a new segment below its reasoning.
+      if (opened) _invalidateNarrativeSeg(cardId);
+      return true;
+    }
+
     case "narrative.delta": {
       // Phase 1.6 G3 — Lead's voice prose chunk. Route by card_id (== turn_id).
       if (!cardId) return false;
@@ -983,7 +1011,15 @@ export function dispatchToTurnStore(
       // final_answer / clarification_required clear the cursor so the
       // next narrative.delta opens a fresh segment (tech-design §2.2).
       const segId = _currentNarrativeSeg(ev.card_id);
-      applyNarrativeAppend({ turnId: ev.card_id, text: ev.delta, segId, frameBatched: options?.frameBatchedText === true });
+      // A segment can span model calls (a call that ends without a step, e.g. at a harness check): the later
+      // call's text starts a new paragraph instead of running on from the earlier one.
+      const cursor = _narrativeCursor.get(ev.card_id);
+      const callId = typeof ev.trace_call_id === "string" && ev.trace_call_id ? ev.trace_call_id : undefined;
+      const tail = cursor?.tail ?? "";
+      const text =
+        callId && cursor?.callId && callId !== cursor.callId && tail.trim() ? callParagraphBreak(tail, ev.delta) + ev.delta : ev.delta;
+      if (cursor) _narrativeCursor.set(ev.card_id, { ...cursor, callId: callId ?? cursor.callId, tail: (tail + text).slice(-2) });
+      applyNarrativeAppend({ turnId: ev.card_id, text, segId, frameBatched: options?.frameBatchedText === true });
       return true;
     }
 

@@ -138,7 +138,7 @@ async function openSharedReport(page: Page) {
   await page.route("**/api/v1/memory/snapshot", (r) => r.fulfill(json({ items: [] })));
   await page.route("**/api/v1/metrics/event", (r) => r.fulfill(json({ ok: true })));
   await page.addInitScript(() => { window.localStorage.setItem("bowhead.feature.results_workspace", "1"); });
-  await page.goto("/?session=s_shared");
+  await page.goto("/s/s_shared/");
   await expect(page.locator(".citation-num--numbered")).toHaveCount(3, { timeout: 20_000 });
 }
 

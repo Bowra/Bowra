@@ -47,6 +47,10 @@ const RETIRED = {
     系统智能体: "内置智能体",
     "MCP 工具": "连接的工具",
     已导入操作: "已导入工具",
+    // Turn and Session naming (terminology §4.1): one page name and complete-ID labels.
+    回合重放: "对话轮次回放",
+    复制轮次: "复制对话轮次",
+    本轮追踪: "运行追踪",
   },
   "en-US": {
     "Skills and Workflows": "Skills",
@@ -78,6 +82,9 @@ const RETIRED = {
     "MCP Tool": "Connection Tool",
     "imported operations": "imported tools",
     "operations imported": "tools imported",
+    // Turn and Session naming (terminology §4.1).
+    "Turn Replay": "Turn replay",
+    "turn id": "Turn ID",
   },
 } as const;
 

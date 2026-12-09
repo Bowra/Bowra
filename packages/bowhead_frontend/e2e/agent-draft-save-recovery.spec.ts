@@ -45,7 +45,7 @@ for (const width of [412, 1440]) {
       }
       await route.fulfill({ json: saved });
     });
-    await page.goto("/?session=s_browser&agent_draft=sad_browser");
+    await page.goto("/s/s_browser/?agent_draft=sad_browser");
     if (width === 412) await mobileEditorTab(page).click();
     // D4: the Canvas draft saves itself; a newer edit made during a save is saved next.
     const name = page.getByRole("textbox", { name: "工作说明", exact: true });
@@ -70,7 +70,7 @@ for (const width of [412, 1440]) {
       url.searchParams.set("session", "s_next");
       window.history.pushState(null, "", url);
     });
-    await expect(page).toHaveURL(/session=s_next/);
+    await expect(page).toHaveURL(/\/s\/s_next\//);
     await expect(page).not.toHaveURL(/agent_draft=/);
     await expect(name).toHaveCount(0);
     expect(saved.definition.system_prompt).toBe("latest-edit");

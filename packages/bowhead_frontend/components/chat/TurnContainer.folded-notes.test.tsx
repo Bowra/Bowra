@@ -33,7 +33,7 @@ function runner(over: Partial<TurnRunnerState> = {}): TurnRunnerState {
     user: "哪家门店营业额最高",
     intent: null, complexity: null, chips: [], answer: "", artifact: null, source: null, summary: null,
     traceSteps: [], turnId: LIVE, sessionId: "s_1", sessionTitle: null, running: true, started: true,
-    messages: [], userAttachments: [], thinking: "", thinkingLength: 0, lastThinkingHintAttachedAt: "",
+    messages: [], userAttachments: [],
     clarifications: [], createToolOpen: null, subagentCreatorOpen: null, solidifyOpen: null, plan: null,
     ...over,
   } as TurnRunnerState;

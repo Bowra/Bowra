@@ -95,9 +95,7 @@ def test_previous_routine_delivery_strings_render_unchanged_in_zh_cn() -> None:
     assert im_interface_message("scheduled_run_completed", "zh-CN", name="日报") == "日报 已完成"
     assert im_interface_message("scheduled_email_subject", "zh-CN", name="日报") == "[Bowhead 定时任务] 日报"
     assert im_interface_message("scheduled_email_job", "zh-CN", name="日报") == "任务: 日报"
-    assert im_interface_message("scheduled_email_view_result", "zh-CN", url="https://b.example/?session=s_1") == (
-        "查看完整结果: https://b.example/?session=s_1"
-    )
+    assert im_interface_message("scheduled_email_view_result", "zh-CN", url="https://b.example/s/s_1/") == ("查看完整结果: https://b.example/s/s_1/")
 
 
 @pytest.mark.parametrize("locale", ["de-DE", "fr-FR"])
@@ -658,11 +656,11 @@ class _Entries:
 @pytest.mark.parametrize(
     ("locale", "subject", "lines"),
     [
-        ("zh-CN", "[Bowhead 定时任务] 日报", ["任务: 日报", "", "日报 已完成", "", "查看完整结果: https://b.example/?session=s_1", "", "— Bowhead"]),
+        ("zh-CN", "[Bowhead 定时任务] 日报", ["任务: 日报", "", "日报 已完成", "", "查看完整结果: https://b.example/s/s_1/", "", "— Bowhead"]),
         (
             "en-US",
             "[Bowhead routine] 日报",
-            ["Routine: 日报", "", "日报 completed", "", "View the full result: https://b.example/?session=s_1", "", "— Bowhead"],
+            ["Routine: 日报", "", "日报 completed", "", "View the full result: https://b.example/s/s_1/", "", "— Bowhead"],
         ),
     ],
 )

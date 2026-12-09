@@ -73,7 +73,7 @@ for (const width of [412, 1440]) {
     expect(sentBody.attachments).toEqual(refs.map((ref) => ref.fileId));
     expect(streams).toBe(1);
     await expect(page.getByText(/^解析 (first\.docx|second\.pptx)$/)).toHaveCount(0);
-    await expect(page).toHaveURL(new RegExp(`session=${sessionId}`));
+    await expect(page).toHaveURL(new RegExp(`/s/${sessionId}/`));
 
     await page.reload();
     await expect(page.getByText(answer, { exact: true })).toBeVisible();

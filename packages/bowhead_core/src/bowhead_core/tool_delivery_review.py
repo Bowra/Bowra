@@ -40,6 +40,24 @@ FINAL_REPLY_REVIEW_FACT = (
     "before the review is withdrawn from the user's view and has to be written again. This applies only when you are ready "
     "to answer, not while work remains."
 )
+# docs/sprints/helper-return-review-2026-12-08/spike.md: a helper learned that a failed call makes the delivery review
+# required only when its return was refused, then wrote the whole payload again (34% of first returns on 116 over 30
+# days, 23% for a missing review). Stating only that a review is needed (1.8.47) removed the missing reviews on 116, but
+# the first review then broke the issue rules (`disclosed` for a lasting failure, `recovered` for a changed retry,
+# process rules as fulfilled requirements). With the issue resolutions and the requirement rule, deepseek-flash's first
+# return passed validate_delivery_review in 48 of 54 replays, against 14 of 39 with the 1.8.47 text (§9). The requirement
+# sentence states the general case; the expected clause before it states the requested-failure exception. Repeating that
+# exception in the sentence made changed retries come back as recovered (5 of 12 valid, against 24 of 24).
+RETURN_REVIEW_FACT = (
+    "A call in this run failed (review_context.failed_calls). {tool} is accepted only when {field}.delivery_review lists "
+    "every failed call of this run exactly once in issues, each with one resolution: recovered (a later call of the same "
+    "Tool with identical arguments succeeded; cite it), covered (a changed alternative succeeded; cite it and explain), "
+    "expected (the user explicitly asked for this failure: a fulfilled requirement with expected_outcome failure cites this "
+    "call ID, and so does the issue), or unfulfilled (it stays unresolved and its requirement stays unfulfilled). disclosed is "
+    "only for review_context.visual_disclosures. Requirements are the requested results, not process rules; each fulfilled "
+    "one cites at least one ID of a successful call of this run (review_context.successful_calls, or calls that succeed "
+    "after this note). A return without a valid review is refused and has to be sent again in full."
+)
 _REQUIRED_GAP_GUIDANCE = (
     "A missing required result remains unfulfilled even when its absence is correctly disclosed. "
     "Keep the original requested outcome as the requirement; never replace it with explaining why it is missing. "
@@ -48,9 +66,9 @@ _REQUIRED_GAP_GUIDANCE = (
 # Regression check N1 (docs/sprints/partial-delegation-review-2026-11-15): a helper that delivered most of the work
 # and stated a gap returns a partial spawn. It is evidence for what it delivered, never for its own gaps.
 _CITABLE_DELEGATION_GUIDANCE = (
-    "A failed_calls entry marked citable is a helper that delivered part of the work and listed what it did not complete: "
-    "cite it only for requirements it delivered, list each of its unfulfilled items as an unfulfilled requirement, and resolve "
-    "its issue as unfulfilled. "
+    "A failed_calls entry marked citable is a helper that delivered part of the work and declared the rest unfinished. Its "
+    "unfulfilled lists the missing items when the helper's review named them; when it is empty, its summary and caveats state them. "
+    "Cite it only for requirements it delivered, list each missing item as an unfulfilled requirement, and resolve its issue as unfulfilled. "
 )
 _MAX_GAPS = 8
 _MAX_GAP_CHARS = 300
@@ -180,15 +198,17 @@ def delegation_gaps(inv: Any) -> list[str]:
 def named_delivery_gaps(review: Any, invocations: Sequence[Any]) -> list[str]:
     """Gaps an incomplete accepted review can name in place of the generic notice.
 
-    Only when every issue left unfulfilled is a citable delegation, or none is: an unfulfilled failed
-    call may have an unknown effect (a send that may have happened), which "not completed" would misstate.
+    Only when every issue left unfulfilled is a citable delegation or a built-in reading call, or none is:
+    any other unfulfilled failed call may have an unknown effect (a send that may have happened), which
+    "not completed" would misstate. A failed read changed nothing.
     """
+    from bowhead_core.tool_category import reads_only
+
     if not isinstance(review, dict) or not isinstance(review.get("issues"), list):
         return []
-    citable = {inv.call_id for inv in invocations if is_citable_delegation(inv)}
+    named = {inv.call_id for inv in invocations if is_citable_delegation(inv) or reads_only(inv.tool_name)}
     if any(
-        isinstance(issue, dict) and issue.get("resolution") == "unfulfilled" and str(issue.get("call_id")) not in citable
-        for issue in review["issues"]
+        isinstance(issue, dict) and issue.get("resolution") == "unfulfilled" and str(issue.get("call_id")) not in named for issue in review["issues"]
     ):
         return []
     return reviewed_gaps(review)
@@ -231,6 +251,22 @@ def final_reply_review_note(invocations: Sequence[Any], *, review_tool: str) -> 
     import json
 
     return FINAL_REPLY_REVIEW_FACT.format(tool=review_tool) + " review_context: " + json.dumps(_review_call_context(invocations), ensure_ascii=False)
+
+
+def return_review_note(invocations: Sequence[Any], *, tool: str, field: str) -> str:
+    """The runtime note after a helper's batch that added a failed call: its return now needs the review.
+
+    It states the fact and gives ``review_context``, the evidence IDs the review cites (the same context a refusal
+    gives). It is a turn-local note (``runtime_notes.RETURN_REVIEW_NOTE_NAME``), never a Tool result.
+    """
+    import json
+
+    return RETURN_REVIEW_FACT.format(tool=tool, field=field) + " review_context: " + json.dumps(_review_call_context(invocations), ensure_ascii=False)
+
+
+def adds_reviewed_failure(batch: Sequence[Any], *, terminal_tool: str) -> bool:
+    """Whether this batch added a failed call the review must account for; a refused return already carries the context."""
+    return any(inv.tool_name != terminal_tool for inv in failed_calls(batch).values())
 
 
 def _review_work_guidance(*, closeout_only: bool, ask_tool: str | None) -> str:
@@ -588,7 +624,9 @@ def terminal_review_schema(schema: Any, payload_field: str) -> Any:
         properties["completion"] = {
             "type": "string",
             "enum": ["complete", "partial"],
-            "description": "Use partial whenever a required result is missing or unverified, even if every Tool succeeded. Explaining the gap does not fulfill it. Disclose what is missing and any needed material in the answer. Optional caveats alone do not make delivery partial. Use delivery_review to record unfulfilled requirements; never invent failed calls.",
+            "description": "Use partial whenever a required result is missing or unverified, even if every Tool succeeded. Explaining the gap does not fulfill it. Disclose what is missing and any needed material in the answer. Optional caveats alone do not make delivery partial. Use delivery_review to record unfulfilled requirements; never invent failed calls."
+            " A partial return names its gaps in delivery_review (requirements with status unfulfilled); Lead names those to the user"
+            " and may cite the rest of the delivery. Without a review, Lead reads your summary and caveats to find what is missing.",
         }
     review_properties: dict[str, Any] = {
         "requirements": {"type": "array", "description": _DELIVERY_SCOPE_GUIDANCE, "items": item},

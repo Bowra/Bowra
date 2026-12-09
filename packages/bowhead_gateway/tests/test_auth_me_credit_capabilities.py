@@ -91,6 +91,32 @@ async def test_auth_me_returns_email_verification_state(app_ctx, monkeypatch, em
 
 
 @pytest.mark.integration
+async def test_onboarding_counts_active_spaces_in_the_current_team(app_ctx) -> None:
+    app, store = app_ctx
+    await _seed_team_and_user(store)
+    owner = "u_credit_admin"
+    archived = await store.create_local_workspace(team_id="team_a", name="Old Space", creator_user_id=owner)
+    assert await store.set_workspace_status(workspace_id=archived, team_id="team_a", status="archived")
+    other = await store.create_team(name="Other Team")
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute(
+            "INSERT INTO team_members(id,user_id,team_id,role,status,created_at) VALUES (?,?,?,?,?,?)",
+            ("om_other", owner, other.id, "member", "active", _now()),
+        )
+        await db.commit()
+    await store.create_local_workspace(team_id=other.id, name="Other Space", creator_user_id=owner)
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://gw") as client:
+        client.cookies.set("bowhead_jwt", _jwt(owner))
+        identity = (await client.get("/api/v1/auth/me")).json()
+        onboarding = (await client.get("/api/v1/auth/onboarding-status")).json()
+        assert identity["workspace_count"] == onboarding["workspace_count"] == 0
+        assert identity["needs_onboarding"] and onboarding["next_step"] == "add_workspace"
+        await store.create_local_workspace(team_id="team_a", name="New Space", creator_user_id=owner)
+        assert (await client.get("/api/v1/auth/me")).json()["workspace_count"] == 1
+        assert (await client.get("/api/v1/auth/onboarding-status")).json()["next_step"] == "invite_members"
+
+
+@pytest.mark.integration
 async def test_auth_me_returns_credit_capabilities_for_team_admin(app_ctx) -> None:
     app, store = app_ctx
     await _seed_team_and_user(store)

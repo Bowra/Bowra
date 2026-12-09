@@ -10,12 +10,16 @@ import base64
 import hashlib
 import json
 import logging
+from datetime import UTC, datetime
 from typing import Any, Literal
 
+import aiosqlite
+from bowhead_core.space_deletion import request_space_deletion, space_deletion_eligibility
 from bowhead_core.space_governance import (
     SpaceGovernanceError,
     normalize_space_name,
 )
+from bowhead_core.sqlite_domain_runtime import connect
 from bowhead_core.user_store import User, UserStore
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -28,10 +32,13 @@ logger = logging.getLogger(__name__)
 
 _ERROR_HTTP_STATUS = {
     "workspace_not_found": 404,
+    "workspace_deletion_unavailable": 503,
     "not_team_admin": 403,
     "not_workspace_admin": 403,
     "workspace_archived": 409,
     "workspace_not_archived": 409,
+    "workspace_deletion_pending": 409,
+    "workspace_archive_retention": 409,
     "last_active_space": 409,
     "restore_admin_required": 409,
     "recovery_admin_not_active": 422,
@@ -203,6 +210,7 @@ class RestoreSpaceBody(RevisionBody):
 
 @router.get("")
 async def list_team_spaces(
+    request: Request,
     status: Literal["active", "archived", "all"] = "active",
     q: str | None = Query(None, max_length=120),
     page_size: int = Query(50, ge=1, le=100),
@@ -211,9 +219,64 @@ async def list_team_spaces(
     store: UserStore = Depends(_store),
 ) -> dict[str, Any]:
     try:
-        return await list_team_spaces_page(store, team_id=caller.team_id, user_id=caller.id, status=status, q=q, page_size=page_size, cursor=cursor)
+        page = await list_team_spaces_page(store, team_id=caller.team_id, user_id=caller.id, status=status, q=q, page_size=page_size, cursor=cursor)
+        await annotate_space_deletion(request.app, store, caller.team_id, page["items"])
+        return page
     except SpaceGovernanceError as exc:
         _raise_space_error(exc)
+
+
+def space_deletion_worker(app):
+    return getattr(app.state, "space_deletion_worker", None) if getattr(app.state, "space_deletion_admission_enabled", False) else None
+
+
+async def annotate_space_deletion(app, store: UserStore, team_id: str, rows: list[dict]) -> None:
+    if not rows or not getattr(app.state, "space_deletion_worker", None):
+        return
+    by_id = {row["workspace_id"]: row for row in rows}
+    enabled = space_deletion_worker(app) is not None
+    now = datetime.now(UTC)
+    async with (
+        connect(store.db_path) as db,
+        db.execute(
+            "SELECT w.id,w.status,a.archived_at,j.state,j.next_attempt_at,j.retry_code,j.failure_json,j.plan_sealed FROM workspaces w "
+            "LEFT JOIN space_archive_clock a ON a.workspace_id=w.id LEFT JOIN space_deletion_jobs j ON j.workspace_id=w.id "
+            "WHERE w.team_id=? AND w.id IN (SELECT value FROM json_each(?))",
+            (team_id, json.dumps(list(by_id))),
+        ) as cursor,
+    ):
+        for space_id, status, archived_at, state, retry_at, retry_code, failure, sealed in await cursor.fetchall():
+            row = by_id[space_id]
+            if failure:
+                row["deletion_failure"] = json.loads(failure)
+            if state in {"pending", "running"}:
+                row["deletion_pending"] = failure is None
+                row["deletion_retrying"] = retry_at is not None
+                row["deletion_restore_blocked"] = failure is not None and bool(sealed)
+                if retry_at:
+                    row["deletion_retry"] = {"code": retry_code or "workspace_deletion_cleanup_retry", "next_attempt_at": retry_at}
+            if status == "archived":
+                row["archived_at"] = archived_at
+                try:
+                    eligible_at = space_deletion_eligibility(status, archived_at, now)
+                except SpaceGovernanceError as exc:
+                    row["deletion_eligible_at"] = (exc.details or {}).get("eligible_at")
+                else:
+                    row["deletion_eligible_at"] = eligible_at.isoformat()
+                    if enabled:
+                        row["can_permanently_delete"] = True
+
+
+async def submit_space_deletion(
+    app, store: UserStore, *, team_id: str, workspace_id: str, actor_id: str, conn: aiosqlite.Connection | None = None
+) -> str:
+    worker = space_deletion_worker(app)
+    if worker is None:
+        raise SpaceGovernanceError("workspace_deletion_unavailable")
+    result = await request_space_deletion(store, team_id=team_id, workspace_id=workspace_id, actor_id=actor_id, conn=conn)
+    if conn is None and result != "completed":
+        worker.wake()
+    return result
 
 
 async def list_team_spaces_page(
@@ -387,3 +450,14 @@ async def restore_team_space(
         workspace_id=workspace_id,
     )
     return workspace
+
+
+@router.post("/{workspace_id}/permanent-delete", status_code=202, dependencies=[Depends(require_not_readonly)])
+async def permanently_delete_team_space(
+    workspace_id: str, request: Request, caller: User = Depends(_current_user), store: UserStore = Depends(_store)
+) -> dict[str, str]:
+    try:
+        status = await submit_space_deletion(request.app, store, team_id=caller.team_id, workspace_id=workspace_id, actor_id=caller.id)
+    except SpaceGovernanceError as exc:
+        _raise_space_error(exc)
+    return {"status": status}

@@ -20,7 +20,7 @@ async function open(page: Page, width = 1440) {
   await page.setViewportSize({ width, height: 900 });
   await mockAuthedApp(page);
   await rememberResultsOpen(page, [SESSION]);
-  await page.goto(`/?session=${SESSION}`);
+  await page.goto(`/s/${SESSION}/`);
   await expect(page.locator("textarea").first()).toBeVisible({ timeout: 15_000 });
   // Composer locked until draft read completes (attachments unavailable); wait until editable.
   await expect(page.locator("textarea").first()).toBeEditable({ timeout: 15_000 });

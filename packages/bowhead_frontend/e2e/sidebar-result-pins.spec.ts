@@ -82,7 +82,7 @@ test("pinned results show with their icons and open in their conversation's Resu
   expect(iconBox && titleBox && Math.abs(iconBox.y - titleBox.y) < titleBox.height).toBe(true);
 
   await fileRow.locator(".unified-work-item-main").click();
-  await expect(page).toHaveURL(/\?session=s_pinned&result=art_v3file&mode=preview/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/s\/s_pinned\/\?result=art_v3file&mode=preview/, { timeout: 30_000 });
 });
 
 test("a pinned upload without a conversation opens in Files", async ({ page }) => {
@@ -160,10 +160,10 @@ test.describe("opening a pin in its conversation", () => {
     await mockPinnedConversation(page);
     await page.goto("/");
     await page.locator("[data-result-pin='file:art_soft_a'] .unified-work-item-main").click();
-    await expect(page).toHaveURL(/session=s_soft&result=art_soft_a/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/s\/s_soft\/\?result=art_soft_a/, { timeout: 30_000 });
     await expect(page.getByText("Pinned file A body").first()).toBeVisible({ timeout: 30_000 });
     await page.locator("[data-result-pin='file:art_soft_b'] .unified-work-item-main").click();
-    await expect(page).toHaveURL(/session=s_soft&result=art_soft_b/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/s\/s_soft\/\?result=art_soft_b/, { timeout: 30_000 });
     await expect(page.getByText("Pinned file B body").first()).toBeVisible({ timeout: 30_000 });
   });
 });

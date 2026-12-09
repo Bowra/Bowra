@@ -136,7 +136,7 @@ export function ProductShell({
     return {
       groups: registeredSessions.groups,
       // The list status travels with the rows: without it the sidebar read a page-supplied list as settled and showed
-      // "No sessions yet" on every route that registers sessions (116 cold load of /?session=…); only /reports/,
+      // "No sessions yet" on every route that registers sessions (116 cold load of /s/<id>/); only /reports/,
       // which registers none, showed the skeleton.
       loading: registeredSessions.loading,
       error: registeredSessions.error,

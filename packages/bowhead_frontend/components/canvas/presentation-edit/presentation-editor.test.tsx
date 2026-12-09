@@ -412,7 +412,7 @@ describe("PresentationEditor", () => {
     fireEvent.click(hit);
     expect(screen.getByTestId("tool-confirmation-notice-slot")).toBeInTheDocument();
     const clean = vi.fn();
-    expect(appNavigationAllowed("/?session=s_other", clean)).toBe(true);
+    expect(appNavigationAllowed("/s/s_other/", clean)).toBe(true);
 
     fireEvent.keyDown(hit, { key: "Enter" });
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
@@ -421,7 +421,7 @@ describe("PresentationEditor", () => {
     expect(unload.defaultPrevented).toBe(true);
 
     const proceed = vi.fn();
-    expect(appNavigationAllowed("/?session=s_other", proceed)).toBe(false);
+    expect(appNavigationAllowed("/s/s_other/", proceed)).toBe(false);
     // The guard says 「退出编辑」 and counts the changes (design §13.7).
     let guard = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog", { name: /leave_guard_title/ }));
     expect(guard).toHaveTextContent('leave_guard_body:{"count":1,"filename":"季度复盘.pptx"}');
@@ -430,7 +430,7 @@ describe("PresentationEditor", () => {
     expect(proceed).not.toHaveBeenCalled();
     expect(screen.getByText(/pending_count:\{"count":1\}/)).toBeInTheDocument();
 
-    expect(appNavigationAllowed("/?session=s_other", proceed)).toBe(false);
+    expect(appNavigationAllowed("/s/s_other/", proceed)).toBe(false);
     guard = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog", { name: /leave_guard_title/ }));
     fireEvent.click(within(guard).getByRole("button", { name: "leave_guard_confirm" }));
     await waitFor(() => expect(proceed).toHaveBeenCalledTimes(1));

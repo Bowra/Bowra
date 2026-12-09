@@ -21,6 +21,7 @@ import aiosqlite
 
 from bowhead_core._db import open_pooled_read_ctx, open_shared_ctx, repeat_when_authority_busy, run_sqlite_authority_write
 from bowhead_core.local_directory import GroupRule
+from bowhead_core.space_governance import SpaceGovernanceError
 from bowhead_core.sqlite_domain_runtime import connect as diagnostic_connect
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active, require_domain_schema
 from bowhead_core.subagent_write_boundary import (
@@ -740,6 +741,8 @@ class AccessControlStore:
         effect: str = "allow",
         created_by: str | None = None,
         expires_at: str | None = None,
+        require_active_space: bool = False,
+        resource_workspace_id: str | None = None,
         subagent_transaction_token: SubagentTransactionToken | None = None,
     ) -> ResourceGrantRecord:
         resource_kind = resource_kind.strip()
@@ -767,6 +770,13 @@ class AccessControlStore:
         async with diagnostic_connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
+            if require_active_space:
+                if principal_type == "workspace":
+                    await self._assert_workspace_in_team_conn(db, principal_id, team_id)
+                if resource_kind == "kb_scope" and resource_id.startswith("workspace:"):
+                    resource_workspace_id = resource_id.split(":", 1)[1]
+                if resource_workspace_id is not None:
+                    await self._assert_workspace_in_team_conn(db, resource_workspace_id, team_id)
             async with db.execute(
                 "SELECT id FROM resource_grants WHERE team_id=? AND resource_kind=? "
                 "AND resource_id=? AND principal_type=? AND principal_id=? "
@@ -1754,12 +1764,14 @@ class AccessControlStore:
         team_id: str,
     ) -> None:
         async with db.execute(
-            "SELECT 1 FROM workspaces WHERE id=? AND team_id=? AND status='active'",
+            "SELECT status FROM workspaces WHERE id=? AND team_id=?",
             (workspace_id, team_id),
         ) as cur:
-            if await cur.fetchone():
-                return
-        raise ValueError("workspace_not_in_team")
+            row = await cur.fetchone()
+        if row is None:
+            raise SpaceGovernanceError("workspace_not_in_team")
+        if row[0] != "active":
+            raise SpaceGovernanceError("workspace_archived")
 
     async def _assert_workspace_member_conn(
         self,

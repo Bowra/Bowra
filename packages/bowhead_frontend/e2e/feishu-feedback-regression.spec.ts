@@ -196,7 +196,7 @@ test.describe("Feishu feedback regression dogfood", () => {
       }));
     });
 
-    await page.goto("/?session=sess_shared_real&report=1");
+    await page.goto("/s/sess_shared_real/?report=1");
 
     await expect(page.getByText("Shared report body")).toBeVisible();
     // Report-view tabs follow UI language (since 9ba363385, zh-CN says “数据”).
@@ -264,28 +264,28 @@ test.describe("Feishu feedback regression dogfood", () => {
       }));
     });
 
-    await page.goto("/?session=sess_owner_report");
+    await page.goto("/s/sess_owner_report/");
     await expect(page.getByText("Owner report body")).toBeVisible();
     await expect(page.locator(".v2-workspace")).not.toHaveClass(/canvas-maxed/);
 
     await page.evaluate(() => {
-      window.history.pushState(null, "", "/?session=sess_owner_report&report=1");
+      window.history.pushState(null, "", "/s/sess_owner_report/?report=1");
     });
-    await expect(page).toHaveURL(/\?session=sess_owner_report&report=1$/);
+    await expect(page).toHaveURL(/\/s\/sess_owner_report\/\?report=1$/);
     await expect(page.locator(".v2-workspace")).toHaveClass(/canvas-maxed/);
 
     await page.goBack();
-    await expect(page).toHaveURL(/\?session=sess_owner_report$/);
+    await expect(page).toHaveURL(/\/s\/sess_owner_report\/$/);
     await expect(page.locator(".v2-workspace")).not.toHaveClass(/canvas-maxed/);
 
     await page.evaluate(() => {
-      window.history.pushState(null, "", "/?session=sess_owner_report&report=1");
+      window.history.pushState(null, "", "/s/sess_owner_report/?report=1");
     });
     await expect(page.locator(".v2-workspace")).toHaveClass(/canvas-maxed/);
 
     await page.reload();
     await expect(page.getByText("Owner report body")).toBeVisible();
-    await expect(page).toHaveURL(/\?session=sess_owner_report&report=1$/);
+    await expect(page).toHaveURL(/\/s\/sess_owner_report\/\?report=1$/);
   });
 
   test("shared report source panel uses report-scoped preview/download and chart can switch line to bar", async ({ page }) => {

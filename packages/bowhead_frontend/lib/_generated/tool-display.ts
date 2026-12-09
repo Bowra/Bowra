@@ -602,6 +602,13 @@ export const TOOL_DISPLAY: Record<string, GeneratedToolDisplay> = {
     kind: "tool",
     risk: "read",
   },
+  load_team_tools: {
+    label: { "zh-CN": "加载团队工具", "en-US": "Load team tools", "de-DE": "Team-Tools laden", "fr-FR": "Charger les outils d’équipe", "es-ES": "Cargar herramientas del equipo" },
+    blurb: { "zh-CN": "按名称加载团队连接的服务提供的工具，供下一步调用。", "en-US": "Load tools from the team's connected services by name so the next step can call them.", "de-DE": "Tools der verbundenen Dienste des Teams nach Namen laden, damit der nächste Schritt sie aufrufen kann.", "fr-FR": "Charger par leur nom les outils des services connectés de l’équipe pour que l’étape suivante puisse les appeler.", "es-ES": "Cargar por nombre herramientas de los servicios conectados del equipo para que el siguiente paso pueda llamarlas." },
+    sigil: "⤓",
+    category: "orchestrate",
+    kind: "part",
+  },
   plan_propose: {
     label: { "zh-CN": "提出计划", "en-US": "Propose a plan", "de-DE": "Plan vorschlagen", "fr-FR": "Proposer un plan", "es-ES": "Proponer un plan" },
     blurb: { "zh-CN": "把多步任务拆成计划，交给你确认。", "en-US": "Split a multi-step task into a plan for you to confirm.", "de-DE": "Eine mehrstufige Aufgabe in einen Plan zur Bestätigung aufteilen.", "fr-FR": "Découper une tâche en plusieurs étapes en un plan à confirmer.", "es-ES": "Dividir una tarea de varios pasos en un plan para que lo confirmes." },

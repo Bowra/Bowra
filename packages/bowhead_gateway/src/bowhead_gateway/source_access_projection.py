@@ -61,31 +61,55 @@ def _project_legacy_chat_failures(
     payloads: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Keep older persisted private model text and raw dispatch errors off browser surfaces."""
-    narrative_run: list[int] = []
-    # An `llm.stream_restarted` with narrative characters withdraws code points counted on the
-    # original deltas, so those deltas must reach the viewer unchanged. Only Turns
-    # recorded after restarts existed carry them, and their narrative never holds
-    # inline reasoning: the Router separates it before Lead streams.
-    narrative_withdrawn = any(
-        event_type == "llm.stream_restarted" and stream_restart_narrative_chars(payloads[index]) for index, (event_type, _) in enumerate(events)
-    )
+    text_run: list[int] = []
+    # An `llm.stream_restarted` withdraws code points counted on the original deltas
+    # (`discarded_narrative_chars` for Lead text, `discarded_partial_answer_chars` for a
+    # helper's), so those deltas must reach the viewer unchanged. Only Turns recorded
+    # after restarts existed carry them, and their text never holds a leading `<think>`
+    # block: the Router separates it before the text streams.
+    withdrawn = {
+        "narrative.delta": any(
+            event_type == "llm.stream_restarted" and stream_restart_narrative_chars(payloads[index]) for index, (event_type, _) in enumerate(events)
+        ),
+        "partial_answer": any(
+            event_type == "llm.stream_restarted"
+            and type(payloads[index].get("discarded_partial_answer_chars")) is int
+            and payloads[index]["discarded_partial_answer_chars"] > 0
+            for index, (event_type, _) in enumerate(events)
+        ),
+    }
+    # Model calls whose provider returned reasoning separately (their timing follows their text).
+    reasoning_calls = {
+        payloads[index].get("trace_call_id")
+        for index, (event_type, _) in enumerate(events)
+        if event_type == "llm.call_timing" and type(payloads[index].get("thinking_chars")) is int and payloads[index]["thinking_chars"] > 0
+    }
+    reasoning_calls.discard(None)
 
-    def flush_narrative() -> None:
-        if not narrative_run:
+    def run_key(index: int) -> tuple[str, Any, Any]:
+        payload = payloads[index]
+        return events[index][0], payload.get("trace_call_id"), payload.get("parent_agent_id")
+
+    def flush_text() -> None:
+        if not text_run:
             return
-        original = "".join(str(payloads[index].get("delta") or "") for index in narrative_run)
-        visible, _ = split_inline_reasoning(original)
-        if visible != original and not narrative_withdrawn:
-            for index in narrative_run:
+        kind, call_id, _ = run_key(text_run[0])
+        original = "".join(str(payloads[index].get("delta") or "") for index in text_run)
+        visible, _ = split_inline_reasoning(original, provider_reasoning=call_id in reasoning_calls)
+        if visible != original and not withdrawn[kind]:
+            for index in text_run:
                 payloads[index]["delta"] = ""
-            payloads[narrative_run[-1]]["delta"] = visible
-        narrative_run.clear()
+            payloads[text_run[-1]]["delta"] = visible
+        text_run.clear()
 
     for index, (event_type, _) in enumerate(events):
-        if event_type == "narrative.delta":
-            narrative_run.append(index)
+        if event_type in withdrawn:
+            # One model call's text at a time: the reasoning evidence belongs to a call.
+            if text_run and run_key(text_run[-1]) != run_key(index):
+                flush_text()
+            text_run.append(index)
             continue
-        flush_narrative()
+        flush_text()
         payload = payloads[index]
         if event_type not in {"step_done", "tool_result"} or payload.get("tool_name") != "subagent_spawn":
             continue
@@ -104,7 +128,7 @@ def _project_legacy_chat_failures(
             payload["error"] = message
         else:
             payload["error"] = {"type": "reference_dispatch_blocked", "message_zh": message, "is_transient": False}
-    flush_narrative()
+    flush_text()
     return payloads
 
 

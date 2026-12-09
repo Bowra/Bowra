@@ -6,21 +6,22 @@
  * A failure ChatCard: eyebrow "This turn didn't finish", a title saying what happened (mapped from the
  * reason code, never guessed), a body explaining the next step and screened provider facts,
  * collapsed technical details and "Copy diagnostic information", and exactly one primary recovery action chosen by the backend's
- * `recovery_action` (D5). Reason codes and turn ids never appear on the page; they go into the copied text.
+ * `recovery_action` (D5). Reason codes stay off the page and go into the copied text; the Turn and Session IDs show in the
+ * technical details and go into the copied text, the Session taken from the conversation page.
  * The title is announced once when the card appears (`live="off"` for replayed history).
  */
 
 import { Copy, Play, Plus, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import { clarificationFailureCondition, clarificationFailureStage } from "@/lib/clarification-failure-stage";
-import { copyDiagnostics } from "@/components/error-notice";
+import { copyDiagnostics, DiagnosticSessionContext } from "@/components/error-notice";
 import { ChatCard, type ChatCardAction } from "@/components/ui/card";
 import { normalizeReasonCode, type ReasonCode } from "@/lib/error-messages";
 import { formatTime, getCurrentLocale } from "@/lib/locale";
 import type { ErrorDiagnostics } from "@/lib/error-presentation";
-import { normalizeErrorDiagnostics } from "@/lib/error-presentation";
+import { normalizeErrorDiagnostics, withDiagnosticSession } from "@/lib/error-presentation";
 import { chooseFailureCardAction, type RecoveryAction } from "@/lib/turn-feedback";
 import { toast } from "@/lib/use-toast";
 
@@ -28,7 +29,7 @@ interface Props {
   kind: ReasonCode;
   /** Eyebrow override. Defaults to "This turn didn't finish" (documents: "The document didn't finish"). */
   header?: string;
-  /** Stable turn correlation id — goes into diagnostics (copy), not onto the page. */
+  /** Stable turn correlation id — shown in the technical details and copied with the diagnostics. */
   turnId?: string;
   /** Authenticated diagnostics published once for this terminal failure. */
   diagnostics?: ErrorDiagnostics;
@@ -127,16 +128,21 @@ function modelFailureGroup(
   return undefined;
 }
 
-/** Failed-turn diagnostics: the server-published facts plus this turn's id; minimal facts from the code otherwise. */
+/**
+ * Failed-turn diagnostics: the server-published facts plus this turn's id and the conversation's Session;
+ * minimal facts from the code otherwise.
+ */
 function bannerDiagnostics(
   published: ErrorDiagnostics | undefined,
   code: string,
   turnId: string | undefined,
+  sessionId: string | null,
 ): ErrorDiagnostics | undefined {
   const base = published ?? { schemaVersion: 1, disclosure: "authenticated", code };
   const withCode = { ...base, code: base.code ?? code };
   const withTurn = turnId && !base.turnId ? { ...withCode, turnId } : withCode;
-  return normalizeErrorDiagnostics(withTurn) ?? normalizeErrorDiagnostics(base);
+  const bundle = normalizeErrorDiagnostics(withTurn) ?? normalizeErrorDiagnostics(base);
+  return bundle ? withDiagnosticSession(bundle, sessionId) : undefined;
 }
 
 /** Observation time in the interface language's clock. `getCurrentLocale()` rather than `useLocale()`: the banner
@@ -173,6 +179,7 @@ export function FinalFailBanner({
   const t = useTranslations("chat");
   const tCard = useTranslations("chat_card");
   const tReasons = useTranslations("error_messages.reasons");
+  const pageSessionId = useContext(DiagnosticSessionContext);
   const normalizedKind = normalizeReasonCode(kind);
   const modelFailure = normalizedKind.startsWith("llm_");
   const group = normalizedKind in FAILURE_GROUPS
@@ -206,7 +213,7 @@ export function FinalFailBanner({
   const location = modelFailure
     ? t("failure_card.location_model")
     : t("failure_card.location_chat");
-  const copyBundle = bannerDiagnostics(safeDiagnostics, normalizedKind, turnId);
+  const copyBundle = bannerDiagnostics(safeDiagnostics, normalizedKind, turnId, pageSessionId);
   const clarificationStage = clarificationFailureStage(normalizedKind, copyBundle);
   const clarificationCondition = clarificationFailureCondition(normalizedKind, copyBundle);
   const action = recoveryAction

@@ -31,6 +31,10 @@ _INFRASTRUCTURE = {
     "account_deletion_rows",
     "account_deletion_objects",
     "account_protocol_erasure_receipts",
+    "space_archive_clock",
+    "space_deletion_jobs",
+    "space_deletion_objects",
+    "space_deletion_rows",
 }
 # These fields identify a containing object. `source_*`, `derived_from`,
 # `parent_turn_id` and creator fields intentionally do not propagate ownership.

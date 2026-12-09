@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIntl } from "@/__tests__/intl-render";
 import { ApiError } from "@/lib/api-client";
 import { markAgentEvalPointGoodAnswer, previewAgentEvalPoints, type AgentEvalPoint } from "@/lib/agents-api";
+import { setAgentEvalAlignmentCapabilityForTest } from "@/lib/use-agent-eval-alignment-capability";
 import { EvalCasePoints } from "./agent-eval-points";
 
 const modelAccess = vi.hoisted(() => ({ canConfigure: false }));
@@ -60,6 +61,9 @@ function renderPoints(props: Partial<Parameters<typeof EvalCasePoints>[0]> = {})
   );
   return onChange;
 }
+
+beforeEach(() => setAgentEvalAlignmentCapabilityForTest(true));
+afterEach(() => setAgentEvalAlignmentCapabilityForTest(null));
 
 describe("EvalCasePoints", () => {
   beforeEach(() => {

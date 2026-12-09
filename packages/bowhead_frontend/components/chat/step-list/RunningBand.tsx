@@ -42,7 +42,7 @@ import { useTranslations } from "next-intl";
 
 import { useIsConfirmationRequester } from "@/components/chat/tool-confirmation/ToolConfirmationCard";
 import { turnElapsedMs } from "@/lib/turn-elapsed";
-import type { ModelRetryStatus, PeerTerminal } from "@/lib/turn-store";
+import type { ModelRetryStatus, PeerThinking, PeerTerminal } from "@/lib/turn-store";
 import type { AgentProgress } from "@/lib/types";
 
 import { agentDisplayName } from "./agent-meta";
@@ -50,6 +50,9 @@ import { useContextActivities } from "./ContextActivity";
 import { collaborationTopicState, useCollaborationTrace } from "./collaboration-trace-state";
 import { buildBandModel, type PeerIdentity } from "./running-band-model";
 import { activeHelperCount, buildRunGroups } from "./run-groups";
+import { formatElapsed } from "./format-elapsed";
+
+export { formatElapsed };
 import { useFoldedNotes } from "./folded-notes";
 import { RunStyleSwitcher } from "./RunStyleSwitcher";
 import { RunStyleView } from "./RunStyles";
@@ -142,21 +145,7 @@ export function useThrottledText(value: string, ownerKey: string, ms = MIN_DWELL
   return shown;
 }
 
-/**
- * "3 分 25 秒" / "18 秒": plain language, not `205.4s`.
- *
- * ⚠Use i18n, not Chinese string assembly here. The previous hardcoded "秒 / 分" rendered
- * `3 分 25 秒` in en-US, the site's sole user-visible copy bypassing next-intl.
- */
 type BandT = ReturnType<typeof useTranslations<"step_list">>;
-
-export function formatElapsed(ms: number, t: BandT): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  if (total < 60) return t("band_elapsed_sec", { count: total });
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return s === 0 ? t("band_elapsed_min", { m }) : t("band_elapsed_min_sec", { m, s });
-}
 
 /**
  * `runner.startedAt` is epoch ms (not Date); align the signature with real data rather than wrapping at call sites.
@@ -227,6 +216,9 @@ export interface RunningBandProps extends PeerIdentity {
   peerTerminalById?: Record<string, PeerTerminal>;
   /** turn-store `peerProse`: the sole destination for peer prose after hiding the running ledger. */
   peerProse?: Record<string, string>;
+  /** turn-store `peerThinking`: a helper whose latest model output is reasoning shows its newest reasoning line
+   *  where its prose would show (in-Turn output spike §3). */
+  peerThinking?: Record<string, PeerThinking>;
   /** turn-store `peerTasks`: names a helper dispatched without a spawn row (plan path). */
   peerTasks?: Record<string, string>;
   /** Turn start (epoch ms, like `runner.startedAt`), for the disclosure timer. */
@@ -298,12 +290,22 @@ export const PROGRESS_QUIET_MS = 60_000;
 export function RunningBand({
   steps, running, startedAt = null, answerStreaming = false, paused = false, modelRetry = null, rewriting = null, onExpand,
   expanded = false, elapsedKey = null,
-  peerNames, peerDisplayNames, peerTerminalById, peerProse, peerTasks, transport = null, agentProgress = null,
+  peerNames, peerDisplayNames, peerTerminalById, peerProse, peerThinking, peerTasks, transport = null, agentProgress = null,
 }: RunningBandProps) {
   const t = useTranslations("step_list");
   const paced = useDwellPacedSteps(steps, running);
+  // A helper reasoning now: its reasoning takes its prose's place, under the same tail rules.
+  const reasoning = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const [peerId, entry] of Object.entries(peerThinking ?? {})) if (!entry.done && entry.text.trim()) out[peerId] = entry.text;
+    return out;
+  }, [peerThinking]);
+  const bandProse = useMemo(
+    () => (Object.keys(reasoning).length > 0 ? { ...peerProse, ...reasoning } : peerProse),
+    [peerProse, reasoning],
+  );
   const model = buildBandModel({
-    steps: paced, answerStreaming, peerNames, peerDisplayNames, peerTerminalById, peerProse,
+    steps: paced, answerStreaming, peerNames, peerDisplayNames, peerTerminalById, peerProse: bandProse,
   });
   // Chat running state R1.5: the card's body, one group per agent appearance in the order things happened.
   // R1.9: Lead's text written before a later step is a note in Lead's group, at its place in time.
@@ -459,7 +461,9 @@ export function RunningBand({
       : Math.max(0, turnElapsed - Math.max(0, step.startedAtMs - startedAt));
 
   // Prose tail: second line of the current row; changes per token, requiring throttling for readability.
-  const prose = useThrottledText(model.current?.prose ?? "", model.current?.owner ?? "lead");
+  // Switching between a helper's reasoning and its prose is a change of what streams: shown at once, like a new owner.
+  const proseIsThinking = Boolean(model.current?.owner && reasoning[model.current.owner]);
+  const prose = useThrottledText(model.current?.prose ?? "", `${model.current?.owner ?? "lead"}${proseIsThinking ? ":thinking" : ""}`);
   // ⚠When prose exists, **replace `detail`** (argument summary + duration), preserving `agentName` and "接手自 X".
   //   `.bh-band__foot` is a single line: both together silently sacrifice the less-observed item under flex pressure
   //   (observed in this repo). Prefer prose because it is live, exactly what the user's "至少显得有内容" decision
@@ -560,6 +564,7 @@ export function RunningBand({
             id: model.current?.owner && peerNames?.[model.current.owner] ? model.current.owner : "lead",
             text: prose,
             isCode: Boolean(model.current?.proseIsCode),
+            ...(proseIsThinking ? { isThinking: true } : {}),
           } : null}
         />
         {footMeta ? (

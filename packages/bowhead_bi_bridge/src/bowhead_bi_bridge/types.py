@@ -74,6 +74,10 @@ class MeasureMeta:
     # Querying by a display name may fail to parse; en-US is not guaranteed to contain English either (demo ws=1,
     # measure 4 has `{"en-US": "销售量", "zh-CN": "销售量"}`).
     display_names: dict[str, str] = field(default_factory=dict)
+    # From model-layer `/models/` timeSeries: True when the measure is in a model with a time series, False when it
+    # appears only in models without one (a query naming it with a period, a monthly split or a comparison fails),
+    # None when unknown. Every reader treats None as before.
+    time_series: bool | None = None
     raw: dict[str, Any] = field(default_factory=dict)
 
     @property

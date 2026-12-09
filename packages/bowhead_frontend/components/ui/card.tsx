@@ -40,6 +40,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  useContext,
   useId,
   useState,
   type AnchorHTMLAttributes,
@@ -50,10 +51,11 @@ import {
 
 import { LucideGlyph } from "@/components/icon-refresh";
 import { Button } from "@/components/ui/button";
-import { copyDiagnostics } from "@/components/error-notice";
+import { copyDiagnostics, DiagnosticSessionContext } from "@/components/error-notice";
 import {
   errorDiagnosticBuildVersion,
   normalizeErrorDiagnostics,
+  withDiagnosticSession,
   type ErrorDiagnostics,
   type ErrorSurface,
 } from "@/lib/error-presentation";
@@ -482,15 +484,18 @@ function formatObservedAt(value: string | undefined): string | null {
 }
 
 /**
- * Collapsed technical details. Shows only facts a person can read (where, when, which build); reason codes,
- * tool names and session / turn identifiers go only into the copied diagnostic text.
+ * Collapsed technical details. Shows facts a person can read (where, when, which build) and the Turn and
+ * Session IDs to look the run up with; reason codes and tool names go only into the copied diagnostic text.
+ * The Session comes from the diagnostics or, failing that, from the conversation page.
  */
 function ChatCardDetailsBlock({ details }: { details: ChatCardDetails }) {
   const t = useTranslations("chat_card");
   const [open, setOpen] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const panelId = `${useId().replaceAll(":", "")}-details`;
-  const diagnostics = normalizeErrorDiagnostics(details.diagnostics);
+  const pageSessionId = useContext(DiagnosticSessionContext);
+  const normalized = normalizeErrorDiagnostics(details.diagnostics);
+  const diagnostics = normalized ? withDiagnosticSession(normalized, pageSessionId) : null;
   const observedAt = formatObservedAt(diagnostics?.observedAt);
   const copy = async () => {
     if (!diagnostics) return;
@@ -526,6 +531,18 @@ function ChatCardDetailsBlock({ details }: { details: ChatCardDetails }) {
             ) : null}
             <dt>{t("details_version")}</dt>
             <dd>{errorDiagnosticBuildVersion()}</dd>
+            {diagnostics?.turnId ? (
+              <>
+                <dt>{t("details_turn_id")}</dt>
+                <dd className="ui-card__details-id">{diagnostics.turnId}</dd>
+              </>
+            ) : null}
+            {diagnostics?.sessionId ? (
+              <>
+                <dt>{t("details_session_id")}</dt>
+                <dd className="ui-card__details-id">{diagnostics.sessionId}</dd>
+              </>
+            ) : null}
           </dl>
           {details.content}
           {diagnostics ? (

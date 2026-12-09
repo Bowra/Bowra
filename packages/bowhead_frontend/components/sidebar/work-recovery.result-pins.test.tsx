@@ -150,8 +150,8 @@ describe("WorkRecovery pinned results", () => {
     const { props } = renderPins();
 
     const fileLink = await screen.findByRole("link", { name: /季度复盘\.pptx/ });
-    expect(fileLink.getAttribute("href")).toBe("/?session=s_pinned&result=art_v3&mode=preview");
-    expect(screen.getByRole("link", { name: /门店经营三视角/ }).getAttribute("href")).toBe("/?session=s_other&report=1");
+    expect(fileLink.getAttribute("href")).toBe("/s/s_pinned/?result=art_v3&mode=preview");
+    expect(screen.getByRole("link", { name: /门店经营三视角/ }).getAttribute("href")).toBe("/s/s_other/?report=1");
 
     fireEvent.click(fileLink);
     expect(props.onOpenResultPin).toHaveBeenCalledWith(expect.anything(), FILE_PIN);

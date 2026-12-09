@@ -105,7 +105,7 @@ async def test_snapshot_keeps_reports_when_artifact_source_fails(
         id="report:canvas_1",
         kind="report",
         title="Operations review",
-        actionUrl="/?session=session_1&report=1",
+        actionUrl="/s/session_1/?report=1",
         sessionId="session_1",
         createdAt="2026-07-15T08:00:00Z",
         updatedAt="2026-07-15T09:00:00Z",
@@ -179,7 +179,7 @@ async def test_snapshot_projects_native_status_without_invented_progress(
         nativeStatus="running",
         title="Prepare a board update",
         progress=None,
-        actionUrl="/?session=session_1",
+        actionUrl="/s/session_1/",
         sessionId="session_1",
         startedAt="2026-07-15T09:00:00Z",
     )

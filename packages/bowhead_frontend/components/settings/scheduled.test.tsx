@@ -920,7 +920,9 @@ describe("SettingsScheduled list wording", () => {
     readSpacesMock.mockResolvedValue(SPACES);
     renderIntl(<HeadedScheduled />);
     const label = scheduleZoneLabel(other, viewer, "zh-CN");
-    expect((await screen.findAllByText(`每月 1 日 09:00（${label}）`)).length).toBeGreaterThan(0);
+    // The zone and its brackets are one block, so a narrow row breaks before the brackets, not inside the name.
+    const [block] = await screen.findAllByText(`（${label}）`, { selector: ".schedule-zone-label" });
+    expect(block.parentElement?.textContent).toBe(`每月 1 日 09:00（${label}）`);
     expect(document.body.textContent).toContain("· 你的时间");
   });
 });
@@ -957,7 +959,7 @@ describe("SettingsScheduled ?job= link from the chat card", () => {
     }
   });
 
-  it("says the task can't be found when it is not in the list", async () => {
+  it("says the task can't be found when it is not in the list, until the note is dismissed", async () => {
     window.history.replaceState({}, "", "/scheduled/?job=job_gone");
     fetchScheduledJobsMock.mockResolvedValue({ items: [JOB] });
     readSpacesMock.mockResolvedValue(SPACES);
@@ -965,5 +967,7 @@ describe("SettingsScheduled ?job= link from the chat card", () => {
     expect(await screen.findByText(/找不到这个定时任务/)).toBeTruthy();
     expect(fetchScheduledJobRunsMock).not.toHaveBeenCalled();
     expect(window.location.search).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "关闭提示" }));
+    expect(screen.queryByText(/找不到这个定时任务/)).toBeNull();
   });
 });

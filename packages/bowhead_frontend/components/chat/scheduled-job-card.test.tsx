@@ -63,7 +63,10 @@ describe("ScheduledJobCard", () => {
   it("names the task's zone when the viewer is elsewhere, and says the next run is in the viewer's time", () => {
     zone.current = "America/Los_Angeles";
     renderIntl(<ScheduledJobCard job={MONTHLY} />);
-    expect(fact("频率")).toBe(`每月 1 日 09:00（${scheduleZoneLabel("Asia/Shanghai", "America/Los_Angeles", "zh-CN")}）`);
+    const label = scheduleZoneLabel("Asia/Shanghai", "America/Los_Angeles", "zh-CN");
+    expect(fact("频率")).toBe(`每月 1 日 09:00（${label}）`);
+    // The zone and its brackets are one block, so a narrow card breaks before the brackets, not inside the name.
+    expect(screen.getByText(`（${label}）`, { selector: ".schedule-zone-label" })).toBeTruthy();
     expect(fact("下次运行")).toContain("（你的时间）");
   });
 

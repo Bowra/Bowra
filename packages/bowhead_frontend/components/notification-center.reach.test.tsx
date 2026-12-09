@@ -37,9 +37,9 @@ function item(overrides: Record<string, unknown> = {}) {
     subjectType: "scheduled_job",
     subjectId: "sj_1",
     actorUserId: null,
-    actionUrl: "/?session=ses_1",
+    actionUrl: "/s/ses_1/",
     actions: [
-      { id: "answer", label: "去回答", kind: "link", url: "/?session=ses_1" },
+      { id: "answer", label: "去回答", kind: "link", url: "/s/ses_1/" },
       { id: "view", label: "查看", kind: "link", url: "/team/settings/scheduled/" },
     ],
     metadata: { jobName: "Daily sales" },
@@ -117,7 +117,7 @@ describe("NotificationCenter Team labels, actions and the shared count", () => {
     const row = await openPanel();
     fireEvent.click(row.querySelector<HTMLButtonElement>(".notification-row__main") as HTMLButtonElement);
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/?session=ses_1"));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/s/ses_1/"));
     expect(mocks.setLastTeam).not.toHaveBeenCalled();
   });
 
@@ -126,8 +126,8 @@ describe("NotificationCenter Team labels, actions and the shared count", () => {
       item({
         type: "approval.approved",
         actionRequired: false,
-        actionUrl: "/?session=ses_1",
-        actions: [{ id: "view", label: "View", kind: "link", url: "/?session=ses_1" }],
+        actionUrl: "/s/ses_1/",
+        actions: [{ id: "view", label: "View", kind: "link", url: "/s/ses_1/" }],
       }),
     ];
     const row = await openPanel();

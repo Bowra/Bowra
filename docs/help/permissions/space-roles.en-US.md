@@ -24,4 +24,4 @@ Related: [Grant space access](space-access.en-US.md) · [Troubleshoot access](tr
 
 ## Leave a space yourself
 
-Members, viewers, and administrators with another active administrator can confirm **More Space Settings → Leave Current Space…** in the space switcher. Leaving preserves the team account and existing space content; rejoining requires an administrator to grant access. The last active administrator must assign another administrator first. See [Leave a space yourself](space-access.en-US.md#leave-a-space-yourself).
+Members, viewers, and administrators with another active administrator can confirm **Current Space Settings → Leave Current Space…** in the space switcher. Leaving preserves the team account and existing space content; rejoining requires an administrator to grant access. The last active administrator must assign another administrator first. See [Leave a space yourself](space-access.en-US.md#leave-a-space-yourself).

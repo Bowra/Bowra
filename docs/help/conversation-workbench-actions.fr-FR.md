@@ -63,6 +63,10 @@ Les réponses d’un Agent d’équipe ont un bouton pouce vers le bas à côté
 - Sans la case cochée, votre pouce vers le bas reste privé : le propriétaire de l’Agent ne le voit pas.
 - Les réponses des Agents intégrés n’ont pas de pouce vers le bas.
 
+## Résumer le contexte d’une longue conversation
+
+Lorsque la conversation est inactive, ouvrez le menu **⋯** à côté de son titre et choisissez **Résumer le contexte**. Les messages précédents restent visibles. Pendant le résumé, votre brouillon est conservé et vous pouvez continuer à rédiger le message suivant. Vous pourrez l’envoyer une fois le résumé terminé.
+
 ## Pourquoi Envoyer est indisponible
 
 - Une courte indication sous le champ de saisie explique la raison, par exemple **Vous pourrez envoyer une fois les pièces jointes importées**. L’envoi redevient disponible lorsque la raison disparaît.

@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import time
 from pathlib import Path
 
@@ -647,12 +649,21 @@ async def test_period_reset_confirm_then_cooldown_429(app_ctx) -> None:
 
 
 @pytest.mark.integration
-async def test_user_ledger_drilldown(app_ctx) -> None:
+async def test_user_ledger_drilldown(app_ctx, monkeypatch) -> None:
     app, store = app_ctx
     await _seed_team(store)
     await _seed_user(store, user_id="u_admin", is_creator=True)
     await _seed_user(store, user_id="u_alice", balance=10_000)
+
+    async def session_ids_for_turns(turn_ids):
+        return {turn_id: f"s_for_{turn_id}" for turn_id in turn_ids if turn_id != "t_2"}
+
+    monkeypatch.setattr(app.state.session_store, "session_ids_for_turns", session_ids_for_turns)
     async with aiosqlite.connect(store.db_path) as db:
+        await db.execute(
+            "INSERT INTO workspaces(id, team_id, name, status, created_at, updated_at) VALUES ('ws_1', 'team_a', 'Sales', 'active', ?, ?)",
+            (_now(), _now()),
+        )
         ledger_ids = []
         for i in range(3):
             ledger_id = _id(f"led{i}")
@@ -679,10 +690,19 @@ async def test_user_ledger_drilldown(app_ctx) -> None:
         assert by_id[ledger_ids[0]]["model_usage"][0]["model"] == "model-a"
         assert by_id[ledger_ids[0]]["model_usage"][0]["tokens_cached"] == 20
         assert all(by_id[ledger_id]["model_usage"] == [] for ledger_id in ledger_ids[1:])
+        # Complete identifiers: the stored Turn ID, its Session, and the Space name next to the Space ID.
+        assert by_id[ledger_ids[0]]["reference_id"] == "t_0"
+        assert by_id[ledger_ids[0]]["session_id"] == "s_for_t_0"
+        assert by_id[ledger_ids[2]]["session_id"] is None
+        assert all(item["workspace_id"] == "ws_1" and item["workspace_name"] == "Sales" for item in d["items"])
         exported = await c.get("/api/v1/admin/credits/export.csv?scope=user_ledger&user_id=u_alice")
         assert exported.status_code == 200
-        assert "model_usage_json" in exported.text.splitlines()[0]
+        rows = list(csv.DictReader(io.StringIO(exported.text)))
+        assert "model_usage_json" in rows[0]
         assert "model-a" in exported.text
+        by_reference = {row["reference_id"]: row for row in rows}
+        assert by_reference["t_0"]["session_id"] == "s_for_t_0"
+        assert by_reference["t_2"]["session_id"] == ""
 
 
 @pytest.mark.integration

@@ -2695,6 +2695,32 @@ describe("V2Composer prop-preservation matrix (Phase 1.7-D)", () => {
       expect(onSend).not.toHaveBeenCalled();
     });
 
+    it("a running Turn that takes no instructions keeps the draft editable and sends nothing until it ends", async () => {
+      const onSend = vi.fn();
+      const onSteer = vi.fn();
+      const onCancel = vi.fn();
+      const view = render(
+        <V2Composer onSend={onSend} onSteer={onSteer} onCancel={onCancel} disabled running steerUnavailablePrompt="Compacting context" />,
+      );
+      const ta = screen.getByRole("textbox") as HTMLTextAreaElement;
+      expect(ta.getAttribute("aria-label")).toBe("Compacting context");
+      expect(ta.readOnly).toBe(false);
+      expect(ta.disabled).toBe(false);
+      fireEvent.change(ta, { target: { value: "next question" } });
+      // No "Add instruction" slot: only Stop, as for any running Turn.
+      expect(screen.queryByRole("button", { name: "steer_send_label" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+      fireEvent.keyDown(ta, { key: "Enter", shiftKey: false });
+      expect(onSteer).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+      expect(ta.value).toBe("next question");
+      expect(screen.getByText("Compacting context")).toBeTruthy();
+
+      view.rerender(<V2Composer onSend={onSend} onSteer={onSteer} onCancel={onCancel} steerUnavailablePrompt="Compacting context" />);
+      await waitFor(() => expect(screen.queryByText("Compacting context")).toBeNull());
+      expect(ta.value).toBe("next question");
+    });
+
     it("onSteer: async false keeps the user's draft in place", async () => {
       const onSend = vi.fn();
       const onSteer = vi.fn(async () => false);

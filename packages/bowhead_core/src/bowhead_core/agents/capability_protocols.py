@@ -27,7 +27,10 @@ delegate_tools 上）。同一条保守规则在 `infer_capabilities_from_tools`
 The Agent's own definition decides, never a list of routing names: built-in
 Agents declare `capability_protocol_block: true` in their manifest, and team
 Agents enable the same definition field in the version editor and publish a new
-revision. Per the A/B conclusion (tech-design §12.1), compute stays off.
+revision. compute keeps the block off: it receives only the modules of the
+general Plugin its manifest declares (`data-analysis`), through
+`SubagentProfile.plugin_prompt_modules` and the `only` filter below
+(docs/sprints/datarc-plugin-unification-2026-12-07/).
 
 ## 三条边界（别扩大）
 
@@ -55,12 +58,17 @@ logger = logging.getLogger(__name__)
 __all__ = ["render_capability_protocols"]
 
 # Token budget for protocol blocks. Exceeding it skips assembly (fail open to an empty string), without truncation:
-# half a protocol is more dangerous than none. Scale reference: three modules total about 1.6k tokens.
-_PROTOCOL_TOKEN_BUDGET = 4000
+# half a protocol is more dangerous than none. An Agent holding every module needs about 4.7k tokens;
+# tests render each built-in Agent's real block under this budget.
+_PROTOCOL_TOKEN_BUDGET = 6000
 
 
-def _selected_modules(tool_names: Collection[str]) -> tuple[object, ...]:
-    """按上面两条规则挑出本轮该发的协议模块（已去重、未排序）。"""
+def _selected_modules(tool_names: Collection[str], only: Collection[str] | None = None) -> tuple[object, ...]:
+    """按上面两条规则挑出本轮该发的协议模块（已去重、未排序）。
+
+    ``only`` limits the result to these ``<id>@<version>`` refs (the modules of an Agent's declared
+    Plugins); matching against the advertised Tools still applies.
+    """
     from bowhead_core.agent_artifact_capability import default_artifact_registry
     from bowhead_core.agent_capability_catalog import default_catalog
 
@@ -90,12 +98,12 @@ def _selected_modules(tool_names: Collection[str]) -> tuple[object, ...]:
                     continue
                 anchors = {canonical_tool_name(name) for name in module.anchor_tools}
                 hit = bool(anchors & tools) if anchors else impl_matched
-                if hit:
+                if hit and (only is None or f"{ref.id}@{ref.version}" in only):
                     selected[(ref.id, ref.version)] = ref
     return tuple(selected.values())
 
 
-def render_capability_protocols(tool_names: Collection[str]) -> str:
+def render_capability_protocols(tool_names: Collection[str], *, only: Collection[str] | None = None) -> str:
     """渲染本轮的协议块；没有命中的模块时返回空串（调用方整段省略）。
 
     fail-open：catalog / registry 加载不了、摘要对不上、预算超了 —— 一律返回空串并记日志。
@@ -104,7 +112,7 @@ def render_capability_protocols(tool_names: Collection[str]) -> str:
     from bowhead_core.agent_artifact_capability import default_artifact_registry
     from bowhead_core.token_estimator import estimate_tokens
 
-    refs = _selected_modules(tool_names)
+    refs = _selected_modules(tool_names, only)
     if not refs:
         return ""
     registry = default_artifact_registry()

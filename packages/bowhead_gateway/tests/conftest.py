@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 
 import pytest
+import pytest_asyncio
 from bowhead_core.subagent import PROFILES, SubagentProfile, SubagentResult
 from community_http_fixture import complete_community_http_installation as complete_community_http_installation
 
@@ -57,34 +58,41 @@ _AUTH_ENV_DEFAULTS = {"BOWHEAD_AUTH_MODE": "dev", "BOWHEAD_DEV_USER_FALLBACK": "
 _AUTH_ENV_BASELINE = {key: os.environ.get(key) for key in _AUTH_ENV_DEFAULTS}
 
 
-@pytest.fixture(scope="module")
-def community_installation_template(tmp_path_factory):
-    from gateway_legacy_database import upgrade
+_COMMUNITY_FIXTURE_FERNET_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+
+
+@pytest_asyncio.fixture(scope="session")
+async def completed_community_snapshot(tmp_path_factory, initialize_migrated_core_database):
+    """Seed a completed Community installation once per worker."""
+    from bowhead_core.installation import community_setup_token, initialize_installation, setup_community_owner
 
     path = tmp_path_factory.mktemp("community-installation-template") / "bowhead.db"
-    upgrade(f"sqlite:///{(path).with_name('bowhead.db')}", target="core")
+    initialize_migrated_core_database(path)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("BOWHEAD_FERNET_KEY", _COMMUNITY_FIXTURE_FERNET_KEY)
+        identity = await initialize_installation(str(path), "community", admitted_fresh=True)
+        await setup_community_owner(
+            str(path),
+            setup_token=community_setup_token(identity),
+            team_name="HTTP Contract Tests",
+            email="http-owner@example.test",
+            password="SyntheticHttpOwner7!",
+        )
     return path
 
 
 @pytest.fixture
-async def completed_community_user_store(tmp_path, community_installation_template, monkeypatch):
+def completed_community_user_store(tmp_path, completed_community_snapshot, monkeypatch):
     import sqlite3
+    from contextlib import closing
 
-    from bowhead_core.installation import community_setup_token, initialize_installation, setup_community_owner
     from bowhead_core.user_store import UserStore
 
     path = tmp_path / "bowhead.db"
-    with sqlite3.connect(community_installation_template) as source, sqlite3.connect(path) as destination:
+    source_uri = f"{completed_community_snapshot.as_uri()}?mode=ro"
+    with closing(sqlite3.connect(source_uri, uri=True)) as source, closing(sqlite3.connect(path)) as destination:
         source.backup(destination)
-    monkeypatch.setenv("BOWHEAD_FERNET_KEY", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=")
-    identity = await initialize_installation(str(path), "community", admitted_fresh=True)
-    await setup_community_owner(
-        str(path),
-        setup_token=community_setup_token(identity),
-        team_name="HTTP Contract Tests",
-        email="http-owner@example.test",
-        password="SyntheticHttpOwner7!",
-    )
+    monkeypatch.setenv("BOWHEAD_FERNET_KEY", _COMMUNITY_FIXTURE_FERNET_KEY)
     return UserStore(str(path))
 
 

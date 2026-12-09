@@ -76,7 +76,7 @@ test("a paused document restores selected answers, custom text and progress afte
     return route.fulfill({ json: { ok: true, action: "turn_settled", request_id: requestId } });
   });
 
-  await page.goto(`/?session=${sessionId}`);
+  await page.goto(`/s/${sessionId}/`);
   const card = page.getByTestId("clarification-card");
   const audience = card.getByRole("radio", { name: "内部团队/同事" });
   const detail = card.getByRole("textbox", { name: /需要补充什么/ });

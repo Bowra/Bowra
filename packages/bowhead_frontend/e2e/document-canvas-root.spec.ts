@@ -33,7 +33,7 @@ for (const locale of ["zh-CN", "en-US"] as const) test.describe(`document failur
     } }));
     // A missing event tail must preserve the original durable domain result.
     await page.route("**/api/v1/turns/t_doc/events", (route) => route.fulfill({ json: { events: [] } }));
-    await page.goto("/?session=s_browser");
+    await page.goto("/s/s_browser/");
     // The final failure is a ChatCard (intent="failure"); it carries the domain explanation in its body.
     const explanation = page.getByTestId("final-fail").filter({ hasText: errors[reason] });
     await expect(explanation).toBeVisible();
@@ -75,7 +75,7 @@ for (const locale of ["zh-CN", "en-US"] as const) test.describe(`historical step
         { event_type: "done", payload: { turn_id: "t_doc", status: "failed", error_kind: "document_planning_failed" } },
       ].map((event, index) => ({ ...event, payload: { ...event.payload, seq: index + 1 }, seq: index + 1, occurred_at: "2026-10-05T00:00:00Z" }));
       await page.route("**/api/v1/turns/t_doc/events", (route) => route.fulfill({ json: { events } }));
-      await page.goto("/?session=s_browser&canvas_document=djob_a&canvas_doc_session=s_browser&canvas_doc_user=u_smoke&canvas_doc_team=team_smoke&canvas_doc_space=ws_smoke");
+      await page.goto("/s/s_browser/?canvas_document=djob_a&canvas_doc_session=s_browser&canvas_doc_user=u_smoke&canvas_doc_team=team_smoke&canvas_doc_space=ws_smoke");
       await expect(page.getByText(catalog.documents.canvas_failure_generic, { exact: true })).toBeVisible();
       await page.getByRole("button", { name: catalog.documents.canvas_return_to_chat, exact: true }).click();
       await expandTrace(page, catalog.step_list.expand_trace);
@@ -116,7 +116,7 @@ for (const width of [412, 1440]) test(`live step feedback preserves the reason a
       `event: ${event.event_type}\ndata: ${JSON.stringify({ ...event.payload, seq: index + 1 })}\n\n`).join("") });
   });
   try {
-    await page.goto("/?session=s_browser");
+    await page.goto("/s/s_browser/");
     const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
     await input.fill("Run the synthetic failed document step");
     await input.press("Enter");
@@ -420,7 +420,7 @@ for (const action of ["session switch", "New work"] as const) {
         foreignDraftReads.push(request.url());
       }
     });
-    const originalLink = "/?session=s_browser&canvas_document=djob_a&canvas_doc_session=s_browser"
+    const originalLink = "/s/s_browser/?canvas_document=djob_a&canvas_doc_session=s_browser"
       + "&canvas_doc_user=u_smoke&canvas_doc_team=team_smoke&canvas_doc_space=ws_smoke&canvas_doc_view=editor";
     await page.goto(originalLink);
     await expect(documentTab(page, "Quarterly A")).toHaveAttribute("aria-selected", "true");
@@ -432,7 +432,7 @@ for (const action of ["session switch", "New work"] as const) {
       }
       await recent.click();
       await page.getByRole("button", { name: /^Other document work/ }).click();
-      await expect(page).toHaveURL(/\?session=s_other$/);
+      await expect(page).toHaveURL(/\/s\/s_other\/$/);
     } else {
       await page.getByRole("button", { name: messages.sidebar.new_work, exact: true }).click();
       await expect(page).toHaveURL("/");
@@ -452,7 +452,7 @@ for (const width of [412, 1440]) {
   test(`document discovery, exact history and close/reopen preserve input at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     const data = await mockDocuments(page);
-    await page.goto("/?session=s_browser");
+    await page.goto("/s/s_browser/");
     const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
     await input.fill("Keep this unsent text");
     if (width < 1024) await mobilePaneTab(page).click();
@@ -502,7 +502,7 @@ test("a document send excludes a retained settings target and background publica
   await page.setViewportSize({ width: 1440, height: 1000 });
   const data = await mockDocuments(page);
   await page.goto(
-    "/?session=s_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke",
+    "/s/s_browser/?canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke",
   );
   await expectCanvasWeek(page, "monday");
   await openDocument(page, "Quarterly A");
@@ -559,7 +559,7 @@ test("a document send excludes a retained settings target and background publica
 test("unknown confirmation survives close/reopen and revoked access clears the original preview", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const data = await mockDocuments(page);
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await openDocument(page, "Quarterly A");
   await page.getByRole("checkbox").check();
   data.loseConfirmation();
@@ -595,7 +595,7 @@ test("an authorized read-only document stays discoverable without allowing confi
       },
     }),
   );
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await openDocument(page, "Quarterly A");
   await expect(page.getByText(t.canvas_read_only, { exact: true })).toBeVisible();
   // A read-only footer states why; it offers neither the acknowledgement nor publication (C9).
@@ -634,7 +634,7 @@ for (const width of [412, 1440])
     const data = await mockDocuments(page);
     data.revisable();
     await page.goto(
-      "/?session=s_browser&canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke",
+      "/s/s_browser/?canvas_settings=workspace_i18n&canvas_user=u_smoke&canvas_team=team_smoke&canvas_space=ws_smoke",
     );
     await expectCanvasWeek(page, "monday");
     await openDocument(page, "Quarterly A");
@@ -687,7 +687,7 @@ test("revision staging protects existing input and close/reopen never redirects 
   await page.setViewportSize({ width: 1440, height: 1000 });
   const data = await mockDocuments(page);
   data.revisable();
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
   await expect(input).toBeEditable();
   await input.fill("Keep my unsent question");
@@ -717,7 +717,7 @@ test("a missing revision receipt retains the exact pending send through reload a
   const data = await mockDocuments(page);
   data.revisable();
   data.missingRevisionEcho(true);
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await openDocument(page, "Quarterly A");
   await page.getByRole("button", { name: t.canvas_revision_action, exact: true }).click();
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
@@ -743,7 +743,7 @@ for (const echo of ["match", "wrong"] as const)
     const data = await mockDocuments(page);
     data.revisable();
     data.missingRevisionEcho(true);
-    await page.goto("/?session=s_browser");
+    await page.goto("/s/s_browser/");
     await openDocument(page, "Quarterly A");
     await page.getByRole("button", { name: t.canvas_revision_action, exact: true }).click();
     const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
@@ -785,7 +785,7 @@ test("closing during revision authorization leaves a reopened view and input unt
   await page.setViewportSize({ width: 1440, height: 1000 });
   const data = await mockDocuments(page);
   data.revisable();
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await openDocument(page, "Quarterly A");
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -825,7 +825,7 @@ for (const width of [412, 1440]) test(`native document opening replays without w
   await page.setViewportSize({ width, height: 1000 });
   const data = await mockDocuments(page);
   await replayDocumentOpen(page);
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await expect(page).toHaveURL(/canvas_document=djob_a/);
   await expect(documentTab(page, "Quarterly A")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("img", { name: t.page.replace("{page}", "1").replace("{total}", "1"), exact: true })).toBeVisible();
@@ -860,7 +860,7 @@ for (const width of [412, 1440]) test(`manual Results offers original drafts and
   await page.setViewportSize({ width, height: 1000 });
   const data = await mockDocuments(page);
   data.publish();
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
   await input.fill("Keep my next question");
   if (width < 1024) await mobilePaneTab(page).click();
@@ -902,7 +902,7 @@ for (const width of [412, 1440]) test(`manual Results offers original drafts and
 test("a new native draft still opens after an earlier draft was closed and reloaded", async ({ page }) => {
   const data = await mockDocuments(page);
   await replayDocumentOpen(page);
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await expect(page).toHaveURL(/canvas_document=djob_a/);
   await closeDocument(page, "Quarterly A").click();
   data.newDraft();
@@ -936,7 +936,7 @@ test("late native document opening preserves the selected object and Composer fo
       draft: { ...fixture.review.draft, output_stem: "Quarterly A" } } });
   });
   try {
-    await page.goto("/?session=s_browser");
+    await page.goto("/s/s_browser/");
     await expect.poll(() => reading).toBe(true);
     await openDocument(page, "Quarterly B");
     const composer = page.getByRole("textbox", { name: "问点什么…", exact: true });
@@ -959,7 +959,7 @@ test("native document opening rejects wrong scope and current authorization fail
     return route.fulfill({ status: 403, json: { detail: "Unavailable" } });
   });
   await replayDocumentOpen(page, { ...draftOpen, user_id: "u_other" });
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await expect(page.getByRole("textbox", { name: "问点什么…", exact: true })).toBeVisible();
   await expect(page).not.toHaveURL(/canvas_document=/);
   expect(reads).toBe(0);
@@ -981,7 +981,7 @@ test("live native document completion opens the same original review without pub
     `event: document.draft_open\ndata: ${JSON.stringify({ ...draftOpen, turn_id: "t_plain", seq: 1 })}\n\n`,
     'event: done\ndata: {"seq":2,"turn_id":"t_plain","status":"completed"}\n\n',
   ].join("") }); });
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
   await input.fill("Prepare the private document draft");
   await input.press("Enter");
@@ -1006,7 +1006,7 @@ test("native document completion keeps a newer compact Chat input visible", asyn
     await route.fulfill({ json: { ...fixture.review, id: "djob_a", draft: { ...fixture.review.draft, output_stem: "Quarterly A" } } });
   });
   try {
-    await page.goto("/?session=s_browser");
+    await page.goto("/s/s_browser/");
     await expect.poll(() => reading).toBe(true);
     const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
     await input.fill("A newer question I am still writing");
@@ -1024,7 +1024,7 @@ test("expanded compact review scrolls to confirmation and keeps the selected clo
   await page.setViewportSize({ width: 412, height: 915 });
   const data = await mockDocuments(page);
   data.expandReview();
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await page.getByRole("tab", { name: "成果", exact: true }).click();
   await openDocument(page, "Quarterly A");
   const panel = page.getByRole("tabpanel", { name: /Quarterly A/ });
@@ -1074,7 +1074,7 @@ for (const width of [412, 1440]) {
         </svg>`,
         }),
       );
-      await page.goto("/?session=s_browser");
+      await page.goto("/s/s_browser/");
       if (width < 1024)
         await page.getByRole("tab", { name: "成果", exact: true }).click();
       await openDocument(page, "Quarterly A");
@@ -1151,7 +1151,7 @@ for (const width of [412, 1440]) {
 test("published document opens its exact source and PDF without the empty report detour", async ({ page }) => {
   const data = await mockDocuments(page);
   data.publish();
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   for (const [label, id] of [[t.canvas_open_pptx, "art_canvas_source"], [t.canvas_open_pdf, "art_canvas_pdf"]]) {
     await openDocument(page, "Quarterly A");
     await page.getByRole("button", { name: label, exact: true }).click();
@@ -1175,7 +1175,7 @@ test("Session recovery and shell remount retain the original Space while another
     localStorage.setItem("bowhead.space_id", "ws_other");
     localStorage.setItem("bowhead.workspace_id", "ws_other");
   });
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   await openDocument(page, "Quarterly A");
   await expect(page.getByRole("button", { name: /当前：Original Space$/ })).toBeVisible();
   const other = await context.newPage();
@@ -1201,7 +1201,7 @@ test("Session recovery and shell remount retain the original Space while another
 test("duplicate document names retain their identity after reverse opening and closing", async ({ page }) => {
   const data = await mockDocuments(page);
   data.sameTitles();
-  await page.goto("/?session=s_browser");
+  await page.goto("/s/s_browser/");
   const first = `Quarterly.pptx · ${messages.settings_canvas.duplicate_ordinal.replace("{number}", "1")}`;
   const second = `Quarterly.pptx · ${messages.settings_canvas.duplicate_ordinal.replace("{number}", "2")}`;
   await openDocument(page, second);
@@ -1232,7 +1232,7 @@ for (const width of [412, 1440]) {
       route.fulfill({ json: { jobs: [question()], next_cursor: null } }));
     await page.route("**/api/v1/sessions/s_browser/documents/djob_question", (route) =>
       route.fulfill({ json: question() }));
-    await page.goto("/?session=s_browser");
+    await page.goto("/s/s_browser/");
     const menu = page.getByRole("button", { name: openLabel, exact: true, includeHidden: true }).first();
     await expect(menu).toBeAttached();
     await expect(page.locator(".v2-split-canvas")).toBeHidden();
@@ -1282,7 +1282,7 @@ for (const locale of ["zh-CN", "en-US"] as const) {
             if (hold) await pending;
             await route.fulfill({ json: job });
           });
-          await page.goto("/?session=s_browser");
+          await page.goto("/s/s_browser/");
           const input = page.locator(".composer-v2 textarea").first();
           await expect(input).toBeVisible();
           await input.fill("Keep my existing unsent request");

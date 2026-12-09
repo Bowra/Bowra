@@ -39,6 +39,7 @@ export function CoachResourceEditor({ object, active, onClose, onActivate, onTit
 }) {
   const t = useTranslations("coach_resource_editor");
   const tObject = useTranslations("canvas_object");
+  const pd = useTranslations("sidebar.centers.plugin_detail");
   const router = useAppRouter();
   const titleId = useId();
   const [projection, setProjection] = useState<Projection | null>(null);
@@ -93,7 +94,10 @@ export function CoachResourceEditor({ object, active, onClose, onActivate, onTit
     ...afterEditActions,
   ];
   const status = projection?.read_only ? <ObjectStatusBadge status="read_only" />
-    : projection?.editor_kind === "plugin" ? <ObjectStatusBadge status={projection.target.plugin.status === "active" ? "enabled" : "disabled"} /> : null;
+    // A Plugin's state is named as on its detail page (已开启 / 团队已关闭), matching the toolbar's 为团队关闭 / 为团队开启.
+    : projection?.editor_kind === "plugin" ? (projection.target.plugin.status === "active"
+      ? <ObjectStatusBadge status="enabled" label={pd("status_on")} />
+      : <ObjectStatusBadge status="disabled" label={pd("status_off")} />) : null;
   // C4 sub-line: scope · version · verification for a Skill, scope · counts for a Plugin.
   const subtitle = !projection ? undefined
     : projection.editor_kind === "skill" ? [

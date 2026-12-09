@@ -237,11 +237,13 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
     const report = {
+      planned_spaces: ["Missing"],
+      creation_nonce: "c".repeat(32),
       space_checks: ["a".repeat(32), "b".repeat(32)],
-      counts: { created: 1, joined: 0, invited: 0, existing: 0, spaces: 1, skipped_spaces: 1, errors: 1 },
+      counts: { created: 1, joined: 0, invited: 0, existing: 0, spaces: 2, skipped_spaces: 0, errors: 1 },
       rows: [
         { line: 2, email: "new@example.com", space: "Marketing；Missing", member_status: "created", spaces: [
-          { name: "Marketing", status: "space_added" }, { name: "Missing", status: "space_missing" },
+          { name: "Marketing", status: "space_added" }, { name: "Missing", status: "space_planned" },
         ] },
         { line: 3, email: "broken", space: "", member_status: "invalid_email" },
       ],
@@ -263,18 +265,20 @@ describe("SettingsPeople", () => {
     fireEvent.change(role, { target: { value: "admin" } });
     fireEvent.click(within(drawer).getByRole("button", { name: "预览" }));
     await screen.findByRole("list", { name: "导入预览" });
-    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "preview", file, undefined, "admin");
+    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "preview", file, undefined, "admin", undefined);
     expect(within(drawer).getByText("第 2 步，共 3 步 · 还没有改动任何数据")).toBeTruthy();
     const tiles = within(drawer).getByLabelText("预览汇总");
     expect(tiles.textContent).toContain("新账号");
     expect(tiles.textContent).toContain("加入团队");
     expect(within(drawer).getByText(/Marketing · 授予空间权限 · 管理员/)).toBeTruthy();
-    expect(within(drawer).getByText(/Missing · 找不到空间/)).toBeTruthy();
-    fireEvent.click(within(drawer).getByRole("radio", { name: "有问题 2" }));
+    expect(within(drawer).getByText(/Missing · 确认后创建空间并授权 · 管理员/)).toBeTruthy();
+    fireEvent.click(within(drawer).getByText("确认后将创建的空间（1 个）"));
+    expect(within(drawer).getByText("Missing")).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("radio", { name: "有问题 1" }));
     expect(within(drawer).getByText("broken")).toBeTruthy();
     fireEvent.click(within(drawer).getByRole("button", { name: "导入 1 行" }));
     await screen.findByRole("list", { name: "导入结果" });
-    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "apply", file, report.space_checks, "admin");
+    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "apply", file, report.space_checks, "admin", report.creation_nonce);
     expect(within(drawer).getByText("已导入 1 行。")).toBeTruthy();
     expect(screen.getByText(/通过邮箱自行设置密码/)).toBeTruthy();
     await waitFor(() => expect(fetchAdminMembers).toHaveBeenCalledTimes(2));

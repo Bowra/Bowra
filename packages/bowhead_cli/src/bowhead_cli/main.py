@@ -500,10 +500,10 @@ def admin_backfill_resource_dependencies(
     limit: int = typer.Option(100, "--limit", min=1, max=500, help="Subjects per transaction"),
     json_output: bool = typer.Option(False, "--json", help="Print stable JSON"),
 ) -> None:
-    """Project Agent definitions whose resource dependency rows are missing or stale (start-up step).
+    """Repair missing or stale resource dependency rows for existing Agent definitions.
 
     Idempotent: subjects already projected for their current definition are skipped. It always exits 0,
-    because a failed repair only leaves resource usage marked "may be incomplete"; it must not stop the app.
+    because a failed repair leaves resource usage marked "may be incomplete".
     """
     import asyncio
     import json
@@ -530,7 +530,7 @@ def admin_backfill_resource_dependencies(
 
     try:
         payload = asyncio.run(run())
-    except Exception as exc:  # noqa: BLE001 -- a failed repair must never stop the app from starting.
+    except Exception as exc:  # noqa: BLE001 -- Report repair failures in the command output.
         payload = {"state": "failed", "error": type(exc).__name__, "detail": str(exc)[:200]}
     if json_output:
         console.print_json(json.dumps(payload, ensure_ascii=False, sort_keys=True))

@@ -31,6 +31,7 @@ export function TurnTrace({
   observedAt: number;
 }) {
   const t = useTranslations("admin_turns.trace");
+  const reasons = useTranslations("step_list.failure_detail.request_reason");
   const locale = useLocale();
   const listLayout = useListRowsLayout();
   const { rows, origin } = useMemo(() => {
@@ -74,17 +75,43 @@ export function TurnTrace({
     </Badge>
   );
   const content = (row: TraceRow) => {
+    if (row.membershipDispatch) {
+      const { outcome, reason, tools } = row.membershipDispatch;
+      return <span className="turn-trace-request">
+        {outcome === "form_hint_ignored" ? t("membership_form_hint_ignored") : (
+          <>
+            <strong>{t("membership_tools_blocked")}</strong>
+            <span>{reason && reasons.has(reason) ? reasons(reason) : t("request_unavailable")}</span>
+            {tools?.length ? <span>{tools.join(", ")}</span> : null}
+          </>
+        )}
+      </span>;
+    }
     const label = row.kind === "answer" && row.label === "dismissed" ? t("dismissed")
       : row.kind === "output" ? undefined : row.label;
     const text = row.text ?? (row.kind === "prompt"
       ? t(promptStatus === "restricted" ? "prompt_restricted" : "prompt_unavailable")
       : row.toolOnly ? t("tool_only") : undefined);
+    const choice = row.request?.tool_choice;
+    const toolNames = row.request?.tool_names;
     return (
-      <span className="turn-trace-preview">
-        {label ? <strong>{label}</strong> : null}
-        {text ? <span className={row.result ? "turn-trace-arguments" : undefined}>{text}</span> : null}
-        {row.result ? <span className="turn-trace-result">{t("tool_result", { value: row.result })}</span> : null}
-      </span>
+      <>
+        <span className="turn-trace-preview">
+          {label ? <strong>{label}</strong> : null}
+          {text ? <span className={row.result ? "turn-trace-arguments" : undefined}>{text}</span> : null}
+          {row.result ? <span className="turn-trace-result">{t("tool_result", { value: row.result })}</span> : null}
+        </span>
+        {row.request ? (
+          <span className="turn-trace-request">
+            <span>{t("request_tool_choice", {
+              value: choice === "not_sent" ? t("request_not_sent") : choice === "unrecognized" || !choice ? t("request_unavailable") : choice,
+            })}</span>
+            <span>{t("request_tools", {
+              value: toolNames === undefined ? t("request_unavailable") : toolNames.join(", ") || t("request_no_tools"),
+            })}</span>
+          </span>
+        ) : null}
+      </>
     );
   };
 

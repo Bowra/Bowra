@@ -634,7 +634,7 @@
   "workspace_access_denied": "You no longer have access to this space. Return to the space list or contact a space administrator.",
   "workspace_admin_or_creator_required": "Only the resource creator, a space administrator, or a team administrator can do this.",
   "workspace_admin_required": "Only a space or team administrator can perform this action.",
-  "workspace_archived": "This space is archived. You can review its history, but you cannot send new messages.",
+  "workspace_archived": "This Space is archived and read-only. Restore it before changing settings or sending new messages.",
   "workspace_member_not_found": "This member is no longer in the current space. Refresh the space member list.",
   "workspace_member_role_required": "Your account has view-only access. Ask a space administrator for Member access.",
   "workspace_not_found": "This space was not found. It may be archived or outside the current team. Refresh the space list.",

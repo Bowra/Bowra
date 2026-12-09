@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionHref } from "@/lib/session-path";
 import { isNetworkFailure } from "@/lib/transport-error";
 
 /**
@@ -38,7 +39,6 @@ import {
   MANUAL_CRON,
   QUARTER_MONTHS,
   WEEKDAY_KEYS,
-  cadenceWithZone,
   cronToHuman,
   formatRelativeRun,
   monthName,
@@ -68,7 +68,6 @@ import { useViewerTimeZone, viewerTimeZone } from "@/lib/time-zone";
 import { humanizeSkillSlug } from "@/lib/skills-meta";
 import { ApiError } from "@/lib/api-client";
 import { getChatSendErrorMessage } from "@/lib/chat-send-errors";
-import { appPath } from "@/lib/base-path";
 import {
   normalizeErrorDiagnostics,
   parseErrorDiagnosticsWire,
@@ -88,6 +87,7 @@ import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { Switch } from "@/components/ui/switch";
 import { Banner } from "@/components/ui/banner";
 import { EmptyState as StateEmpty } from "@/components/ui/state-block";
+import { ScheduleCadence } from "@/components/settings/schedule-cadence";
 import { SettingsHeaderSlot } from "@/components/settings/settings-shell";
 import {
   AlertTriangle,
@@ -690,7 +690,11 @@ export function SettingsScheduled() {
       ) : null}
 
       {msg ? <Notice tone="success">{msg}</Notice> : null}
-      {linkedJobMissing ? <Notice tone="info">{t("job_not_found")}</Notice> : null}
+      {linkedJobMissing ? (
+        <Banner tone="info" onDismiss={() => setLinkedJobMissing(false)}>
+          {t("job_not_found")}
+        </Banner>
+      ) : null}
       {err ? (
         <ErrorNotice
           message={err.message}
@@ -796,7 +800,7 @@ function RoutineRow({
   const inactive = paused || expired;  // visually "off" — expired is not a healthy active job
   const viewerZone = useViewerTimeZone();
   // The cadence is the task zone's wall clock; name that zone when it is not the viewer's (next-run times are the viewer's).
-  const human = cadenceWithZone(job.cron, job.tz, viewerZone, t, locale);
+  const human = <ScheduleCadence cron={job.cron} tz={job.tz} viewerZone={viewerZone} />;
   const zoneDiffers = job.cron !== MANUAL_CRON && scheduleZoneLabel(job.tz, viewerZone, locale) !== null;
   const relativeNext = (() => {
     const relative = formatRelativeRun(job.next_run_at, locale);
@@ -1159,7 +1163,7 @@ function RunRow({ run, t }: { run: ScheduledJobRunDTO; t: ScheduleT }) {
         <span className="legacy-sched-run-act-run-act-muted">{t("run_refresh_hint")}</span>
       ) : (run.status === "success" || run.status === "awaiting_input") && run.session_id ? (
         <a
-          href={appPath(`/?session=${encodeURIComponent(run.session_id)}`)} className="legacy-sched-run-act"
+          href={sessionHref(run.session_id)} className="legacy-sched-run-act"
           target="_blank"
           rel="noreferrer"
         >

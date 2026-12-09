@@ -59,6 +59,8 @@ def test_attaches_ids_and_syntax() -> None:
     assert "sec_a" not in d
     assert "营业额趋势" not in d
     assert "available_figures" in d
+    # The list carries no figure data; without this fact a Lead wrote a table's values itself.
+    assert "不含图里的数据" in d
 
 
 def test_no_figures_attaches_nothing() -> None:
@@ -87,7 +89,7 @@ def test_only_inlineable_tools_are_advertised() -> None:
 def test_image_sections_are_advertised_with_section_id() -> None:
     """★ 图片图（地图/雷达/甘特等原生画不了的）**也要能内联**。
 
-    116 dogfood t_6787e8159e94 逮到两侧 id 对不上（清单 `sec_*` / 气泡 `art_*`），
+    116 dogfood an observed task 逮到两侧 id 对不上（清单 `sec_*` / 气泡 `art_*`），
     根因是 `_inline_image_artifact` 少带 `section_id`——**不是图片不该内联**。
     锚点命名空间统一为 canvas section id，这里必须登记 `sec_*`。
     """
@@ -175,7 +177,7 @@ class TestInlineImageSectionAlias:
     """`_inline_image_artifact` 必须带 `section_id` 别名。
 
     ★ 没有它，图片图在清单里登记的 `sec_*` 与气泡里的 `art_*` 对不上，锚点必 miss
-    ——116 dogfood `t_6787e8159e94` 实测过一次（清单 `sec_3b2fd54d1c2d` /
+    ——116 dogfood `an observed task` 实测过一次（清单 `sec_3b2fd54d1c2d` /
     气泡 `art_a25c9105b3cb`）。`id` 仍必须是 artifact id：前端 `ChatInlineImage`
     拿它调 `requestCanvasDataFocus(artifactId)` 打开 Results。
     """
@@ -212,7 +214,7 @@ class TestFigureAnchorHintOnToolResult:
     """产图工具的返回必须带锚点提示 —— 这是 peer 唯一会读到的那一面。
 
     116 dogfood 实证：把清单发给 Lead 没用（chat 轮 `_chat_direct_delivery`
-    让 Lead 就地短路、根本没有写作轮，t_6787e8159e94 / t_752998836ac7 锚点均为 0）。
+    让 Lead 就地短路、根本没有写作轮，an observed task / an observed task 锚点均为 0）。
     写 chat 正文的是 peer，而 peer 的提示词有三个来源 ⇒ 只有工具返回是共同面。
     """
 
@@ -300,7 +302,7 @@ class TestAnchorSurvivesChatComposition:
 
 
 class TestInsightEvidencePlacesItsChart:
-    """图跟着论点走：insight 的 evidence 点名的图放在这条论点后面（116 `s_f09fdd7b3f02`：三张图全堆在末尾）。"""
+    """图跟着论点走：insight 的 evidence 点名的图放在这条论点后面（116 `an observed conversation`：三张图全堆在末尾）。"""
 
     @staticmethod
     def _ins(title: str, sid: str | None, narrative: str = "说明。") -> dict:

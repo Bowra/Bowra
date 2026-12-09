@@ -73,6 +73,14 @@ from bowhead_router.reasoning import REASONING_BLOCK_TYPES, anthropic_reasoning,
 from bowhead_router.ssrf_guard import build_guarded_async_client
 from bowhead_router.tool_args import loads_tool_arguments
 from bowhead_router.tool_names import ToolNameMap, to_wire_tool_name
+from bowhead_router.tool_updates import (
+    is_tools_loaded_note,
+    rejected_tool_updates,
+    remember_native_rejected,
+    tool_addition_blocks,
+    tool_changes_headers,
+    tools_loaded_note_names,
+)
 from bowhead_router.transport import (
     CanonicalProviderTransportPlan,
     build_provider_transport_plan,
@@ -196,7 +204,7 @@ class AnthropicCompatibleAdapter:
             input_family="anthropic",
         )
         try:
-            resp = await self._http.post(self._transport_plan.request_url, json=body)
+            resp = await self._http.post(self._transport_plan.request_url, json=body, headers=self._tool_changes_headers(body))
         except asyncio.CancelledError:
             await abandon_physical_invocation(
                 attempt,
@@ -290,7 +298,7 @@ class AnthropicCompatibleAdapter:
                 input_family="anthropic",
             )
             try:
-                resp = await self._http.post(self._transport_plan.request_url, json=body)
+                resp = await self._http.post(self._transport_plan.request_url, json=body, headers=self._tool_changes_headers(body))
             except asyncio.CancelledError:
                 await abandon_physical_invocation(attempt, reason_code="transport_cancelled")
                 raise
@@ -322,6 +330,13 @@ class AnthropicCompatibleAdapter:
             await settle_provider_service_unavailable(attempt, status_code=resp.status_code)
             attempt = None
         try:
+            if resp.status_code == 400 and self._native_updates_rejected(body, req, resp.text or ""):
+                raise AnthropicCompatError(
+                    kind=failure_kind_for_status(resp.status_code),
+                    retryable=True,
+                    status_code=resp.status_code,
+                    provider_family="anthropic_compatible",
+                )
             self._raise_for_status(resp)
             try:
                 data = resp.json()
@@ -420,6 +435,7 @@ class AnthropicCompatibleAdapter:
                 "POST",
                 self._transport_plan.request_url,
                 json=body,
+                headers=self._tool_changes_headers(body),
             ) as resp:
                 if resp.status_code >= 400:
                     await resp.aread()
@@ -437,9 +453,11 @@ class AnthropicCompatibleAdapter:
                         attempt = None
                     # 0.13.2 fix: 429 is transient (rate limit / brief quota
                     # window), should be retryable. Was 5xx-only before.
+                    # A rejection of native Tool updates is retried as ordinary declarations.
+                    native_rejected = resp.status_code == 400 and self._native_updates_rejected(body, req, resp.text or "")
                     raise AnthropicCompatError(
                         kind=failure_kind_for_status(resp.status_code),
-                        retryable=resp.status_code in (408, 429, 500, 502, 503, 504),
+                        retryable=native_rejected or resp.status_code in (408, 429, 500, 502, 503, 504),
                         status_code=resp.status_code,
                         provider_family="anthropic_compatible",
                         **upstream_error_fields(resp),
@@ -752,10 +770,15 @@ class AnthropicCompatibleAdapter:
     def _build_body(self, req: LLMRequest, *, stream: bool) -> dict[str, Any]:
         from bowhead_router.output_budget import finalize_output_allowance, initial_output_allowance
         from bowhead_router.runtime_notes import model_messages
+        from bowhead_router.tool_updates import native_tool_updates, project_tool_updates
 
+        # Deferred Tools: kept with load markers as tool_addition blocks on a native route, otherwise
+        # declared once loaded. The caller's request keeps its budget fields; only the wire shape changes.
+        tools, messages = project_tool_updates(req.tools, req.messages, native=native_tool_updates(base_url=self.base_url, model=req.model))
+        deferred = frozenset(tool.name for tool in tools or () if tool.defer_loading)
         body: dict[str, Any] = {
             "model": req.model,
-            "messages": self._convert_messages(model_messages(req.messages), sanitize=self.sanitize_tool_dots),
+            "messages": self._convert_messages(model_messages(messages), sanitize=self.sanitize_tool_dots, deferred_names=deferred),
             "max_tokens": initial_output_allowance(req, self.provider_options),
         }
         if req.system:
@@ -768,8 +791,8 @@ class AnthropicCompatibleAdapter:
             body["stop_sequences"] = req.stop if isinstance(req.stop, list) else [req.stop]
         if stream:
             body["stream"] = True
-        if req.tools:
-            body["tools"] = [self._convert_tool(t) for t in req.tools]
+        if tools:
+            body["tools"] = [self._convert_tool(t) for t in tools]
             # Let the model decide whether to call tools by default, equivalent to OpenAI tool_choice=auto.
             body["tool_choice"] = {"type": req.tool_choice}
             # Sprint χ-1.1 (CTO P0): defensively remove parallel_tool_calls (the Anthropic path does not support
@@ -841,6 +864,9 @@ class AnthropicCompatibleAdapter:
                 ordinal += 1
                 if isinstance(content, list) and any(isinstance(block, dict) and block.get("type") == "tool_use" for block in content):
                     current.append(ordinal)
+            elif entry.get("role") == "system":
+                # Tool-change blocks sit inside the current Tool loop.
+                continue
             elif not (isinstance(content, list) and any(isinstance(block, dict) and block.get("type") == "tool_result" for block in content)):
                 current = []
         if len(sources) != len(wire) or any(blocks[index] is None for index in current):
@@ -909,7 +935,7 @@ class AnthropicCompatibleAdapter:
         return param
 
     @staticmethod
-    def _convert_messages(messages: list[Message], *, sanitize: bool = False) -> list[dict[str, Any]]:
+    def _convert_messages(messages: list[Message], *, sanitize: bool = False, deferred_names: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
         """Bowhead Message 列表 → Anthropic `messages[]`.
 
         Anthropic 只认 user/assistant. 把 Bowhead 里的 `tool` role 合并到 user role
@@ -967,6 +993,22 @@ class AnthropicCompatibleAdapter:
 
             # Before a non-tool role, flush pending tool_results.
             flush_tool_results()
+
+            if is_tools_loaded_note(m):
+                # A load of deferred Tools: a system tool_addition block after the user or Tool-result
+                # turn it follows. Names not declared as deferred here need no addition.
+                names = [name for name in tools_loaded_note_names(m) if name in deferred_names]
+                if not names:
+                    continue
+                if not out or out[-1]["role"] not in {"user", "system"}:
+                    logger.warning("anthropic_compat: tool load marker without a preceding user turn dropped")
+                    continue
+                blocks = tool_addition_blocks(names, wire_name=(to_wire_tool_name if sanitize else str))
+                if out[-1]["role"] == "system":
+                    out[-1]["content"] = [*out[-1]["content"], *blocks]
+                else:
+                    out.append({"role": "system", "content": blocks})
+                continue
 
             if m.role == "assistant":
                 # Assistant content may contain text and tool_use.
@@ -1029,12 +1071,22 @@ class AnthropicCompatibleAdapter:
         flush_tool_results()
         return out
 
+    def _tool_changes_headers(self, body: dict[str, Any]) -> dict[str, str] | None:
+        return tool_changes_headers(body, self._http.headers.get("anthropic-beta"))
+
+    def _native_updates_rejected(self, body: dict[str, Any], req: LLMRequest, error_text: str) -> bool:
+        """The provider refused native Tool updates: later bodies for this route use ordinary declarations."""
+        if not rejected_tool_updates(body, error_text):
+            return False
+        remember_native_rejected(base_url=self.base_url, model=req.model)
+        return True
+
     def _tool_name_map(self, req: LLMRequest) -> ToolNameMap:
         return ToolNameMap.for_request(req) if self.sanitize_tool_dots else ToolNameMap(())
 
     def _convert_tool(self, tool: ToolSchema) -> dict[str, Any]:
         name = to_wire_tool_name(tool.name) if self.sanitize_tool_dots else tool.name
-        return {
+        converted: dict[str, Any] = {
             "name": name,
             "description": tool.description or "",
             "input_schema": tool.input_schema
@@ -1044,6 +1096,9 @@ class AnthropicCompatibleAdapter:
                 "required": [],
             },
         }
+        if tool.defer_loading:
+            converted["defer_loading"] = True
+        return converted
 
     # ─────────────────────────────────────────────────────────
     # Response parsing

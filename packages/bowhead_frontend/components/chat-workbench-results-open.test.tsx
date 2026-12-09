@@ -117,7 +117,7 @@ async function endTurn(finalPayload: unknown) {
 
 let store: Map<string, string>;
 beforeEach(() => {
-  window.history.replaceState(null, "", "/?session=s_ro");
+  window.history.replaceState(null, "", "/s/s_ro/");
   canvasState.sections = [];
   canvasState.canvasId = null;
   canvasState.sessionId = null;

@@ -3183,6 +3183,10 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: normal;
 }
+/* The task's zone after its cadence (also in the chat card): brackets and name move to the next line together. */
+:root:root .schedule-zone-label {
+  display: inline-block;
+}
 :root:root .ai-sched-routine {
   border: 0;
   border-radius: var(--r-4);

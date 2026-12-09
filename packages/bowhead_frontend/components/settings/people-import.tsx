@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Field } from "@/components/ui/field";
 import { FileDropzone } from "@/components/ui/file-dropzone";
@@ -21,9 +22,9 @@ const TOTAL_STEPS = 3;
 /** Member results that import the row; any other member status is a problem that skips it. */
 const IMPORTED = new Set(["created", "existing", "joined", "invited"]);
 /** Space results that are not a problem: granted, already there, granted on acceptance, or named twice. */
-const SPACE_OK = new Set(["space_added", "space_existing", "space_invited", "space_duplicate"]);
+const SPACE_OK = new Set(["space_added", "space_existing", "space_invited", "space_duplicate", "space_planned"]);
 /** Space results that grant the chosen role, so the row names it. */
-const SPACE_GRANTED = new Set(["space_added", "space_invited"]);
+const SPACE_GRANTED = new Set(["space_added", "space_invited", "space_planned"]);
 
 type ImportRow = TeamMemberImportResult["rows"][number];
 export type PeopleImportStep = "choose" | "preview" | "result";
@@ -110,7 +111,10 @@ export function usePeopleImport({ teamId, local, onApplied, onClose }: {
     setBusyPhase(phase);
     try {
       // Apply sends the preview's checks and the same role: a Space or role that changed since is refused per row.
-      const result = await importTeamMembers(teamId, phase, file, phase === "apply" ? report?.space_checks : undefined, spaceRole);
+      const result = await importTeamMembers(
+        teamId, phase, file, phase === "apply" ? report?.space_checks : undefined, spaceRole,
+        phase === "apply" ? report?.creation_nonce : undefined,
+      );
       setReport(result);
       setProblemsOnly(false);
       setStep(phase === "preview" ? "preview" : "result");
@@ -218,6 +222,13 @@ export function usePeopleImport({ teamId, local, onApplied, onClose }: {
       <p className="people-import-footnote">
         {t("preview_footnote", { seats: counts.created + counts.joined, spaces: counts.spaces, skipped_spaces: counts.skipped_spaces })}
       </p>
+      {!!report.planned_spaces?.length && (
+        <Disclosure summary={t("planned_spaces_summary", { count: report.planned_spaces.length })} appearance="row">
+          <ul className="ui-card-stack">
+            {report.planned_spaces.map((name) => <li key={name}>{name}</li>)}
+          </ul>
+        </Disclosure>
+      )}
       {seatShort ? <Notice tone="error"><span id={seatReasonId}>{t("seat_short", { count: seatShort })}</span></Notice>
         : importable === 0 ? <Notice tone="error"><span id={seatReasonId}>{t("nothing_to_import")}</span></Notice> : null}
       {busyPhase ? <Notice tone="muted">{t("importing")}</Notice> : null}

@@ -281,6 +281,11 @@ class TestMetadataRequiresSpaceAdmin:
 
     @pytest.mark.asyncio
     async def test_archived_space_rejects_internal_writes(self, app: FastAPI) -> None:
+        from bowhead_core.error_catalog import default_error_catalog_dir, load_error_catalog
+        from bowhead_gateway.error_handler import register_error_handlers
+
+        app.state.error_catalog = load_error_catalog(default_error_catalog_dir())
+        register_error_handlers(app)
         users: UserStore = app.state.user_store
         async with aiosqlite.connect(users.db_path) as db:
             await db.execute("UPDATE workspaces SET status = 'archived' WHERE id = ?", (app.state.ws_id,))
@@ -293,3 +298,40 @@ class TestMetadataRequiresSpaceAdmin:
                 headers={"x-bowhead-user-id": app.state.admin_id},
             )
             assert r.status_code == 409
+            metadata = await c.patch(
+                f"/api/v1/workspace-settings/{app.state.ws_id}/metadata",
+                json={"name": "Changed", "expected_revision": 1},
+                headers={"x-bowhead-user-id": app.state.admin_id, "Accept-Language": "zh-CN"},
+            )
+            assert metadata.status_code == 409
+            assert metadata.json()["detail"] == {
+                "code": "workspace_archived",
+                "message": "此空间已归档，当前为只读。请先恢复空间，再修改设置或发送新消息。",
+            }
+
+    @pytest.mark.asyncio
+    async def test_configuration_tool_preserves_the_archive_reason(self, app: FastAPI) -> None:
+        from types import SimpleNamespace
+
+        from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
+        from bowhead_core.configuration_agent import AGENT_NAME, prepare_configuration_agent, register_configuration_agent_tools
+        from bowhead_core.tool_registry import ToolRegistry
+        from bowhead_gateway.configuration_agent_access import configuration_access_resolver
+
+        users = app.state.user_store
+        actor = await users.get_user(app.state.admin_id)
+        assert await users.set_workspace_status(workspace_id=app.state.ws_id, team_id=actor.team_id, status="archived")
+        context = SimpleNamespace(
+            role="lead", user_id=actor.id, team_id=actor.team_id, workspace_id=app.state.ws_id, session_id="s_archived", turn_id="t_archived"
+        )
+        child, _ = await prepare_configuration_agent(context, form_id="workspace_metadata")
+        registry = ToolRegistry()
+        register_configuration_agent_tools(registry, access_resolver=configuration_access_resolver(app))
+        token = set_current_peer_name(AGENT_NAME)
+        try:
+            for tool in ("configuration_read", "configuration_propose"):
+                result = await registry.get(tool).handler({"form_id": "workspace_metadata"}, child)
+                assert result["error"] == "workspace_archived"
+                assert "Restore the Space" in result["message"]
+        finally:
+            reset_current_peer_name(token)

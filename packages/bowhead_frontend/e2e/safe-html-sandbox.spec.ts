@@ -214,7 +214,7 @@ test("production safe HTML path blocks active content and external resources", a
   });
   await mockSafeHtmlReport(page);
 
-  await page.goto(`/?session=${SESSION_ID}&report=1`);
+  await page.goto(`/s/${SESSION_ID}/?report=1`);
 
   const iframe = page.locator(`iframe[title="${FRAME_TITLE}"]`);
   await expect(iframe).toHaveAttribute("sandbox", "");
@@ -244,7 +244,7 @@ test("production safe HTML path blocks active content and external resources", a
   expect(webSockets).toEqual([]);
   expect(popupCount).toBe(0);
   expect(downloadCount).toBe(0);
-  await expect(page).toHaveURL(new RegExp(`session=${SESSION_ID}`));
+  await expect(page).toHaveURL(new RegExp(`/s/${SESSION_ID}/`));
   expect(
     await page.locator("html").getAttribute("data-compromised"),
   ).toBeNull();

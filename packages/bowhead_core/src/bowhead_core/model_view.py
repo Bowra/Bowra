@@ -157,6 +157,82 @@ def _executed_query_first(result: Any) -> Any:
     return out
 
 
+# ── bi_query: what every item repeats is said once ─────────────────────────────────────────────────────
+#
+# A batch of eight queries repeated the same workspace, preview sentence and chart-catalog scope in each item, plus
+# empty error fields, a second copy of the data file id and catalog keys no tool takes (spike 2026-12-08: about 23%
+# of the result). Only exact equalities and known empty values fold; everything that differs stays with its item.
+_EMPTY_WHEN_UNSET = frozenset({"error_kind", "error_message", "_preflight_warnings"})
+_CATALOG_BACKEND_ONLY = frozenset({"content_digest", "version"})
+_BATCH_NOTES_KEY = "batch_notes"
+
+
+def _without_repeats(item: Any) -> Any:
+    """Drop what an item states twice or leaves empty: unset error fields, a False truncation flag, `artifact_id`
+    equal to `_ref_artifact_id`, `total_rows` equal to `row_count`, and the catalog's integrity keys."""
+    if not isinstance(item, dict):
+        return item
+    out = {key: value for key, value in item.items() if not (key in _EMPTY_WHEN_UNSET and value in (None, "", []))}
+    if out.get("_rows_truncated") is False:
+        del out["_rows_truncated"]
+    if out.get("artifact_id") and out.get("artifact_id") == out.get("_ref_artifact_id"):
+        del out["artifact_id"]
+    if "total_rows" in out and "row_count" in out and out["total_rows"] == out["row_count"]:
+        del out["total_rows"]
+    catalog = out.get("chart_catalog")
+    if isinstance(catalog, dict):
+        out["chart_catalog"] = {key: value for key, value in catalog.items() if key not in _CATALOG_BACKEND_ONLY}
+    return out
+
+
+def _batch_said_once(result: dict[str, Any]) -> dict[str, Any]:
+    """State once, at the top of a batch, the workspace, preview sentence and catalog scope its items share."""
+    from bowhead_core.tool_result_budget import PREVIEW_NOTE, has_preview_note, without_preview_note
+
+    items = [dict(item) if isinstance(item, dict) else item for item in result["results"]]
+    rows = [item for item in items if isinstance(item, dict)]
+    top: dict[str, Any] = {key: value for key, value in result.items() if key != "results"}
+    notes: list[str] = []
+
+    sources = [item["data_source"] for item in rows if "data_source" in item]
+    if len(sources) >= 2 and all(source == sources[0] for source in sources):
+        top["data_source"] = sources[0]
+        for item in rows:
+            item.pop("data_source", None)
+
+    previewed = [item for item in rows if has_preview_note(item.get(_HINT_KEY))]
+    if previewed:
+        notes.append(f"Results with `_rows_truncated: true`: {PREVIEW_NOTE}")
+        for item in previewed:
+            hint = without_preview_note(item[_HINT_KEY])
+            if hint:
+                item[_HINT_KEY] = hint
+            else:
+                del item[_HINT_KEY]
+
+    catalogs = [item["chart_catalog"] for item in rows if isinstance(item.get("chart_catalog"), dict)]
+    scopes = [catalog.get("scope") for catalog in catalogs]
+    if len(catalogs) >= 2 and scopes[0] and all(scope == scopes[0] for scope in scopes):
+        notes.append(f"Scope of every chart_catalog below: {scopes[0]}")
+        for item in rows:
+            if isinstance(item.get("chart_catalog"), dict):
+                item["chart_catalog"] = {key: value for key, value in item["chart_catalog"].items() if key != "scope"}
+
+    if notes:
+        top[_BATCH_NOTES_KEY] = notes
+    top["results"] = items
+    return top
+
+
+def _lean_bi_query(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return result
+    if not isinstance(result.get("results"), list):
+        return _without_repeats(result)
+    out = {**result, "results": [_without_repeats(item) for item in result["results"]]}
+    return _batch_said_once(out) if len(out["results"]) >= 2 else out
+
+
 def _strip(node: Any, keys: frozenset[str]) -> Any:
     """递归摘键。批量 bi_query 的结果是 `{"results": [ {...}, ... ]}`，
     单查询是扁平 dict —— 两种形状都要覆盖，所以走递归而不是只看顶层。"""
@@ -200,7 +276,7 @@ def project_tool_result(
     if tool_name in _FIGURE_ANCHOR_TOOLS:
         result = _with_figure_anchor_hint(result, anchor_id=figure_anchor_id)
     if tool_name == "bi_query":
-        result = _executed_query_first(result)
+        result = _lean_bi_query(_executed_query_first(result))
     keys = _BACKEND_ONLY_KEYS.get(tool_name)
     if not keys:
         return result

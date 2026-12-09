@@ -167,6 +167,58 @@
   outline-offset: 1px;
   border-radius: var(--r-2, 4px);
 }
+/* Lead's reasoning in the conversation (in-Turn output spike §3): live tail, closed line, opened box. */
+:root:root .bh-think__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+:root:root .bh-think__title {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+:root:root .bh-think__time {
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+:root:root .bh-think__toggle {
+  margin-left: auto;
+}
+:root:root .bh-think__tail {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 6.4em;
+  overflow: hidden;
+  padding-left: 19px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, currentColor 2em);
+  mask-image: linear-gradient(to bottom, transparent 0, currentColor 2em);
+}
+:root:root .bh-think__tail-in,
+:root:root .bh-think__box {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root:root .bh-think__box {
+  box-sizing: border-box;
+  max-height: calc(19.2em + 20px);
+  overflow: auto;
+  margin-top: var(--space-1);
+  padding: 10px 12px;
+  border-radius: var(--r-3);
+  background: var(--c-fill-1);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+:root:root .bh-band__foot-prose--thinking {
+  color: var(--c-ink-4);
+}
 /* "前面还有 N 步": the quietest line of a group. */
 :root:root .bh-band__row--more .bh-band__lab {
   color: var(--c-ink-4);
@@ -773,6 +825,28 @@
 :root:root .pnl-send.on {
   background: var(--c-accent);
   color: var(--c-accent-ink);
+}
+
+/* Session attachments follow the composer's width and responsive gutters. */
+:root:root .v2-ws-left > .v2-pinned-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: min(var(--composer-content-max-width), calc(100% - 2 * var(--workbench-composer-gutter, var(--theme-composer-wrap-x))));
+  margin-inline: auto;
+  padding-block: var(--space-1);
+  max-height: 120px;
+  flex-shrink: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 1023.98px) {
+  :root:root .v2-ws-left {
+    --workbench-composer-gutter: 14px;
+  }
 }
 
 /* ═══ Composer stop: neutral filled background + solid square + text (no accent, to avoid confusion with send) ═══ */

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import { FinalFailBanner } from "@/components/chat/rho/final-fail-banner";
+import { DiagnosticSessionContext } from "@/components/error-notice";
 import zhMessages from "@/messages/zh-CN.json";
 
 const clipboard = vi.hoisted(() => ({ copy: vi.fn() }));
@@ -308,7 +309,7 @@ describe("FinalFailBanner", () => {
     expect(edit).toHaveBeenCalledOnce();
   });
 
-  it("collapses technical details: readable facts only, the code and turn id only in the copied text", async () => {
+  it("collapses technical details: readable facts and the Turn ID, the code only in the copied text", async () => {
     clipboard.copy.mockResolvedValue(true);
     renderIntl(
       <FinalFailBanner
@@ -330,6 +331,7 @@ describe("FinalFailBanner", () => {
     expect(card()).not.toHaveTextContent("t_safe_123");
     fireEvent.click(screen.getByRole("button", { name: "技术详情" }));
     expect(card()).toHaveTextContent("对话");
+    expect(card()).toHaveTextContent("对话轮次 IDt_safe_123");
     expect(card()).not.toHaveTextContent("0123456789abcdef0123456789abcdef");
     expect(card()).not.toHaveTextContent("phase=chat");
     const copy = screen.getByRole("button", { name: "复制诊断信息" });
@@ -339,6 +341,28 @@ describe("FinalFailBanner", () => {
     const bundle = String(clipboard.copy.mock.calls[0][0]);
     expect(bundle).toContain("error_code: lead_internal_error");
     expect(bundle).toContain("t_safe_123");
+  });
+
+  it("names the conversation's Session in the details and in the primary copy action", async () => {
+    clipboard.copy.mockResolvedValue(true);
+    renderIntl(
+      <DiagnosticSessionContext.Provider value="s_94da2cd9c096">
+        <FinalFailBanner
+          kind="lead_internal_error"
+          turnId="t_c0ecf1e855ec"
+          recoveryAction="copy_diagnostics"
+          diagnostics={{ schemaVersion: 1, disclosure: "authenticated", code: "lead_internal_error", diagnosticCode: "chat_turn_failed", retryable: false }}
+        />
+      </DiagnosticSessionContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "技术详情" }));
+    expect(card()).toHaveTextContent("对话轮次 IDt_c0ecf1e855ec");
+    expect(card()).toHaveTextContent("会话 IDs_94da2cd9c096");
+    fireEvent.click(screen.getByTestId("final-fail-copy-diagnostics"));
+    await waitFor(() => expect(clipboard.copy).toHaveBeenCalledOnce());
+    const copied = String(clipboard.copy.mock.calls[0][0]);
+    expect(copied).toContain("turn_id: t_c0ecf1e855ec");
+    expect(copied).toContain("session_id: s_94da2cd9c096");
   });
 
   it("shows a recorded model stage and fills the current code in copied diagnostics", async () => {

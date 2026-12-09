@@ -98,6 +98,7 @@ TOOL_KINDS: dict[str, ToolKind] = {
     "kb_query_records": "tool",
     "kb_remove_file": "tool",
     "kb_search": "tool",
+    "load_team_tools": "part",
     "plan_propose": "part",
     "present_artifacts": "tool",
     "python_exec": "part",

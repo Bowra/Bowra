@@ -56,6 +56,10 @@ def _draft_store(request: Request) -> ConfigDraftStore:
     return store
 
 
+def _is_space_deletion(draft: ConfigDraft) -> bool:
+    return draft.form_id == "team_membership" and draft.payload.get("notes", {}).get("space_delete_review") == "true"
+
+
 async def _owned_lite_proposal(
     request: Request,
     user: User,
@@ -71,7 +75,10 @@ async def _owned_lite_proposal(
         raise _error(404, "config_proposal_not_found")
     if draft.kind != KIND_LITE_PROPOSAL:
         raise _error(409, "proposal_kind_mismatch")
-    if draft.form_id in TEAM_FORMS or draft.form_id == "workspace_metadata":
+    if _is_space_deletion(draft):
+        if not await _user_store_dep(request).is_team_admin(user.id, user.team_id):
+            raise _error(403, "permission_denied")
+    elif draft.form_id in TEAM_FORMS or draft.form_id == "workspace_metadata":
         # Current-Space metadata receipts retain the original page's admin boundary.
         await _require_apply_permission(request, user, _user_store_dep(request), draft)
     elif draft.form_id == "space_instructions":
@@ -100,6 +107,18 @@ def _dto(draft: ConfigDraft, *, replayed: bool | None = None) -> dict[str, Any]:
     if draft.form_id == "team_membership" and "result" in draft.payload:
         out["membership_result"] = draft.payload["result"]
     return out
+
+
+async def _space_deletion_dto(request: Request, draft: ConfigDraft, *, replayed: bool | None = None) -> dict[str, Any]:
+    from bowhead_gateway.configuration_membership import membership_receipt
+
+    dto = _dto(draft, replayed=replayed)
+    if "membership_result" in dto or draft.status == "applying":
+        dto["membership_result"] = await membership_receipt(_user_store_dep(request), draft)
+    if draft.status == "applying" and not draft.payload.get("result"):
+        # Older servers could commit the job before saving the confirmation. Reconfirming is safe and idempotent.
+        dto["status"] = LITE_STATUS_PROPOSED
+    return dto
 
 
 def _form_context(request: Request, user: User, draft: ConfigDraft) -> FormContext:
@@ -259,7 +278,8 @@ async def get_proposal(
     user: User = Depends(_current_user),
 ) -> dict[str, Any]:
     """FE 终态 hydration：只回状态，渲染数据在事件 payload。"""
-    return _dto(await _owned_lite_proposal(request, user, proposal_id))
+    draft = await _owned_lite_proposal(request, user, proposal_id)
+    return await _space_deletion_dto(request, draft) if _is_space_deletion(draft) else _dto(draft)
 
 
 @router.get("/{proposal_id}/model-review")
@@ -341,8 +361,19 @@ async def apply_proposal(
     user_store: UserStore = Depends(_user_store_dep),
 ) -> dict[str, Any]:
     draft = await _owned_lite_proposal(request, user, proposal_id)
+    if _is_space_deletion(draft):
+        from bowhead_gateway.configuration_membership import confirm_space_deletion
+
+        if draft.status == LITE_STATUS_APPLIED:
+            return await _space_deletion_dto(request, draft, replayed=True)
+        if len(draft.payload.get("rows", ())) != 1:
+            raise _error(409, "proposal_content_missing")
+        result = await confirm_space_deletion(request, user, draft, _draft_store(request))
+        if result.outcome not in {"ok", "replay"} or result.draft is None:
+            raise _error(409, "proposal_state_conflict", status=result.draft.status if result.draft else "stale")
+        return await _space_deletion_dto(request, result.draft, replayed=result.outcome == "replay")
     if draft.form_id == "team_membership":
-        from bowhead_gateway.configuration_membership import IMPORT_MODES, _scope, apply_operations, read_import_review
+        from bowhead_gateway.configuration_membership import IMPORT_REVIEW_MODES, _scope, apply_operations, read_import_review
 
         if draft.status == LITE_STATUS_APPLIED:
             return _dto(draft, replayed=True)
@@ -352,7 +383,7 @@ async def apply_proposal(
         if scope is None or (draft.workspace_id is None and scope != "team"):
             raise _error(403, "permission_denied")
         review = read_import_review(draft.payload.get("notes", {}))
-        if review is not None and review.get("mode") not in IMPORT_MODES:
+        if review is not None and review.get("mode") not in IMPORT_REVIEW_MODES:
             raise _error(409, "membership_import_mode_confirmation_required")
         store = _draft_store(request)
         claim = await store.transition(

@@ -25,6 +25,7 @@ from bowhead_core.subagent import (
     _system_profile_snapshot,
     _team_revision_projection,
 )
+from bowhead_core.system_plugins import manifest_tool_names
 from bowhead_core.tool_registry import ToolExecutionContext, build_default_registry
 from bowhead_core.user_store import TeamSubagent
 
@@ -48,7 +49,10 @@ _BLOCK_BUILTINS = frozenset(
 # Any other built-in Agent whose Tools select a module must declare the block
 # (docs/sprints/builtin-agent-tool-drift-2026-11-23/spike.md, G1).
 _BLOCK_EXEMPT = {
-    "compute": "keeps its own copies in compute.md; the A/B evaluation kept it off (builtin-capability-composition §12.1)",
+    "compute": (
+        "keeps the full block off (builtin-capability-composition §12.1); it receives only the modules of its declared"
+        " data-analysis Plugin (datarc-plugin-unification-2026-12-07)"
+    ),
     "lead": "delegates data queries and report writing; its prompt is assembled by lead.py, and adding the modules there is a Lead prompt decision",
     **({"consultant": "the Community consultant is a reviewed overlay composition"} if _COMMUNITY_CONSULTANT else {}),
 }
@@ -83,7 +87,7 @@ def test_every_builtin_whose_tools_select_a_module_receives_it_or_is_exempt() ->
     selecting: set[str] = set()
     for name in registry.list_all():
         manifest = registry.get(name)
-        modules = _selected_modules(tuple(manifest.tools.allow))
+        modules = _selected_modules(manifest_tool_names(manifest))
         if not modules:
             continue
         selecting.add(name)
@@ -97,6 +101,48 @@ def test_every_builtin_whose_tools_select_a_module_receives_it_or_is_exempt() ->
         )
     assert selecting >= _BLOCK_BUILTINS, "positive control: the specialists' Tools select modules"
     assert set(_BLOCK_EXEMPT) <= selecting, "an exempt Agent's Tools no longer select a module; remove its exemption"
+
+
+def _module_blocks(tool_names: tuple[str, ...]) -> dict[str, str]:
+    from bowhead_core.agents.capability_protocols import _selected_modules
+
+    refs = sorted(f"{ref.id}@{ref.version}" for ref in _selected_modules(tool_names))
+    return {ref: render_capability_protocols(tool_names, only=(ref,)) for ref in refs}
+
+
+def test_compute_block_holds_only_its_plugin_module() -> None:
+    manifest = AgentRegistry.bootstrap().get("compute")
+    profile = manifest_to_profile(manifest)
+    tools = manifest_tool_names(manifest)
+    assert len(_module_blocks(tools)) > 1, "positive control: compute's Tools select more than the Datarc module"
+    block = render_capability_protocols(tools, only=profile.plugin_prompt_modules)
+    assert profile.plugin_prompt_modules == ("data-query-datarc-protocol@1",)
+    assert block == _module_blocks(tools)["data-query-datarc-protocol@1"]
+    assert block.startswith(_DATA_PROTOCOL)
+
+
+@pytest.mark.parametrize("name", sorted(_BLOCK_BUILTINS))
+def test_builtin_block_holds_every_selected_module_within_the_budget(name: str) -> None:
+    """The budget fails open to an empty block, so every block-holding Agent's real block must fit it."""
+    tools = manifest_tool_names(AgentRegistry.bootstrap().get(name))
+    block = render_capability_protocols(tools)
+    modules = _module_blocks(tools)
+    assert "data-query-datarc-protocol@1" in modules
+    assert block and block.count(_DATA_PROTOCOL) == 1
+    assert all(text and text in block for text in modules.values()), sorted(ref for ref, text in modules.items() if not text or text not in block)
+
+
+def test_system_snapshot_carries_plugin_prompt_modules_and_reads_legacy_snapshots_as_none() -> None:
+    profile = manifest_to_profile(AgentRegistry.bootstrap().get("compute"))
+    snapshot = _system_profile_snapshot(profile)
+    assert snapshot["plugin_prompt_modules"] == ["data-query-datarc-protocol@1"]
+    assert _materialize_system_profile_snapshot(snapshot, expected_name="compute").plugin_prompt_modules == ("data-query-datarc-protocol@1",)
+    # A snapshot frozen before the field existed also kept the old compute.md, which held the Datarc rules itself.
+    legacy = {key: value for key, value in snapshot.items() if key != "plugin_prompt_modules"}
+    assert _materialize_system_profile_snapshot(legacy, expected_name="compute").plugin_prompt_modules == ()
+    for malformed in ("data-query-datarc-protocol@1", ["Data Query@1"], [1]):
+        with pytest.raises(ValueError, match="shape is invalid"):
+            _materialize_system_profile_snapshot({**snapshot, "plugin_prompt_modules": malformed}, expected_name="compute")
 
 
 class _CaptureRouter(Router):
@@ -166,8 +212,15 @@ async def test_builtin_prompt_follows_the_manifest_not_the_retired_allowlist(
     # Positive control: these Agents advertise Datarc tools; the definition
     # decides whether their available capability protocol is included.
     assert _DATA_PROTOCOL in expected_block
+    assert system.count(_DATA_PROTOCOL) == 1
 
-    assert (expected_block in system) is (name in _BLOCK_BUILTINS)
+    if name in _BLOCK_BUILTINS:
+        assert expected_block in system
+    else:
+        # compute: its declared Plugin's module reaches the model, the rest of the block does not.
+        plugin_block = render_capability_protocols(tool_names, only=profile.plugin_prompt_modules)
+        assert plugin_block.startswith(_DATA_PROTOCOL) and plugin_block in system
+        assert expected_block == plugin_block or expected_block not in system
 
 
 @pytest.mark.asyncio

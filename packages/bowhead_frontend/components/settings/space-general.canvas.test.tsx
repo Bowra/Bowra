@@ -92,6 +92,28 @@ it("hosts the original composite page and keeps metadata behind its explicit Sav
   expect((name as HTMLInputElement).value).toBe("Manual name");
 });
 
+it("shows the restore instruction when the Space is archived before saving", async () => {
+  const restore = "This Space is archived and read-only. Restore it before changing settings or sending new messages.";
+  vi.mocked(updateWorkspaceMetadata).mockRejectedValueOnce(new ApiError(409, restore, { code: "workspace_archived" }));
+  mount();
+  const name = await ready() as HTMLInputElement;
+  fireEvent.change(name, { target: { value: "Manual name" } });
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  expect(await screen.findByText(restore)).toBeTruthy();
+  expect(name.disabled).toBe(true);
+  expect(name.value).toBe("Manual name");
+  const save = screen.getByRole("button", { name: messages.common.save }) as HTMLButtonElement;
+  fireEvent.click(save);
+  expect(updateWorkspaceMetadata).toHaveBeenCalledTimes(1);
+  vi.mocked(getWorkspaceMetadata).mockResolvedValueOnce({ ...original, revision: 3 });
+  vi.mocked(updateWorkspaceMetadata).mockResolvedValueOnce({ ...original, name: "Manual name", revision: 4 });
+  fireEvent.click(screen.getByRole("button", { name: messages.settings.workspaces.archived_refresh_status }));
+  await waitFor(() => expect(name.disabled).toBe(false));
+  expect(name.value).toBe("Manual name");
+  fireEvent.click(save);
+  await waitFor(() => expect(updateWorkspaceMetadata).toHaveBeenLastCalledWith(target.workspaceId, { name: "Manual name", expected_revision: 3 }));
+});
+
 it.each([
   { input: "Updated description", expected: "Updated description" },
   { input: " ", expected: null },

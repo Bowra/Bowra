@@ -42,7 +42,7 @@ import { toast } from "./use-toast";
 import { applyEntitlementDenial, applyEntitlementHeaders } from "./entitlement-store";
 import { track, trackComposerTransportFailure } from "./metrics";
 import { unpackPreferredModel } from "./provider-registry";
-import { thinkingHint, toolActionLine, toolLabel, toolResultLine } from "./tool-labels";
+import { toolActionLine, toolLabel, toolResultLine } from "./tool-labels";
 import { getCurrentLocale } from "./locale";
 import { apiFetch, readApiError } from "./api-client";
 import { refreshAccessToken } from "./auth-api";
@@ -130,9 +130,6 @@ const INITIAL_STATE: TurnRunnerState = {
   reportOnly: false,
   messages: [],
   userAttachments: [],
-  thinking: "",
-  thinkingLength: 0,
-  lastThinkingHintAttachedAt: "",
   clarifications: [],
   createToolOpen: null,
   subagentCreatorOpen: null,
@@ -398,8 +395,6 @@ function archiveCompletedTurnInPlace(
   next.traceSteps = [];
   next.peersDispatched = [];
   next.chips = [];
-  next.thinking = "";
-  next.thinkingLength = 0;
   next.headline = undefined;
   next.userMsgId = null;
   next.startedAt = null;
@@ -498,9 +493,6 @@ function archiveAndFreshTurn(
     summary: null,
     traceSteps: [],
     chips: [],
-    thinking: "",
-    thinkingLength: 0,
-    lastThinkingHintAttachedAt: "",
     clarifications: [],
     plan: null,
     // Conversational capability authoring overlays are one-shot UI intents —
@@ -2552,13 +2544,13 @@ function attachStream(
       }
       return;
     }
-    // A streamed text delta lives in the turn store only: Lead's `narrative.delta`, and a helper's
+    // A streamed text delta lives in the turn store only: Lead's `narrative.delta`, reasoning (`thinking.delta`), and a helper's
     // `partial_answer` (the one with `parent_agent_id`; Lead's own still feeds `answer` in the reducer below).
     // The runner state records nothing of them. Returning the same state object keeps React from rendering the
     // page again for every delta, hundreds of times per second while text streams. The reconnect banner is
     // still cleared, as for every other event below.
     const helperText = name === "partial_answer" && typeof payload.parent_agent_id === "string" && payload.parent_agent_id !== "";
-    if (name === "narrative.delta" || helperText) {
+    if (name === "narrative.delta" || name === "thinking.delta" || helperText) {
       setState((s) => (s.streamingState === "error" ? { ...s, streamingState: "active" } : s));
       return;
     }
@@ -2627,10 +2619,6 @@ function attachStream(
               : undefined;
           const lbl = toolLabel(tname);
           ns.chips = [...s.chips, { id, name: lbl.name, state: "running", dur: null }];
-          const curThink = s.thinking || "";
-          const alreadyAttached = s.lastThinkingHintAttachedAt === curThink;
-          const hint = !alreadyAttached ? thinkingHint(curThink) : "";
-          if (hint) ns.lastThinkingHintAttachedAt = curThink;
           // L2 (CTO review fix): subagent_id comes from child tool_call backend payload, not
           // spawn call_id. Pure helper backfills the nearest unbound spawn step.
           const working = backfillSpawnSubagentId(s.traceSteps, tname, subagentId);
@@ -2643,7 +2631,6 @@ function attachStream(
               input: argsPreview,
               toolName: tname,
               startedAt: Date.now(),
-              ...(hint ? { thinkingHint: hint } : {}),
               // Attach only child tool_calls whose backend payload actually has subagent_id (old
               // activeSubagentId=spawn.call_id fallback was a bug and has been removed).
               ...(subagentId && tname !== "subagent.spawn" ? { subagentId } : {}),
@@ -2743,20 +2730,6 @@ function attachStream(
           break;
         // chat-solidify 2026-07-03: removed case "artifact_ready", with zero backend emit sites
         // (inline artifacts use lead.final.payload / canvas.section_added).
-        case "thinking":
-          // P4.D: backend emits {text=cumulative, delta=incremental}, matching partial_answer path
-          // Support old format emitting {preview, length}
-          if (payload.delta !== undefined) {
-            ns.thinking = (s.thinking || "") + String(payload.delta);
-            ns.thinkingLength = ns.thinking.length;
-          } else if (payload.text !== undefined) {
-            ns.thinking = String(payload.text);
-            ns.thinkingLength = ns.thinking.length;
-          } else {
-            ns.thinking = String(payload.preview ?? "");
-            ns.thinkingLength = Number(payload.length ?? 0);
-          }
-          break;
         case "plan_preview": {
           // L1: heuristic plan list (pushed immediately after intent_classified)
           const stepsRaw = Array.isArray(payload.steps) ? payload.steps : [];
@@ -3470,7 +3443,7 @@ function attachStream(
     detachCanvas = detach;
     (["turn_started", "tool_call", "tool_result",
       "partial_answer", "final_answer",  // ν2 v2: final_answer wires chat bubble
-      "thinking", "error", "done",
+      "error", "done",
       "plan_preview",
       "clarification_required", "clarification.required",  // omicron-12: backend now emits underscore; keep dot listener for replay back-compat
       "clarification.resolved", "clarification.dismissed",
@@ -3537,6 +3510,8 @@ function attachStream(
       // unlisted events, so the dispatcher in turn-store-dispatch.ts never sees
       // them without this entry.
       "narrative.delta",
+      // A model call's reasoning (same silent-drop concern).
+      "thinking.delta",
       // prod-bug-bash-039 Phase 5 (0.39.3) — citation registry events.
       // Same EventSource silent-drop concern: without explicit listener the
       // turn.citation_registered emits never wake `handle()` → runner.citations

@@ -2,6 +2,7 @@
 
 Les instantanés Community ont leur propre historique. Une version de l’application ne signifie pas que des images ou un service hébergé ont été publiés.
 
+- [v1.8.54](releases/v1.8.54.fr-FR.md) — Ouvrir les conversations directement, analyser plusieurs indicateurs et revoir les membres ou Spaces archivés.
 - [v1.8.41](releases/v1.8.41.fr-FR.md) — Conserver le contexte enregistré après nettoyage des fichiers de processus et ouvrir directement les pages de gestion.
 - [v1.8.40](releases/v1.8.40.fr-FR.md) — Gérer membres et espaces avec des propositions à valider, mieux parcourir les ressources et reprendre le travail arrêté.
 - [v1.8.32](releases/v1.8.32.fr-FR.md) — Importer de plus grands Skills, conserver les commentaires Office entre versions et identifier les Tools disponibles.

@@ -2749,6 +2749,16 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             external_quarantine=account_external_cleanup.quarantine,
         )
         app.state.account_deletion_task = asyncio.create_task(app.state.account_deletion_service.run(), name="account-deletion")
+    app.state.space_deletion_worker = None
+    space_deletion_task = None
+    app.state.space_deletion_admission_enabled = os.environ.get("FEATURE_SPACE_PERMANENT_DELETE", "0") == "1"
+    if callable(getattr(artifact_store.backend, "erase", None)):
+        from bowhead_core.space_deletion import SpaceDeletionWorker
+
+        from bowhead_gateway.space_erasure_service import SpaceErasureService
+
+        app.state.space_deletion_worker = SpaceDeletionWorker(user_store, SpaceErasureService(app))
+        space_deletion_task = asyncio.create_task(app.state.space_deletion_worker.run(), name="space-deletion")
     app.state.schema_cache = schema_cache
     app.state.clarification_store = clarification_store
     app.state.routing_mode = mode
@@ -3781,6 +3791,10 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 with suppress(asyncio.CancelledError, Exception):
                     await _bt
         # P4.5.13: stop user cron (GDPR purge + monthly credit reset)
+        if space_deletion_task is not None:
+            space_deletion_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await space_deletion_task
         account_deletion_task = getattr(app.state, "account_deletion_task", None)
         if account_deletion_task is not None:
             account_deletion_task.cancel()

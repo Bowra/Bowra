@@ -1157,8 +1157,11 @@ class OpenAICompatibleAdapter:
         responses_surface = self._responses_surface(req.model)
         family: ProtocolFamily = "openai_responses" if responses_surface else "openai"
         from bowhead_router.runtime_notes import model_messages
+        from bowhead_router.tool_updates import project_tool_updates
 
-        messages = model_messages(req.messages)
+        # Deferred Tools are declared here once a load marker names them; the markers are not sent.
+        tools, projected_messages = project_tool_updates(req.tools, req.messages, native=False)
+        messages = model_messages(projected_messages)
         if responses_surface:
             # Responses head (tech-design §8.4/§8.5): only the head differs; tail steps 1-6 are shared with chat.
             body: dict[str, Any] = {
@@ -1198,8 +1201,8 @@ class OpenAICompatibleAdapter:
                 )
             else:
                 body["stop"] = req.stop
-        if req.tools:
-            body["tools"] = [(self._convert_tool_flat(t) if responses_surface else self._convert_tool(t)) for t in self._wire_tools(req.tools)]
+        if tools:
+            body["tools"] = [(self._convert_tool_flat(t) if responses_surface else self._convert_tool(t)) for t in self._wire_tools(tools)]
             body["tool_choice"] = req.tool_choice
             # Sprint χ-1: pass through parallel_tool_calls when enabled and the provider has not
             # rejected it before (sniff drop). Qwen defaults to false, so enable it explicitly;

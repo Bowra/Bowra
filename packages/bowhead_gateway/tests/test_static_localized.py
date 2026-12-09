@@ -29,6 +29,7 @@ from bowhead_gateway.static_localized import (
     frontend_static_app,
     public_document_title,
 )
+from starlette.exceptions import HTTPException
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -969,7 +970,7 @@ def _static_scope(browser_path: str, *, headers: list[tuple[bytes, bytes]], quer
     ("page", "requested", "query", "location"),
     [
         ("settings/profile", "settings/profile/index.txt", b"", "./"),
-        ("", "index.txt", b"session=s_1&_rsc=1a2b", "./?session=s_1"),
+        ("", "index.txt", b"keep=1&_rsc=1a2b", "./?keep=1"),
         ("settings/profile", "settings/profile.txt", b"_rsc=1a2b", "profile/"),
     ],
 )
@@ -1020,6 +1021,34 @@ async def test_runtime_static_serves_page_payload_to_the_router(tmp_path: Path) 
     assert browser_open.status_code == 200
     assert browser_open.url.path == "/settings/profile/"
     assert "page" in browser_open.text
+
+
+@pytest.mark.asyncio
+async def test_conversation_paths_serve_the_workbench_and_its_router_payload(tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text('<html><head><script src="/_next/app.js"></script></head><body>workbench</body></html>')
+    (tmp_path / "index.txt").write_text('0:{"b":"build"}\n')
+    app = RuntimeBasePathStaticFiles(directory=tmp_path, html=True)
+
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://internal:8000") as client:
+        direct = await client.get("/s/s_abc/?report=1")
+        assert direct.status_code == 200
+        assert '<meta name="bowhead-internal-path" content="/s/s_abc/">' in direct.text
+        assert 'src="../../_next/app.js"' in direct.text
+        assert direct.headers["cache-control"] == "no-cache"
+
+        slash_redirect = await client.get("/s/s_abc?report=1")
+        assert slash_redirect.status_code == 307
+        assert slash_redirect.headers["location"] == "s_abc/?report=1"
+
+        router = await client.get("/s/s_abc/index.txt?_rsc=abc", headers={"rsc": "1"})
+        assert router.status_code == 200
+        assert router.text == '0:{"b":"build"}\n'
+        browser = await client.get("/s/s_abc/index.txt?_rsc=abc&report=1", headers={"accept": "text/html"})
+        assert browser.status_code == 307
+        assert browser.headers["location"] == "./?report=1"
+
+        with pytest.raises(HTTPException, match="404"):
+            await client.get("/s/s_abc/extra/")
 
 
 @pytest.mark.asyncio

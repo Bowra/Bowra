@@ -4,8 +4,8 @@
  * V3 admin credits drill-down — individual user usage details.
  *
  * Header: email · tier · balance/quota · 30d consumption + actions (CSV / Edit / Grant)
- * Body: LedgerTable
- * Privacy boundary: turn_id does not link to /admin/turns/{id}.
+ * Body: LedgerTable, with complete Session and reference IDs; Turn references open Turn Replay
+ * for viewers who can open it (team owners and administrators). Turn Replay checks access itself.
  */
 
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -148,7 +148,7 @@ function CreditUserDrilldownInner() {
               onEdit={() => setEditing(true)}
               onGrant={() => setGranting(true)}
             />
-            <LedgerTable userId={user.user_id} refreshTick={refreshTick} />
+            <LedgerTable userId={user.user_id} refreshTick={refreshTick} canOpenTurnReplay={auth.isTeamAdmin} />
 
             {editing ? (
               <EditUserModal

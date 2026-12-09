@@ -15,6 +15,8 @@ from collections.abc import Collection
 from enum import StrEnum
 from typing import Any
 
+MAX_INITIAL_INVITE_SPACES = 20
+
 
 class SpaceOperation(StrEnum):
     """Lifecycle-sensitive operation classes for Space-scoped requests."""
@@ -47,7 +49,7 @@ def resolve_default_space(ordered_ids: Collection[str], preferred: object, *, se
 
 
 def normalize_space_name(value: str) -> tuple[str, str]:
-    """Return the canonical display name and case-insensitive uniqueness key."""
+    """Return the canonical display name and case-insensitive search key."""
 
     display_name = unicodedata.normalize("NFKC", value).strip()
     if not display_name:
@@ -55,15 +57,30 @@ def normalize_space_name(value: str) -> tuple[str, str]:
     return display_name, display_name.casefold()
 
 
-def import_space_resolution(matches: list) -> str | None:
-    """Return a stable error for a Space name that does not identify one active Space."""
-    if not matches:
-        return "space_missing"
-    if len(matches) != 1:
-        return "space_ambiguous"
-    if matches[0]["status"] != "active":
-        return "space_archived"
-    return None
+def import_space_resolution(matches: list) -> tuple[Any | None, str | None]:
+    """Select the only active match, even when archived Spaces share its name."""
+    active = [item for item in matches if item["status"] == "active"]
+    if len(active) == 1:
+        return active[0], None
+    if active:
+        return None, "space_ambiguous"
+    return None, "space_archived" if matches else "space_missing"
+
+
+def import_space_reference_id(reference: str) -> str | None:
+    key = normalize_space_name(reference)[1]
+    return key if key.startswith("ws_") else None
+
+
+def match_space_reference(spaces: list, reference: str) -> list:
+    """An exact ID takes precedence over a display name."""
+    by_id = [item for item in spaces if item["workspace_id"] == reference]
+    if by_id:
+        return by_id
+    if (workspace_id := import_space_reference_id(reference)) is not None:
+        return [item for item in spaces if item["workspace_id"] == workspace_id]
+    key = normalize_space_name(reference)[1]
+    return [item for item in spaces if normalize_space_name(item["name"])[1] == key]
 
 
 def member_import_space_check(spaces: dict[str, tuple[str, str | None]], role: str = "viewer") -> str:

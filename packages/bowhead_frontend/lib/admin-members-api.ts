@@ -312,6 +312,8 @@ export function revokeMemberWorkspaceGrant(
 
 export interface TeamMemberImportResult {
   space_checks?: string[];
+  creation_nonce?: string;
+  planned_spaces?: string[];
   counts: { created: number; existing: number; joined: number; invited: number; spaces: number; skipped_spaces: number; errors: number };
   rows: {
     line: number;
@@ -336,7 +338,7 @@ export async function downloadTeamMemberTemplate(teamId: string, locale: string,
 
 /**
  * Preview or apply a member spreadsheet. `spaceRole` is the role of every new Space membership in the file; the server
- * keeps read-only when it is omitted. Apply must send the preview's `spaceChecks` and the same role.
+ * keeps read-only when it is omitted. Apply sends the preview checks, creation nonce, and the same role.
  */
 export async function importTeamMembers(
   teamId: string,
@@ -344,9 +346,11 @@ export async function importTeamMembers(
   file: File,
   spaceChecks?: string[],
   spaceRole?: "admin" | "member" | "viewer",
+  creationNonce?: string,
 ): Promise<TeamMemberImportResult> {
   const query = new URLSearchParams({ team_id: teamId, file_format: file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv" });
   if (spaceRole) query.set("space_role", spaceRole);
+  if (creationNonce) query.set("creation_nonce", creationNonce);
   for (const check of spaceChecks ?? []) query.append("space_checks", check);
   return _req(`/api/v1/admin/members/import/${phase}?${query}`, { method: "POST", body: await file.arrayBuffer() });
 }

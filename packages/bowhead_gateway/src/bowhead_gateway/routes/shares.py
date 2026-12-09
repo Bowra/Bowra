@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from bowhead_core.audit_actions import AuditAction
 from bowhead_core.resource_access import SHAREABLE_KINDS
+from bowhead_core.session_path import session_path
 from bowhead_core.space_governance import SpaceOperation
 from bowhead_core.subagent_creator_trigger import subagent_creator_enabled
 from bowhead_core.subagent_write_boundary import (
@@ -565,7 +566,6 @@ async def create_share_grant(
 
 
 _SHARE_ACTION_URL = {
-    "report": "/?session={rid}&report=1",
     "team_subagent": "/settings/subagents",
     "team_skill": "/skills/?skill={rid}",
 }
@@ -610,7 +610,9 @@ async def _notify_share(
             kind=res.kind,
             resource_id=res.resource_id,
             resource_label=res.label,
-            action_url=_SHARE_ACTION_URL[res.kind].format(rid=res.resource_id),
+            action_url=session_path(res.resource_id) + "?report=1"
+            if res.kind == "report"
+            else _SHARE_ACTION_URL[res.kind].format(rid=res.resource_id),
             grant_id=grant_id,
             recipient_ids=recipients,
         )

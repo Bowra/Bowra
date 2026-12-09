@@ -1,3 +1,5 @@
+import { sessionIdFromPath, setSessionPath } from "@/lib/session-path";
+
 export type ResultsViewerMode = "preview" | "raw" | "details";
 export type ResultsRouteSurface = "viewer" | "explorer";
 
@@ -121,12 +123,12 @@ export function parseResultsRoute(
 }
 
 /**
- * Results routing only replaces an existing URL session with the results' session; **never add a session to a clean URL**. The page's session sync owns `?session=`.
- * Page writes sync into Next searchParams; adding `?session=` here after New Work based on an old session ID that has not yet
+ * Results routing only replaces an existing URL session with the results' session; **never add a session to a clean URL**. The page's session sync owns the session path.
+ * Page writes sync into the Next router. Adding a session path here after New Work based on an old session ID that has not yet
  * been cleared makes the guard treat it as a deep link and return the user to that session.
  */
 function syncResultsSession(url: URL, sessionId: string | null | undefined): void {
-  if (sessionId && url.searchParams.has("session")) url.searchParams.set("session", sessionId);
+  if (sessionId && sessionIdFromPath(url.pathname)) setSessionPath(url, sessionId);
 }
 
 /**

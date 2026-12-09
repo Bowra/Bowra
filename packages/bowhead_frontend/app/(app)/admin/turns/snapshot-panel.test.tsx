@@ -5,11 +5,12 @@
  *  - empty state when snapshot is null
  *  - error state when fetch threw
  *  - full DTO renders fields, breakdown, and content (collapsed by default)
- *  - missing team_id / workspace_id show "—"
+ *  - recent Turns list their Session; the filter matches either ID; the list says it is loading until it answers
+ *  - the selected Turn's context shows the complete Turn, Session, member and Space IDs
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 
 import type { MemoryPackSnapshotDTO } from "@/lib/api";
 
@@ -24,6 +25,7 @@ import type { MemoryPackSnapshotDTO } from "@/lib/api";
 // verify the snapshot panel DOM.
 
 vi.mock("next-intl", () => ({
+  useLocale: () => "en-US",
   useTranslations: () => (key: string, vars?: Record<string, unknown>) => {
     if (vars && "n" in vars) return `${key}:${vars.n}`;
     return key;
@@ -36,7 +38,7 @@ vi.mock("@/components/admin-shell", () => ({
   ),
 }));
 
-const fetchTurnIdsMock = vi.fn();
+const fetchRecentTurnsMock = vi.fn();
 const fetchAdminTurnTraceMock = vi.fn();
 const fetchAdminTurnSnapshotMock = vi.fn();
 const fetchMeMock = vi.fn();
@@ -45,7 +47,7 @@ vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   return {
     ...actual,
-    fetchTurnIds: (...args: unknown[]) => fetchTurnIdsMock(...args),
+    fetchRecentTurns: (...args: unknown[]) => fetchRecentTurnsMock(...args),
     fetchAdminTurnTrace: (...args: unknown[]) => fetchAdminTurnTraceMock(...args),
     fetchAdminTurnSnapshot: (...args: unknown[]) =>
       fetchAdminTurnSnapshotMock(...args),
@@ -85,7 +87,7 @@ const authedUser = {
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/admin/turns/");
-  fetchTurnIdsMock.mockReset();
+  fetchRecentTurnsMock.mockReset();
   fetchAdminTurnTraceMock.mockReset();
   fetchAdminTurnSnapshotMock.mockReset();
   fetchMeMock.mockReset();
@@ -95,6 +97,10 @@ afterEach(() => {
 // Default authed before each test
 fetchMeMock.mockResolvedValue(authedUser);
 
+
+function recentTurns(...turnIds: string[]) {
+  return turnIds.map((turn_id) => ({ turn_id, session_id: `s_of_${turn_id}` }));
+}
 
 function makeSnapshot(overrides: Partial<MemoryPackSnapshotDTO> = {}): MemoryPackSnapshotDTO {
   return {
@@ -114,7 +120,7 @@ function makeSnapshot(overrides: Partial<MemoryPackSnapshotDTO> = {}): MemoryPac
 
 describe("Admin replay snapshot panel", () => {
   it("renders empty-state when snapshot is null after select", async () => {
-    fetchTurnIdsMock.mockResolvedValue(["t_abc", "t_xyz"]);
+    fetchRecentTurnsMock.mockResolvedValue(recentTurns("t_abc", "t_xyz"));
     fetchAdminTurnTraceMock.mockResolvedValue({ events: [], prompts: [], prompt_status: "unavailable" });
     fetchAdminTurnSnapshotMock.mockResolvedValue(null);
 
@@ -129,7 +135,7 @@ describe("Admin replay snapshot panel", () => {
   });
 
   it("renders snapshot DTO fields + breakdown + content", async () => {
-    fetchTurnIdsMock.mockResolvedValue(["t_abc"]);
+    fetchRecentTurnsMock.mockResolvedValue(recentTurns("t_abc"));
     fetchAdminTurnTraceMock.mockResolvedValue({ events: [], prompts: [], prompt_status: "unavailable" });
     fetchAdminTurnSnapshotMock.mockResolvedValue(makeSnapshot());
 
@@ -140,10 +146,9 @@ describe("Admin replay snapshot panel", () => {
     tid.click();
     const panel = await screen.findByTestId("admin-replay-snapshot");
 
-    // user_id, pack_version visible inside the panel
-    expect(panel.textContent).toContain("u_member");
+    // Readable field names; the Turn, member and Space are shown in the context above instead.
+    expect(panel.textContent).toContain("snapshot_pack_version");
     expect(panel.textContent).toContain("v2");
-    expect(panel.textContent).toContain("t_abc");
 
     // breakdown rendered
     const breakdown = screen.getByTestId("admin-replay-breakdown");
@@ -157,7 +162,7 @@ describe("Admin replay snapshot panel", () => {
   });
 
   it("renders error state when fetch throws", async () => {
-    fetchTurnIdsMock.mockResolvedValue(["t_err"]);
+    fetchRecentTurnsMock.mockResolvedValue(recentTurns("t_err"));
     fetchAdminTurnTraceMock.mockResolvedValue({ events: [], prompts: [], prompt_status: "unavailable" });
     fetchAdminTurnSnapshotMock.mockRejectedValue(new Error("admin replay snapshot: 500"));
 
@@ -173,22 +178,112 @@ describe("Admin replay snapshot panel", () => {
     expect(err.textContent).not.toContain("500");
   });
 
-  it("shows '—' for null team_id / workspace_id (orphan turn rendered with override)", async () => {
-    fetchTurnIdsMock.mockResolvedValue(["t_orphan"]);
-    fetchAdminTurnTraceMock.mockResolvedValue({ events: [], prompts: [], prompt_status: "unavailable" });
-    fetchAdminTurnSnapshotMock.mockResolvedValue(
-      makeSnapshot({ team_id: null, workspace_id: null }),
-    );
-
+  it("lists each recent Turn with its Session and filters by either ID", async () => {
+    fetchRecentTurnsMock.mockResolvedValue([
+      { turn_id: "t_first", session_id: "s_alpha" },
+      { turn_id: "t_second", session_id: "s_beta" },
+      { turn_id: "t_unpaired", session_id: null },
+    ]);
+    const { fireEvent } = await import("@testing-library/react");
     const { default: TurnsPage } = await import("./page");
     render(<TurnsPage />);
 
-    const tid = await screen.findByText("t_orphan");
-    tid.click();
-    await screen.findByTestId("admin-replay-snapshot");
+    expect(await screen.findByText("s_alpha")).toBeTruthy();
+    expect(screen.getByText("t_unpaired")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "s_beta" } });
+    expect(screen.queryByText("t_first")).toBeNull();
+    expect(screen.getByText("t_second")).toBeTruthy();
+  });
 
-    const dashes = screen.getAllByText("—");
-    // Two dashes: team_id + workspace_id
-    expect(dashes.length).toBeGreaterThanOrEqual(2);
+  it("says the recent list is loading instead of showing zero Turns and no matches", async () => {
+    let answer: (turns: ReturnType<typeof recentTurns>) => void = () => undefined;
+    fetchRecentTurnsMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const { default: TurnsPage } = await import("./page");
+    render(<TurnsPage />);
+
+    expect(await screen.findByText("loading")).toBeTruthy();
+    expect(screen.queryByText("recent:0")).toBeNull();
+    expect(screen.queryByText("no_match")).toBeNull();
+    answer(recentTurns("t_abc"));
+    expect(await screen.findByText("recent:1")).toBeTruthy();
+    expect(screen.queryByText("loading")).toBeNull();
+  });
+
+  it("opens a pasted Session ID at its newest Turn and lists all of its Turns", async () => {
+    fetchRecentTurnsMock.mockImplementation(async (_limit: number, _signal: AbortSignal, sessionId?: string) =>
+      sessionId === "s_old"
+        ? [
+            { turn_id: "t_old_newest", session_id: "s_old" },
+            { turn_id: "t_old_first", session_id: "s_old" },
+          ]
+        : recentTurns("t_recent"),
+    );
+    fetchAdminTurnTraceMock.mockResolvedValue({
+      turn_id: "t_old_newest",
+      server_now: "2026-05-03T10:00:00Z",
+      events: [],
+      prompts: [],
+      prompt_status: "unavailable",
+    });
+    fetchAdminTurnSnapshotMock.mockResolvedValue(null);
+    const { fireEvent } = await import("@testing-library/react");
+    const { default: TurnsPage } = await import("./page");
+    render(<TurnsPage />);
+
+    expect(await screen.findByText("t_recent")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: " s_old " } });
+    screen.getByRole("button", { name: "load_btn" }).click();
+
+    await waitFor(() => expect(fetchAdminTurnTraceMock).toHaveBeenCalledWith("t_old_newest", expect.anything()));
+    expect(fetchRecentTurnsMock).toHaveBeenCalledWith(200, expect.anything(), "s_old");
+    expect(screen.getByText("session_turns:2")).toBeTruthy();
+    expect(screen.getByText("t_old_first")).toBeTruthy();
+    expect(new URL(window.location.href).searchParams.get("id")).toBe("t_old_newest");
+  });
+
+  it("says when a pasted Session ID has no Turns to replay", async () => {
+    fetchRecentTurnsMock.mockImplementation(async (_limit: number, _signal: AbortSignal, sessionId?: string) =>
+      sessionId ? [] : recentTurns("t_recent"),
+    );
+    const { fireEvent } = await import("@testing-library/react");
+    const { default: TurnsPage } = await import("./page");
+    render(<TurnsPage />);
+
+    expect(await screen.findByText("t_recent")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "s_missing" } });
+    screen.getByRole("button", { name: "load_btn" }).click();
+
+    expect(await screen.findByText("session_not_found_notice")).toBeTruthy();
+    expect(fetchAdminTurnTraceMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the selected Turn's complete Session, member and Space", async () => {
+    fetchRecentTurnsMock.mockResolvedValue(recentTurns("t_abc"));
+    fetchAdminTurnTraceMock.mockResolvedValue({
+      turn_id: "t_abc",
+      server_now: "2026-05-03T10:00:00Z",
+      events: [],
+      prompts: [],
+      prompt_status: "unavailable",
+      context: {
+        session_id: "s_15280a184542",
+        user_id: "usr_24f0f61b37bb",
+        user_email: "owner@example.test",
+        user_display_name: null,
+        workspace_id: "ws_66a932057ebd",
+        space_name: "Sales",
+        started_at: "2026-05-03T10:00:00Z",
+      },
+    });
+    fetchAdminTurnSnapshotMock.mockResolvedValue(null);
+    const { default: TurnsPage } = await import("./page");
+    render(<TurnsPage />);
+
+    (await screen.findByText("t_abc")).click();
+    const context = await screen.findByTestId("admin-replay-context");
+    expect(context.textContent).toContain("s_15280a184542");
+    expect(context.textContent).toContain("owner@example.test · usr_24f0f61b37bb");
+    expect(context.textContent).toContain("Sales · ws_66a932057ebd");
+    expect(context.textContent).toContain("context_started_at");
   });
 });

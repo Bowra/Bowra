@@ -145,7 +145,7 @@ for (const width of [1280, 390]) {
         started_at: "2026-10-27T00:00:00Z", ended_at: "2026-10-27T00:00:01Z", final_answer: "Report ready", trace_steps: [], summary: null }],
       } }));
       await expect(page.locator(".canvas-report-article")).toBeAttached();
-      await page.goto("/?session=s_e2e&result=art_delivery&mode=preview");
+      await page.goto("/s/s_e2e/?result=art_delivery&mode=preview");
       const frame = page.frameLocator('iframe[title="executive-brief.html"]').frameLocator('iframe[title="HTML content"]');
       await expect(frame.locator("body")).toHaveAttribute("data-strict", "true");
       await frame.locator("#count").click();

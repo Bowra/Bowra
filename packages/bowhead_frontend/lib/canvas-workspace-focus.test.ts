@@ -87,7 +87,7 @@ describe("Results Workspace entry events", () => {
 
   it("builds canonical deep links and preserves the original ID", () => {
     expect(workspaceDataFocusHref("s_1", "art_exact:1")).toBe(
-      "/?session=s_1&result=art_exact%3A1&mode=preview",
+      "/s/s_1/?result=art_exact%3A1&mode=preview",
     );
   });
 });

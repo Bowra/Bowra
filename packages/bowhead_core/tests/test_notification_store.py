@@ -108,7 +108,7 @@ async def _write(
         subject_type="approval",
         subject_id=dedupe_key.rsplit(":", 1)[-1],
         actor_user_id=None,
-        action_url="/?session=s1",
+        action_url="/s/s1/",
         actions=[],
         metadata={},
         dedupe_key=dedupe_key,

@@ -33,6 +33,7 @@ _MANUAL_SKIPS = {
     "protected_recent_messages": "no_change",
     "unchanged_source_already_attempted": "no_change",
     "summary_reduction_insufficient": "no_change",
+    "covered_range_within_summary_budget": "no_change",
     "insufficient_remaining_decisions": "run_limit_reached",
     "insufficient_remaining_time": "run_limit_reached",
     "summary_transport_unavailable": "summary_unavailable",

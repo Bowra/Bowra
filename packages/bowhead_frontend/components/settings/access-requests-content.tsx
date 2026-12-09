@@ -4,6 +4,7 @@
 // Approvers see the requester and the item; requesters ("my requests") never see the item
 // name or who decided — only the state, the date and the manager's note.
 
+import { sessionHref } from "@/lib/session-path";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -50,7 +51,7 @@ const NOTE_MAX = 280;
 /** Where the requester opens an item once access is granted. */
 export function accessRequestOpenHref(kind: string, resourceId: string): string | null {
   const id = encodeURIComponent(resourceId);
-  if (kind === "report") return `/?session=${id}`;
+  if (kind === "report") return sessionHref(id);
   if (kind === "team_subagent") return `/agents/detail/?id=${id}`;
   if (kind === "team_skill") return `/skills/?skill=${id}`;
   return null;

@@ -199,6 +199,32 @@ def general_plugin_skill_names() -> frozenset[str]:
     return frozenset(grant.name for plugin in builtin_plugins() if plugin.family == "general" for grant in plugin.exact_skill_grants)
 
 
+def manifest_tool_names(manifest: Any) -> tuple[str, ...]:
+    """A system manifest's ``tools.allow`` followed by the Tools of its general Plugins.
+
+    Readers that describe what a built-in Agent can do (Lead's roster, plans, the Agents page)
+    use this instead of ``tools.allow``, so Tools that arrive through a Plugin count. Settings
+    Plugins are left out: their parts are configuration internals, not capabilities.
+    """
+    names = list(dict.fromkeys(getattr(getattr(manifest, "tools", None), "allow", ()) or ()))
+    for ref in getattr(manifest, "plugins", ()) or ():
+        plugin = builtin_plugin(ref)
+        if plugin.family != "general":
+            continue
+        names.extend(tool for tool in plugin.tools if tool not in names)
+    return tuple(names)
+
+
+def general_plugin_prompt_modules(refs: list[str]) -> tuple[str, ...]:
+    """Prompt module refs (``<id>@<version>``) of the general Plugins among ``refs``, without duplicates."""
+    modules: list[str] = []
+    for ref in refs:
+        plugin = builtin_plugin(ref)
+        if plugin.family == "general":
+            modules.extend(module for module in plugin.prompt_modules if module not in modules)
+    return tuple(modules)
+
+
 def resolve_system_plugins(refs: list[str], tools: list[str], grants: list[dict[str, Any]] | None) -> tuple[list[str], list[dict[str, Any]] | None]:
     """Compile pinned resource selections; unknown references and conflicts fail closed."""
     from bowhead_core.system_skill_snapshot import parse_system_manifest_skill_grants
@@ -215,6 +241,10 @@ def resolve_system_plugins(refs: list[str], tools: list[str], grants: list[dict[
                 resolved_tools.append(tool)
     if any(plugin.family == "general" and plugin.exact_skill_grants for plugin in plugins) and "skill_read" not in resolved_tools:
         resolved_tools.append("skill_read")
+    if grants is None and not any(plugin.exact_skill_grants for plugin in plugins):
+        # A manifest without skill_grants keeps its ordinary Skill scope; a Plugin that grants no
+        # Skill (data-analysis) must not turn it into an exact, empty scope.
+        return resolved_tools, None
     resolved_grants = _merge_plugin_skill_grants(grants, plugins)
     return resolved_tools, [grant.to_canonical_dict() for grant in parse_system_manifest_skill_grants(resolved_grants)]
 

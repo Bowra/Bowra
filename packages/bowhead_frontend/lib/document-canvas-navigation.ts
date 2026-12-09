@@ -1,3 +1,4 @@
+import { sessionIdFromPath } from "@/lib/session-path";
 import type { DocumentDraftCanvasContext } from "./document-draft-client";
 import { withoutNextRouterHistoryMarkers } from "./url-session-nav";
 
@@ -41,11 +42,12 @@ export function documentCanvasMatches(target: DocumentCanvasTarget, scope: Docum
 
 export function readDocumentCanvasRoute(
   params: URLSearchParams,
+  pathname: string,
 ): { target: DocumentCanvasTarget; mode: DocumentCanvasMode } | null {
   const entries = Object.entries(fields).map(([field, param]) => [field, params.get(param)] as const);
   if (!entries.every(([, value]) => value && value.trim() && value.length <= 256)) return null;
   const target = Object.fromEntries(entries) as DocumentCanvasTarget;
-  if (params.get("session") !== target.sessionId) return null;
+  if (sessionIdFromPath(pathname) !== target.sessionId) return null;
   const mode = params.get(modeParam);
   if (mode !== null && mode !== "editor" && mode !== "background" && mode !== "results") return null;
   return { target, mode: mode ?? "editor" };
@@ -58,7 +60,7 @@ export function writeDocumentCanvasRoute(
   history: "push" | "replace" = "replace",
 ): void {
   const url = new URL(window.location.href);
-  if (target && url.searchParams.get("session") !== target.sessionId) return;
+  if (target && sessionIdFromPath(url.pathname) !== target.sessionId) return;
   for (const [field, param] of Object.entries(fields)) {
     if (target) url.searchParams.set(param, target[field as keyof DocumentCanvasTarget]);
     else url.searchParams.delete(param);

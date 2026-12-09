@@ -320,11 +320,11 @@ class ContextSourceValidator:
                 if identity in sources and sources[identity] != generation:
                     raise KnowledgeAccessError("knowledge_source_changed")
                 sources[identity] = generation
+        from bowhead_core.kb.source_navigation import merge_navigation_proof
+
         navigation = dict(getattr(ctx, "knowledge_navigation_uses", None) or {})
         for identity, proof in (retained_navigation or {}).items():
-            if identity in navigation and navigation[identity] != proof:
-                raise KnowledgeAccessError("knowledge_source_changed")
-            navigation[identity] = proof
+            navigation[identity] = merge_navigation_proof(navigation[identity], proof) if identity in navigation else proof
         source_ctx = copy(ctx)
         source_ctx.knowledge_navigation_uses = navigation
         # One current-authority read per boundary, including every retained map.
@@ -411,10 +411,11 @@ class PreparedContextSourceValidator:
                 if identity in self.retained_sources and self.retained_sources[identity] != generation:
                     raise KnowledgeAccessError("knowledge_source_changed")
                 self.retained_sources[identity] = generation
+        from bowhead_core.kb.source_navigation import merge_navigation_proof
+
         for identity, proof in (getattr(self.original.ctx, "knowledge_navigation_uses", None) or {}).items():
-            if identity in self.retained_navigation and self.retained_navigation[identity] != proof:
-                raise KnowledgeAccessError("knowledge_source_changed")
-            self.retained_navigation[identity] = deepcopy(proof)
+            retained = self.retained_navigation.get(identity)
+            self.retained_navigation[identity] = deepcopy(proof if retained is None else merge_navigation_proof(retained, proof))
         from bowhead_core.context_compaction import message_digest
 
         # Knowledge provenance has already been parsed and recorded in the

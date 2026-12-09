@@ -35,10 +35,6 @@ tools:
     - web_map
     - web_crawl
     - web_deep_research
-    # Internal data (ground conclusions when marketing/sales data is available).
-    - bi_schema
-    - bi_query
-    - bi_concept_resolve
     # Material generation (multimodal-v1 platform tools; same environment gate as above).
     - image_generate
     # Materials on canvas (additive evidence / editable design) + analysis illustrations.
@@ -62,6 +58,12 @@ tools:
     - remove_report_section
     - read_report
     - subagent_return
+
+# Datarc Tools (bi_query, bi_schema, bi_concept_resolve, tool_list_workspaces) and their query
+# guidance come from the built-in data-analysis Plugin, the same bundle custom Agents select
+# (docs/sprints/datarc-plugin-unification-2026-12-07/).
+plugins:
+  - builtin:data-analysis@1
 
 # deliverable-capable schema (same shape as consultant): deliverables are populated by the authoritative backend
 # (subagent.py marketing-analyst block), not self-reported by the LLM.
