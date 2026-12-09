@@ -18,6 +18,7 @@ Bowra 是一个采用 MIT 许可、可自托管的 AI Agent 平台，用于业�
   <a href="examples/community/README.zh-CN.md">示例</a> ·
   <a href="docs/README.zh-CN.md">文档</a> ·
   <a href="docs/agent-guide.zh-CN.md">面向其他 Agent</a> ·
+  <a href="https://github.com/Bowra/Bowra/discussions">讨论区</a> ·
   <a href="CONTRIBUTING.zh-CN.md">参与贡献</a>
 </p>
 
@@ -25,21 +26,14 @@ Bowra 是一个采用 MIT 许可、可自托管的 AI Agent 平台，用于业�
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0d1e3a" alt="MIT 许可证"></a>
   <img src="https://img.shields.io/badge/deployment-self--hosted-0d1e3a" alt="自行部署">
   <img src="https://img.shields.io/badge/status-source_preview-157f79" alt="Community 源码预览">
+  <a href="https://github.com/Bowra/Bowra/releases"><img src="https://img.shields.io/github/v/release/Bowra/Bowra?label=release&color=0d1e3a" alt="最新版本"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
 
 Bowra 将专业 Agent、业务知识、文档审查、计算与报告放进共享工作空间。它是 Bowhead 的 Community 版本，**无需商业激活或续期，没有内置用户数量上限**。
 
-当前为**源码预览**。你可以构建并初始化已审核的 Community 源码；模型服务、执行运行时及集成需要自行配置。Agent 评估与 CI/CD 按需启用，当前前置条件见[部署指南](deploy/README.zh-CN.md)。
-
-ChromaDB 仍有未修复的上游依赖安全公告，详见[当前评估和部署边界](SECURITY.zh-CN.md#chromadb-依赖安全公告)。
-
-## 当前源码版本
-
-**Bowra 1.8.54** 新增独立对话链接、按需加载团队工具、多指标 Datarc 分析及表格成员操作审阅。归档空间永久删除默认关闭，须由部署者启用并先阅读不可逆操作说明。请阅读[版本说明](docs/help/release-notes/releases/v1.8.54.zh-CN.md)和[升级说明](deploy/README.zh-CN.md)，注意额度 CSV 列名变化。
-
-SQLite 升级统一协调十二个数据库文件。升级前停止全部写入，并备份实例密钥、数据库和存储对象。自动迁移备份只包含登记的 SQLite 文件与布局元数据，完整恢复快照需单独保存。恢复账号删除前的快照可能恢复该账号。Community 保留已审核沙箱源码与基础文档技能，原生模板创作 helper 需要单独验证执行环境。
+当前为**源码预览**：需要从源码构建，并自行配置模型服务、执行运行时和集成。
 
 ## Verified Intelligence
 
@@ -64,6 +58,26 @@ Verified Intelligence 指的是让证据可供复核，帮助人们作出有依�
 
 知识可以属于个人、Space 或 Team。结构化业务分析通过已配置的数据连接进行，目前的受治理数据集成是 Datarc；MCP 为 Bowra 的 Agent 提供外部工具。
 
+## 开始使用
+
+需要 Python 3.12、`uv`、Node.js 24 和 npm。Gateway 启动还需要已配置的兼容沙箱 executor；沙箱工作流需要共享可写目录。
+
+```sh
+git clone https://github.com/Bowra/Bowra.git
+cd Bowra
+make install
+make install-frontend
+cp .env.example .env
+```
+
+随后按[构建与部署](deploy/README.zh-CN.md)生成并保存实例密钥、配置 executor、构建前端并启动 Gateway。完成[首位负责人初始化](deploy/community-setup.zh-CN.md)，连接模型，再尝试一个[示例](examples/community/README.zh-CN.md)。
+
+原生 Bowra 文档 Skills 在应用环境中运行。Canvas 导出和沙箱执行各有运行时前置条件；本源码预览尚未发布受支持的沙箱镜像或完整运行时部署。
+
+ChromaDB 仍有未修复的上游依赖安全公告，详见[当前评估和部署边界](SECURITY.zh-CN.md#chromadb-依赖安全公告)。
+
+每个版本的变更和升级注意事项见 [Releases](https://github.com/Bowra/Bowra/releases)。升级现有安装前，请按[升级说明](deploy/README.zh-CN.md)操作。在本仓库选择 **Watch → Custom → Releases** 即可收到发版通知。
+
 ## 探索示例
 
 每套示例包含合成输入、可调整的任务和具体的结果复核标准。
@@ -84,22 +98,6 @@ Verified Intelligence 指的是让证据可供复核，帮助人们作出有依�
 </details>
 
 这些示例用于学习，不是已发布的应用基准结果。独立生成的参考文件会明确区别于模型驱动的应用输出。
-
-## 开始使用
-
-需要 Python 3.12、`uv`、Node.js 24 和 npm。Gateway 启动还需要已配置的兼容沙箱 executor；沙箱工作流需要共享可写目录。
-
-```sh
-git clone https://github.com/Bowra/Bowra.git
-cd Bowra
-make install
-make install-frontend
-cp .env.example .env
-```
-
-随后按[构建与部署](deploy/README.zh-CN.md)生成并保存实例密钥、配置 executor、构建前端并启动 Gateway。完成[首位负责人初始化](deploy/community-setup.zh-CN.md)，连接模型，再尝试一个[示例](examples/community/README.zh-CN.md)。
-
-原生 Bowra 文档 Skills 在应用环境中运行。Canvas 导出和沙箱执行各有运行时前置条件；本源码预览尚未发布受支持的沙箱镜像或完整运行时部署。
 
 ## Agent CI/CD
 
@@ -133,7 +131,7 @@ Community 使用 MIT，没有内置席位上限。运营方提供基础设施和
 
 ## 参与贡献
 
-从[贡献指南](CONTRIBUTING.zh-CN.md)开始。代码、提交和默认开发文档使用英文；重要文档保留独立中文版。可复现问题和具体建议使用 [Issues](https://github.com/Bowra/Bowra/issues)，漏洞反馈遵循[安全政策](SECURITY.zh-CN.md)。
+从[贡献指南](CONTRIBUTING.zh-CN.md)开始。代码、提交和默认开发文档使用英文；重要文档保留独立中文版。提问和交流想法请到[讨论区](https://github.com/Bowra/Bowra/discussions)。可复现问题和具体建议使用 [Issues](https://github.com/Bowra/Bowra/issues)，漏洞反馈遵循[安全政策](SECURITY.zh-CN.md)。所有参与者都应遵守[行为准则](CODE_OF_CONDUCT.zh-CN.md)。
 
 ## 许可
 

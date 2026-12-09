@@ -1,0 +1,76 @@
+name: Bug report
+description: Report a reproducible problem in Bowra Community.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Report security vulnerabilities privately as described in [SECURITY.md](https://github.com/Bowra/Bowra/blob/main/SECURITY.md), not in a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: Bowra version
+      description: The contents of the `VERSION` file in your checkout, or the commit you built from.
+      placeholder: "1.8.54"
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How do you run Bowra?
+      options:
+        - Built from source with make
+        - Application image built from deploy/Dockerfile.app
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: model-provider
+    attributes:
+      label: Model connection type
+      description: Choose the connection used when the problem happened.
+      options:
+        - OpenAI-compatible
+        - Anthropic-compatible
+        - Azure OpenAI
+        - Custom HTTP
+        - Not related to a model
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe what you saw, including any error message shown in the interface.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic data. List the smallest set of steps that shows the problem.
+      placeholder: |
+        1. Open ...
+        2. Ask ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: Gateway or browser console output around the failure. This is formatted as code automatically.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed API keys, passwords, tokens, customer data and private URLs from this report.
+          required: true
+        - label: This report is not a security vulnerability.
+          required: true

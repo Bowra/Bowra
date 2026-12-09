@@ -18,6 +18,7 @@ Bowra is an MIT-licensed, self-hosted AI agent platform for business data and do
   <a href="examples/community/README.md">Examples</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="docs/agent-guide.md">For agents</a> ·
+  <a href="https://github.com/Bowra/Bowra/discussions">Discussions</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -25,21 +26,14 @@ Bowra is an MIT-licensed, self-hosted AI agent platform for business data and do
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0d1e3a" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/deployment-self--hosted-0d1e3a" alt="Self-hosted">
   <img src="https://img.shields.io/badge/status-source_preview-157f79" alt="Community source preview">
+  <a href="https://github.com/Bowra/Bowra/releases"><img src="https://img.shields.io/github/v/release/Bowra/Bowra?label=release&color=0d1e3a" alt="Latest release"></a>
 </p>
 
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
 
 Bowra brings specialist agents, business knowledge, document review, calculations, and reports into a shared workspace. It is the Community edition of Bowhead, with **no commercial activation, renewal, or built-in user-count cap**.
 
-This is a **source preview**. You can build and initialize the reviewed Community source; model services, execution runtimes, and integrations need configuration. Agent evaluation and CI/CD are opt-in. Follow the [setup guide](deploy/README.md) for the current prerequisites.
-
-ChromaDB has unresolved upstream dependency advisories. See the [current assessment and deployment boundaries](SECURITY.md#chromadb-dependency-advisories).
-
-## Current source snapshot
-
-**Bowra 1.8.54** adds direct conversation links, on-demand Team Tools, multi-measure Datarc analysis and reviewed spreadsheet membership operations. Permanent deletion of eligible archived Spaces is off by default and requires operator enablement; read its irreversible-action guidance. Read the [release notes](docs/help/release-notes/releases/v1.8.54.en-US.md) and [upgrade instructions](deploy/README.md#upgrade-an-existing-installation), including the credit CSV column change.
-
-SQLite upgrades coordinate twelve database files. Stop every writer and preserve instance keys, databases and objects before upgrading. Automatic migration backups cover registered SQLite files and layout metadata; keep complete recovery snapshots separately. Restoring a snapshot from before account deletion can restore that account. Community retains its reviewed sandbox source and basic document Skills; native template-authoring helpers require separately qualified runtimes.
+This is a **source preview**: you build it from source and configure your own model services, execution runtimes and integrations.
 
 ## Verified Intelligence
 
@@ -64,6 +58,26 @@ Verified Intelligence means making the evidence available for review. It support
 
 Knowledge can be Personal, Space, or Team scoped. Structured business analysis uses configured data connections; the current governed-data integration is Datarc. MCP supplies external tools to Bowra's agents.
 
+## Get started
+
+You need Python 3.12, `uv`, Node.js 24, and npm. Gateway startup also requires a compatible configured sandbox executor; sandbox workflows require its shared writable directory.
+
+```sh
+git clone https://github.com/Bowra/Bowra.git
+cd Bowra
+make install
+make install-frontend
+cp .env.example .env
+```
+
+Then follow [Build and setup](deploy/README.md) to generate and preserve instance keys, configure the executor, build the frontend, and start the Gateway. Complete [first-owner setup](deploy/community-setup.md), connect a model, and try an [example](examples/community/README.md).
+
+Native Bowra document Skills run in the application environment. Canvas exports and sandbox-backed execution have their own runtime prerequisites. The source preview does not publish a supported sandbox image or a complete runtime deployment.
+
+ChromaDB has unresolved upstream dependency advisories. See the [current assessment and deployment boundaries](SECURITY.md#chromadb-dependency-advisories).
+
+Each version's changes and upgrade notes are in [Releases](https://github.com/Bowra/Bowra/releases). Before upgrading an existing installation, follow the [upgrade instructions](deploy/README.md#upgrade-an-existing-installation). To get notified, choose **Watch → Custom → Releases** on this repository.
+
 ## Explore the examples
 
 Each pack includes synthetic inputs, a task you can adapt, and concrete criteria for reviewing the result.
@@ -84,22 +98,6 @@ The included Bowra PDF CLI produced this reference from independently checked sy
 </details>
 
 These are learning examples, not published application benchmark results. Independently generated reference files are labeled separately from model-driven application output.
-
-## Get started
-
-You need Python 3.12, `uv`, Node.js 24, and npm. Gateway startup also requires a compatible configured sandbox executor; sandbox workflows require its shared writable directory.
-
-```sh
-git clone https://github.com/Bowra/Bowra.git
-cd Bowra
-make install
-make install-frontend
-cp .env.example .env
-```
-
-Then follow [Build and setup](deploy/README.md) to generate and preserve instance keys, configure the executor, build the frontend, and start the Gateway. Complete [first-owner setup](deploy/community-setup.md), connect a model, and try an [example](examples/community/README.md).
-
-Native Bowra document Skills run in the application environment. Canvas exports and sandbox-backed execution have their own runtime prerequisites. The source preview does not publish a supported sandbox image or a complete runtime deployment.
 
 ## Agent CI/CD
 
@@ -133,7 +131,7 @@ Community uses MIT and has no built-in seat cap. Operators provide infrastructur
 
 ## Contributing
 
-Start with [Contributing](CONTRIBUTING.md). Code, commits, and default development documentation use English; important documents have separate Chinese editions. Use [Issues](https://github.com/Bowra/Bowra/issues) for reproducible bugs and focused proposals, following the [security policy](SECURITY.md) for vulnerabilities.
+Start with [Contributing](CONTRIBUTING.md). Code, commits, and default development documentation use English; important documents have separate Chinese editions. Ask questions and share ideas in [Discussions](https://github.com/Bowra/Bowra/discussions). Use [Issues](https://github.com/Bowra/Bowra/issues) for reproducible bugs and focused proposals, following the [security policy](SECURITY.md) for vulnerabilities. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
