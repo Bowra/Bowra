@@ -323,6 +323,36 @@ it("refuses cross-section and embedded chart selections before sending a request
   expect(editor.getJSON()).toEqual(withFigure);
 });
 
+it("rewrites a paragraph whose selection was dragged to the start of the next section", async () => {
+  const editor = canvasEditor();
+  const original = editor.getJSON();
+  const fetchMock = vi.fn(async () => new Response(frame("done", { final_text: "Costs dropped." })));
+  vi.stubGlobal("fetch", fetchMock);
+  let from = -1;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.isText && node.text === "Costs fell.") from = pos;
+  });
+  // A drag past the paragraph's end selects up to the first position of the following section.
+  const to = editor.state.doc.firstChild!.nodeSize + 2;
+  expect(editor.state.doc.resolve(to).parent.textContent).toBe("Keep this section.");
+  const { result } = renderHook(() => useAIRewrite({ editor, canvasId: "cv_trim" }));
+  await act(async () => {
+    await result.current.start("concise", undefined, { from, to });
+  });
+  expect(result.current.state.error).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+  expect(JSON.parse(String(init.body)).selection_text).toBe("Costs fell.");
+  act(() => result.current.accept());
+  const patches = pmDocToSections(editor.getJSON(), sections);
+  expect(patches.find((patch) => patch.sectionId === "sec_edit")).toMatchObject({
+    changed: true,
+    patch: { markdown: "Revenue grew.\n\nCosts dropped." },
+  });
+  expect(patches.find((patch) => patch.sectionId === "sec_keep")?.changed).toBe(false);
+  expect(editor.getJSON().content?.[1]).toEqual(original.content?.[1]);
+});
+
 it("reports admission immediately and preserves the same preview and acceptance lifecycle", async () => {
   const { editor, result } = setup(frame("done", { final_text: "Updated" }));
   let admitted = false;

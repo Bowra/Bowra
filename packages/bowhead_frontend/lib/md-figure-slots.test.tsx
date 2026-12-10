@@ -79,7 +79,7 @@ describe("rehypeFigureSlots — 块级 figure 槽位", () => {
   it("判据6b 表格结构完整", () => {
     const out = html("| a | b |\n|---|---|\n| 1 | 2 |\n\n[figure:sec_a]\n\n尾。", { renderFigureSlot: slot });
     expect(out).toContain("<table>");
-    expect((out.match(/<td>/g) ?? []).length).toBe(2);
+    expect((out.match(/<td[\s>]/g) ?? []).length).toBe(2);
     expect(out).toContain("SLOT");
   });
 

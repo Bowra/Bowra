@@ -288,20 +288,17 @@
   margin: 0 0 14px;
 }
 .canvas-report-article :is([data-section-kind="narrative"], [data-section-kind="deck"], [data-section-kind="callout"]) th {
-  text-align: right;
   padding: 0 10px 8px;
   border-bottom: var(--hairline) solid var(--c-separator);
   white-space: nowrap;
 }
 .canvas-report-article :is([data-section-kind="narrative"], [data-section-kind="deck"], [data-section-kind="callout"]) td {
-  text-align: right;
   padding: 8px 10px;
   border-bottom: var(--hairline) solid var(--c-separator);
   color: var(--c-ink-2);
   font-variant-numeric: tabular-nums;
 }
 .canvas-report-article :is([data-section-kind="narrative"], [data-section-kind="deck"], [data-section-kind="callout"]) :is(th, td):first-child {
-  text-align: left;
   padding-left: 2px;
 }
 

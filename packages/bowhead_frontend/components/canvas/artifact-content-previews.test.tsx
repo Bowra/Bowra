@@ -129,7 +129,7 @@ describe("ArtifactRowsPreview number columns", () => {
     expect(container.querySelectorAll(".artifact-table-sort")).toHaveLength(4);
   });
 
-  it("reads decimal columns like chat tables, keeps integer-only columns and authored formats as written, and sorts and details by the file's values", async () => {
+  it("reads decimal columns like chat tables with one decimal count per column, keeps integer-only columns and authored formats as written, and sorts and details by the file's values", async () => {
     document.documentElement.lang = "en-US";
     const { container } = render(
       <ArtifactRowsPreview
@@ -149,9 +149,9 @@ describe("ArtifactRowsPreview number columns", () => {
       />,
     );
     const column = (index: number) => Array.from(container.querySelectorAll("tbody tr")).map((row) => row.querySelectorAll("td")[index]!.textContent);
-    expect(column(1)).toEqual(["24,058.8001", "1,236", "0.000012", "12,345,678,901,234,567,890"]);
+    expect(column(1)).toEqual(["24,058.8001", "1,236.0000", "0.000012", "12,345,678,901,234,567,890.0000"]);
     expect(column(2)).toEqual(["2025", "2026", "2024", "2023"]);
-    expect(column(3)).toEqual(["1,013,286.4", "2.5", "12", "7"]);
+    expect(column(3)).toEqual(["1,013,286.4", "2.5", "12.0", "7.0"]);
 
     fireEvent.click(screen.getByRole("button", { name: /revenue/ }));
     expect(column(0)).toEqual(["North", "South", "East", "West"]);

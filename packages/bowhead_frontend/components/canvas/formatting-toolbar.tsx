@@ -209,17 +209,27 @@ export function FormattingToolbar({
         handler();
       });
     };
+    // Native controls inside the editor (block actions such as "Edit with AI", chart controls) are not
+    // selection gestures. Reacting to them reopened this toolbar on the editor's last, no longer visible
+    // selection and closed the block AI bar the click had just opened.
+    const fromEditorControl = (event: Event) =>
+      event.target instanceof Element && !!event.target.closest("button, input, textarea, select");
     // Releasing pointer in body explicitly selects: invalidate Esc dismissal (even reselecting same text reopens toolbar)
-    const onPointerUp = () => {
+    const onPointerUp = (event: PointerEvent) => {
+      if (fromEditorControl(event)) return;
       dismissedRangeRef.current = null;
       syncAfterNativeSelection();
     };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (fromEditorControl(event)) return;
+      syncAfterNativeSelection();
+    };
     editor.view.dom.addEventListener("pointerup", onPointerUp);
-    editor.view.dom.addEventListener("keyup", syncAfterNativeSelection);
+    editor.view.dom.addEventListener("keyup", onKeyUp);
     return () => {
       editor.off("selectionUpdate", handler);
       editor.view.dom.removeEventListener("pointerup", onPointerUp);
-      editor.view.dom.removeEventListener("keyup", syncAfterNativeSelection);
+      editor.view.dom.removeEventListener("keyup", onKeyUp);
     };
   }, [editor, isEditMode, isStreaming, isAIRewriting, onClose, onOpen, refs]);
 
@@ -436,6 +446,8 @@ export function FormattingToolbar({
             writeAiRewriteDraft(aiDraftKey(), e.target.value);
           }}
           onKeyDown={(e) => {
+            // Enter and Esc also commit or cancel an IME composition; leave those keys to the IME.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter") { e.preventDefault(); submitAICustom(); }
             else if (e.key === "Escape") { e.preventDefault(); setAiInput(null); }
           }}

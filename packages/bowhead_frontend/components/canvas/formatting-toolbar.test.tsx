@@ -265,6 +265,69 @@ describe("选区自定义改写输入的草稿（第 4a 批）", () => {
   });
 });
 
+describe("selection rewrite input and controls inside the editor", () => {
+  afterEach(() => {
+    resetAiRewriteDrafts();
+  });
+
+  it("leaves Enter and Esc to the input method while a composition is active", () => {
+    const mock = makeMockEditor(PARA);
+    const onAICustom = vi.fn();
+    renderIntl(
+      <FormattingToolbar
+        editor={mock.editor}
+        open={true}
+        isEditMode={true}
+        isStreaming={false}
+        isAIRewriting={false}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onAIAction={vi.fn()}
+        onAICustom={onAICustom}
+      />,
+    );
+    act(() => mock.fireSelectionUpdate());
+    fireEvent.click(screen.getByRole("button", { name: "改写" }));
+    const field = () => screen.getByRole("textbox", { name: /怎么改写/ }) as HTMLInputElement;
+    fireEvent.change(field(), { target: { value: "换成管理层口吻" } });
+    fireEvent.keyDown(field(), { key: "Enter", isComposing: true });
+    fireEvent.keyDown(field(), { key: "Escape", keyCode: 229 });
+    expect(onAICustom).not.toHaveBeenCalled();
+    expect(field().value).toBe("换成管理层口吻");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onAICustom).toHaveBeenCalledWith("换成管理层口吻", { from: 1, to: 1 + PARA.length });
+  });
+
+  it("does not reopen on the last selection when a button inside the editor is used", async () => {
+    const mock = makeMockEditor(PARA);
+    const onOpen = vi.fn();
+    const blockAction = document.createElement("button");
+    blockAction.textContent = "AI 改写";
+    mock.editor.view.dom.appendChild(blockAction);
+    renderIntl(
+      <FormattingToolbar
+        editor={mock.editor}
+        open={false}
+        isEditMode={true}
+        isStreaming={false}
+        isAIRewriting={false}
+        onOpen={onOpen}
+        onClose={vi.fn()}
+        onAIAction={vi.fn()}
+      />,
+    );
+    const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    fireEvent.pointerUp(blockAction);
+    fireEvent.keyUp(blockAction, { key: "Enter" });
+    await nextFrame();
+    expect(onOpen).not.toHaveBeenCalled();
+    // Releasing the pointer over the text still opens the toolbar for the selection.
+    fireEvent.pointerUp(mock.editor.view.dom);
+    await nextFrame();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("选区工具栏（第 4b 批）：三组、「Aa」收纳字体、⌥⏎ 键盘入口", () => {
   function renderFull(mock: ReturnType<typeof makeMockEditor>, open = true) {
     const props = {

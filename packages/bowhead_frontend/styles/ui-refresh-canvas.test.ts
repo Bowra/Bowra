@@ -423,3 +423,22 @@ describe("第 4b 批余项", () => {
     expect(rule('.artifact-viewer--results .safe-html-fit-stage[data-fitted="true"]')).toEqual({ "min-height": "0" });
   });
 });
+
+describe("sticky data-table headers in reports and the inspect dialog", () => {
+  const declsOf = (selector: string) => {
+    const found = RULES.filter((r) => r.media === null && splitSelectors(r.selector).some((full) => norm(full.slice(PREFIX.length)) === norm(selector)));
+    expect(found.length, selector).toBeGreaterThan(0);
+    return Object.assign({}, ...found.map((r) => decls(r.body)));
+  };
+
+  it("keep the header rule on a stuck header with separate borders", () => {
+    expect(declsOf(":is(.canvas-report-article, .rc-inspect-panel) .v2-chart-table-el")).toMatchObject({
+      "border-collapse": "separate",
+      "border-spacing": "0",
+    });
+  });
+
+  it("start the inspect dialog's data table flush with its scroll area, so no rows show above the stuck header", () => {
+    expect(declsOf(".rc-inspect-body:has(> .v2-chart-table-el)")).toMatchObject({ "padding-top": "0" });
+  });
+});

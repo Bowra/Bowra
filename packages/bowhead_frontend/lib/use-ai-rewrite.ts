@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import type { Slice } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
-import { isProseRange, REWRITE_TEXT_LIMIT, REWRITE_INSTRUCTION_LIMIT } from "./ai-rewrite-scope";
+import { isProseRange, REWRITE_TEXT_LIMIT, REWRITE_INSTRUCTION_LIMIT, trimToInlineContent } from "./ai-rewrite-scope";
 import type { RewritePreset } from "@/components/canvas/ai-rewrite-menu";
 import type { SourceRef } from "./canvas-pm-adapter";
 import { trackInteraction as track } from "./metrics";
@@ -335,8 +335,9 @@ export function useAIRewrite(opts: UseAIRewriteOpts) {
         operationRef.current
       )
         return null;
-      const { from, to } = range ?? editor.state.selection;
-      if (from === to) return null;
+      const selected = range ?? editor.state.selection;
+      if (selected.from === selected.to) return null;
+      const { from, to } = trimToInlineContent(editor.state.doc, selected.from, selected.to);
       if (!isProseRange(editor, from, to)) {
         setState({ ...IDLE, error: "invalid_request" });
         return null;

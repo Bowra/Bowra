@@ -428,34 +428,76 @@ export function validNumericDisplay(value: unknown): NumericDisplay | undefined 
 function precisionOptions(display: NumericDisplay): Intl.NumberFormatOptions {
   return { maximumFractionDigits: display.decimal_places, minimumFractionDigits: display.decimal_mode === "fixed" ? display.decimal_places : 0 };
 }
+/** Integer-token options for a readout that pads to a column's decimals (`minFraction`) without passing its cap. */
+function paddedOptions(precision: NumericDisplay | undefined, decimals: number, minFraction: number): Intl.NumberFormatOptions {
+  const options = precision ? precisionOptions(precision) : {};
+  const floor = Math.min(Math.max(minFraction, 0), decimals);
+  return floor > (options.minimumFractionDigits ?? 0) ? { ...options, minimumFractionDigits: floor } : options;
+}
 
-/** Ordinary readouts retain the base quantity and round once for reading, not verification. */
-export function formatObservedValue(
-  value: number | string | null | undefined, unit?: string, format?: ChartColumnFormat, includeUnit = true, display?: NumericDisplay, currencyCode?: string,
-): string {
+/** How an ordinary readout rounds one quantity: its magnitude shift, decimal cap and whether the cap was asked for. */
+function observedRounding(unit?: string, format?: ChartColumnFormat, display?: NumericDisplay) {
   const magnitude = monetaryMagnitude(unit);
   const precision = validNumericDisplay(display);
+  const decimals = precision?.decimal_places ?? (format === "int" ? 0 : format === "float" ? 4 : magnitude || format === "currency" || /^(?:pp|bps|‰|‱)$/i.test(unit ?? "") ? 2 : 4);
+  return { magnitude, precision, decimals, explicit: !!precision || format === "int", fixed: precision?.decimal_mode === "fixed" };
+}
+
+/** Ordinary readouts retain the base quantity and round once for reading, not verification.
+ *  `minFraction` pads the fraction with zeros up to that many digits (never past the cap), so a table column can
+ *  write every value with the same decimals; see `observedFractionDigits`. */
+export function formatObservedValue(
+  value: number | string | null | undefined, unit?: string, format?: ChartColumnFormat, includeUnit = true, display?: NumericDisplay, currencyCode?: string,
+  minFraction = 0,
+): string {
+  const { magnitude, precision, decimals, explicit, fixed } = observedRounding(unit, format, display);
   const baseUnit = currencyCode && /^[¥￥$€£]$/.test(magnitude?.base ?? unit ?? "") ? currencyCode : magnitude?.base ?? unit;
   if (isUnsafeIntegerCell(value)) {
     const integer = BigInt(value as string) * 10n ** BigInt(magnitude?.exponent ?? 0);
-    const digits = readoutFormatter(precision ? precisionOptions(precision) : {}).format(integer);
+    const digits = readoutFormatter(paddedOptions(precision, decimals, minFraction)).format(integer);
     return includeUnit ? withLocalizedUnit(digits, baseUnit) : digits;
   }
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  const decimals = precision?.decimal_places ?? (format === "int" ? 0 : format === "float" ? 4 : magnitude || format === "currency" || /^(?:pp|bps|‰|‱)$/i.test(unit ?? "") ? 2 : 4);
-  const digits = ordinaryDigits(value, magnitude?.exponent ?? 0, decimals, !!precision || format === "int", precision?.decimal_mode === "fixed");
+  const digits = ordinaryDigits(value, magnitude?.exponent ?? 0, decimals, explicit, fixed, minFraction);
   const base = baseUnit;
   return includeUnit || inlineCellUnit(base) ? withLocalizedUnit(digits, base) : digits;
 }
 
+/** Fraction digits `formatObservedValue` writes for one value before any padding, or null when the value keeps its
+ *  own form: missing, or small enough to be kept to two significant digits. A table column pads every value to the
+ *  largest count so its decimal points line up. */
+export function observedFractionDigits(
+  value: number | string | null | undefined, unit?: string, format?: ChartColumnFormat, display?: NumericDisplay,
+): number | null {
+  const { magnitude, precision, decimals, explicit, fixed } = observedRounding(unit, format, display);
+  if (isUnsafeIntegerCell(value)) return precision && fixed ? decimals : 0;
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return ordinaryFraction(value, magnitude?.exponent ?? 0, decimals, explicit, fixed);
+}
+
+/** Fraction digits `ordinaryDigits` writes, with the same rounding; null for a small value it keeps to significant digits. */
+function ordinaryFraction(value: number, shift: number, decimals: number, explicit: boolean, fixed: boolean): number | null {
+  const scaled = Number(formatExactSourceNumber(value, shift).replaceAll(",", ""));
+  if (!Number.isFinite(scaled)) return null;
+  if (!explicit && scaled !== 0 && Math.abs(scaled) < 0.5 * 10 ** -decimals) return null;
+  if (fixed) return decimals;
+  let probe = fractionProbes.get(decimals);
+  if (!probe) {
+    probe = new Intl.NumberFormat("en-US", { maximumFractionDigits: decimals, useGrouping: false });
+    fractionProbes.set(decimals, probe);
+  }
+  return probe.format(Math.abs(scaled)).split(".")[1]?.length ?? 0;
+}
+const fractionProbes = new Map<number, Intl.NumberFormat>();
+
 /** Intl uses half-expand ties. Shift decimal text before rounding to avoid arithmetic tails. */
-function ordinaryDigits(value: number, shift: number, decimals: number, explicit = false, fixed = false): string {
+function ordinaryDigits(value: number, shift: number, decimals: number, explicit = false, fixed = false, minFraction = 0): string {
   const scaled = Number(formatExactSourceNumber(value, shift).replaceAll(",", ""));
   if (!Number.isFinite(scaled)) return "—";
   const tiny = !explicit && scaled !== 0 && Math.abs(scaled) < 0.5 * 10 ** -decimals;
   const formatter = readoutFormatter(tiny
     ? { maximumSignificantDigits: 2, ...(Math.abs(scaled) < 1e-6 ? { notation: "scientific" as const } : {}) }
-    : { maximumFractionDigits: decimals, minimumFractionDigits: fixed ? decimals : 0 });
+    : { maximumFractionDigits: decimals, minimumFractionDigits: fixed ? decimals : Math.min(Math.max(minFraction, 0), decimals) });
   if (scaled >= 0) return formatter.format(scaled === 0 ? 0 : scaled);
   // A rounded zero must not retain a negative sign.
   const parts = formatter.formatToParts(scaled);
@@ -617,14 +659,25 @@ export function formatPercentCell(value: number | null | undefined, scale: Perce
   return formatObservedPercentCell(value, scale, display);
 }
 
-export function formatObservedPercentCell(value: number | string | null | undefined, scale: PercentScale, display?: NumericDisplay): string {
+export function formatObservedPercentCell(value: number | string | null | undefined, scale: PercentScale, display?: NumericDisplay, minFraction = 0): string {
   const precision = validNumericDisplay(display);
+  const decimals = precision?.decimal_places ?? 2;
   if (isUnsafeIntegerCell(value)) {
-    const digits = readoutFormatter(precision ? precisionOptions(precision) : {}).format(BigInt(value as string) * (scale === "fraction" ? 100n : 1n));
+    const digits = readoutFormatter(paddedOptions(precision, decimals, minFraction)).format(BigInt(value as string) * (scale === "fraction" ? 100n : 1n));
     return withLocalizedUnit(digits, "%");
   }
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return withLocalizedUnit(ordinaryDigits(value, scale === "fraction" ? 2 : 0, precision?.decimal_places ?? 2, !!precision, precision?.decimal_mode === "fixed"), "%");
+  return withLocalizedUnit(ordinaryDigits(value, scale === "fraction" ? 2 : 0, decimals, !!precision, precision?.decimal_mode === "fixed", minFraction), "%");
+}
+
+/** Fraction digits `formatObservedPercentCell` writes for one value before padding (see `observedFractionDigits`). */
+export function observedPercentFractionDigits(value: number | string | null | undefined, scale: PercentScale, display?: NumericDisplay): number | null {
+  const precision = validNumericDisplay(display);
+  const decimals = precision?.decimal_places ?? 2;
+  const fixed = precision?.decimal_mode === "fixed";
+  if (isUnsafeIntegerCell(value)) return precision && fixed ? decimals : 0;
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return ordinaryFraction(value, scale === "fraction" ? 2 : 0, decimals, !!precision, fixed);
 }
 
 /** Compatibility entry point for ordinary, unabridged readouts. */

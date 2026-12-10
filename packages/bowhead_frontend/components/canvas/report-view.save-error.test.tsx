@@ -2,7 +2,8 @@
 import "@testing-library/jest-dom/vitest";
 
 import { useState } from "react";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { Editor } from "@tiptap/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
@@ -119,6 +120,52 @@ describe("report save failure banner", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start editing" }));
     await waitFor(() => expect(document).toHaveAttribute("role", "document"));
     expect(document).not.toHaveAttribute("aria-multiline");
+  });
+  it("keeps the cursor where it was after an autosave writes back only a new revision", async () => {
+    const twoSections = [
+      { id: "sec_n1", kind: "narrative", markdown: "华东区 GMV 环比下降 8.4%。", rev: 3 },
+      { id: "sec_n2", kind: "narrative", markdown: "华南区保持增长。", rev: 5 },
+    ] as unknown as ReportSection[];
+    globalThis.fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      new Response(JSON.stringify(init?.method === "PATCH" ? { rev: 4 } : {}), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })) as typeof fetch;
+    let setSections: (next: ReportSection[]) => void = () => {};
+    function Harness() {
+      const [sections, update] = useState(twoSections);
+      setSections = update;
+      return <ReportView sections={sections} canvasId="cv_1" canEdit isEditMode />;
+    }
+    renderIntl(<Harness />);
+    const editor = await waitFor(() => {
+      const found = (document.querySelector('[aria-label="报告编辑器"]') as (HTMLElement & { editor?: Editor }) | null)?.editor;
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    let end = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (end < 0 && node.isText && node.text?.endsWith("8.4%。")) end = pos + node.text.length;
+    });
+    act(() => {
+      editor.commands.setTextSelection(end);
+      editor.commands.insertContent("X");
+    });
+    expect(editor.state.selection.from).toBe(end + 1);
+    await waitFor(() => {
+      expect(vi.mocked(globalThis.fetch).mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true);
+      // Saved and clean: leaving the page is no longer protected.
+      const unload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unload);
+      expect(unload.defaultPrevented).toBe(false);
+    }, { timeout: 3000 });
+
+    // The store echoes the save: same text, new revision.
+    act(() => setSections([{ ...twoSections[0], markdown: "华东区 GMV 环比下降 8.4%。X", rev: 4 } as ReportSection, twoSections[1]]));
+    await act(async () => { await Promise.resolve(); });
+
+    expect(editor.state.selection.from).toBe(end + 1);
+    expect(editor.state.doc.textContent).toContain("8.4%。X华南区");
   });
   it("protects an in-flight save even when no dirty section remains", () => {
     saveState.saving = true;

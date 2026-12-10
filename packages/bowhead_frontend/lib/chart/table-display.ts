@@ -1,7 +1,7 @@
 import { formatExactSourceNumber } from "../source-content";
 import {
   axisUnitOf, formatGrainLabel, formatObservedPercentCell, formatObservedValue,
-  formatSourceValue, isDisplayableUnit, quantityUnitOf, resolvePercentColumn,
+  formatSourceValue, isDisplayableUnit, observedFractionDigits, observedPercentFractionDigits, quantityUnitOf, resolvePercentColumn,
   resolvePercentScale, sourceUnitColumns, tableHeaderWithUnit,
 } from "./format";
 import type { ChartColumn } from "./types";
@@ -30,6 +30,18 @@ export function tableColumnDisplays(
     const preserve = exactNumbers || preserved.has(column.key);
     const base = column.currency_code && /^[¥￥$€£]$/.test(quantity.base ?? "") ? column.currency_code : quantity.base;
     const displayUnit = preserve ? sourceUnit : base;
+    // Rounded readouts in one column share the most decimals any of its values shows, so decimal points line up
+    // (3,900,108.30 above 3,315,029.44). Exact source columns and small values kept to significant digits keep
+    // their own form.
+    let fraction = 0;
+    if (!exactNumbers && !preserve) {
+      for (const row of rows) {
+        const digits = scale
+          ? observedPercentFractionDigits(row[column.key], scale, column.display)
+          : observedFractionDigits(row[column.key], sourceUnit, column.format, column.display);
+        if (digits !== null && digits > fraction) fraction = digits;
+      }
+    }
     return [column.key, {
       measure, sourceUnit, displayUnit, quantityIdentity: quantity.identity,
       header: exactNumbers || percent ? measure : tableHeaderWithUnit(measure, sourceUnit, preserve, column.currency_code),
@@ -38,10 +50,10 @@ export function tableColumnDisplays(
         const numeric = typeof value === "number" ? value : null;
         const supplied = typeof value === "string" ? value : numeric;
         if (exactNumbers) return typeof value === "string" ? value : formatExactSourceNumber(numeric);
-        if (scale) return formatObservedPercentCell(supplied, scale, column.display);
+        if (scale) return formatObservedPercentCell(supplied, scale, column.display, fraction);
         return preserve
           ? formatSourceValue(supplied, sourceUnit, false, column.display)
-          : formatObservedValue(supplied, sourceUnit, column.format, false, column.display, column.currency_code);
+          : formatObservedValue(supplied, sourceUnit, column.format, false, column.display, column.currency_code, fraction);
       },
     }];
   }));

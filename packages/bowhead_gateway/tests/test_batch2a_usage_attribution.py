@@ -49,6 +49,7 @@ _SITE_REASONS = {
     "kb_matrix_column_draft",  # Call site 4.
     "artifact_classify",  # Call site 6.
     "config_draft",  # Added in batch 2-b: copilot draft route itself, omitted from batch 2-a's nine-site inventory.
+    "canvas_rewrite",  # Report AI rewrite stream; previously recorded as unattributed without its user.
 }
 
 

@@ -201,6 +201,8 @@ export function BlockAIBar({ editor, sectionId, onClose, floatingRef, onSubmit, 
                 writeAiRewriteDraft(draftKey, e.target.value);
               }}
               onKeyDown={(e) => {
+                // Enter also commits an IME composition (Chinese, Japanese); only a plain Enter sends.
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === "Enter") {
                   e.preventDefault();
                   submit();

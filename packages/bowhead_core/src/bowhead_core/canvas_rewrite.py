@@ -51,9 +51,12 @@ _BARE_YEAR_RE = re.compile(r"^[+\-−]?(19|20)\d{2}\s?年?$")  # noqa: RUF001 re
 _CUSTOM_PROMPT_MAX = 1000
 # Literal comparison only: keep decimal/group separators, signs and common scale
 # suffixes intact. This is not numeric parsing, conversion or source verification.
+# The space between a number and its suffix is typography ("2979.38 亿" and
+# "2979.38亿" state the same value), so tokens drop it; models often add or
+# remove it, and counting it raised a numbers-changed warning on unchanged values.
 _NUMERIC_TOKEN_RE = re.compile(
-    r"[+\-\u2212]?\d+(?:[.,\uff0c'\u2019\u00a0\u202f]\d+| \d{3}(?!\d))*(?:[eE][+\-]?\d+)?"
-    r"(?:[ \u00a0\u202f]?(?:[%\uff05\u2030]|[\u4e07\u4ebf\u5343\u5146]|[KMBT](?![A-Za-z])|pp\b))?"
+    r"(?P<number>[+\-\u2212]?\d+(?:[.,\uff0c'\u2019\u00a0\u202f]\d+| \d{3}(?!\d))*(?:[eE][+\-]?\d+)?)"
+    r"(?:[ \u00a0\u202f]?(?P<suffix>[%\uff05\u2030]|[\u4e07\u4ebf\u5343\u5146]|[KMBT](?![A-Za-z])|pp\b))?"
 )
 
 
@@ -124,7 +127,7 @@ def _detect_numeric_drift(original: str, rewritten: str) -> list[str]:
 
     def tokens(text: str) -> Counter[str]:
         prose = CITE_MARKER_RE.sub("", NUMBERED_RE.sub("", text or ""))
-        return Counter(match.group(0) for match in _NUMERIC_TOKEN_RE.finditer(prose))
+        return Counter(match["number"] + (match["suffix"] or "") for match in _NUMERIC_TOKEN_RE.finditer(prose))
 
     before, after = tokens(original), tokens(rewritten)
     return sorted(set((after - before) + (before - after)))
@@ -163,13 +166,27 @@ def _detect_value_drift(original: str, rewritten: str) -> list[str]:
     after = _cited_values(rewritten)
     drift: list[str] = []
     for n in set(before) | set(after):
-        b = before.get(n, Counter())
-        a = after.get(n, Counter())
+        # Compare without the number–unit space ("962.7 亿元" equals "962.7亿元"); report the original spelling.
+        spelled = {_without_unit_space(v): v for v in (*after.get(n, ()), *before.get(n, ()))}
+        b = _spacing_insensitive(before.get(n, Counter()))
+        a = _spacing_insensitive(after.get(n, Counter()))
         for v in a - b:
-            drift.append(f"{v} [{n}]")  # Value now anchored by [N], absent from the original
+            drift.append(f"{spelled[v]} [{n}]")  # Value now anchored by [N], absent from the original
         for v in b - a:
-            drift.append(f"{v} [{n}]")  # Originally anchored value removed/changed by the rewrite
+            drift.append(f"{spelled[v]} [{n}]")  # Originally anchored value removed/changed by the rewrite
     return drift
+
+
+def _without_unit_space(value: str) -> str:
+    # A cited value's only whitespace is the optional space before its unit.
+    return re.sub(r"\s+", "", value)
+
+
+def _spacing_insensitive(values: Counter[str]) -> Counter[str]:
+    out: Counter[str] = Counter()
+    for value, count in values.items():
+        out[_without_unit_space(value)] += count
+    return out
 
 
 async def stream_rewrite(

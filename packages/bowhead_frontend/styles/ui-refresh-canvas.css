@@ -466,7 +466,8 @@
   line-height: 1.5;
 }
 :root:root .canvas-report-article .ai-rewrite-target {
-  background: var(--c-accent-tint);
+  /* accent-tint is nearly white and left the chosen paragraph unmarked; accent-soft reads as a highlight. */
+  background: var(--c-accent-soft);
 }
 
 /* ── Rewriting / rewrite result bars: 36 high, radius 10, content surface + overlay shadow; accept is the only solid primary action, others secondary buttons (no pill radii) ── */
@@ -1014,6 +1015,14 @@
 :root:root :is(.canvas-report-article, .rc-inspect-panel) .v2-chart-table-el {
   font-size: var(--fs-content-table);
   line-height: 1.5;
+  /* Separate borders: a collapsed border belongs to the table, so a header stuck while rows scroll would lose its rule. */
+  border-collapse: separate;
+  border-spacing: 0;
+}
+/* The inspect dialog's data table scrolls inside the dialog body. Its top padding would leave a band above the stuck
+   header where rows show through, so the table starts flush with the top of the scroll area. */
+:root:root .rc-inspect-body:has(> .v2-chart-table-el) {
+  padding-top: 0;
 }
 :root:root :is(.canvas-report-article, .rc-inspect-panel) .v2-chart-table-el :is(th, td) {
   padding: 8px 12px;
@@ -2337,4 +2346,13 @@
 }
 :root:root .artifact-viewer-head[data-fit~="stacked"] .artifact-viewer-actions {
   justify-content: flex-start;
+}
+
+/* Tables in report text read text left and figures right: the editor marks number columns `is-num`
+   (canvas-pm-adapter/extensions/table-numeric-columns.ts), the same rule as Markdown tables in answers. */
+:root:root .canvas-report-article :is([data-section-kind="narrative"], [data-section-kind="deck"], [data-section-kind="callout"]) :is(th, td) {
+  text-align: left;
+}
+:root:root .canvas-report-article :is([data-section-kind="narrative"], [data-section-kind="deck"], [data-section-kind="callout"]) :is(th, td).is-num {
+  text-align: right;
 }

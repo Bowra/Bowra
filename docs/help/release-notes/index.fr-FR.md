@@ -2,6 +2,7 @@
 
 Les instantanés Community ont leur propre historique. Une version de l’application ne signifie pas que des images ou un service hébergé ont été publiés.
 
+- [v1.8.61](releases/v1.8.61.fr-FR.md) — Modifier et réécrire les rapports plus sûrement et lire les nombres des tableaux plus facilement.
 - [v1.8.60](releases/v1.8.60.fr-FR.md) — Lire les décimales plus clairement, voir le bon état de sauvegarde et retrouver la réflexion terminée après reconnexion.
 - [v1.8.54](releases/v1.8.54.fr-FR.md) — Ouvrir les conversations directement, analyser plusieurs indicateurs et revoir les membres ou Spaces archivés.
 - [v1.8.41](releases/v1.8.41.fr-FR.md) — Conserver le contexte enregistré après nettoyage des fichiers de processus et ouvrir directement les pages de gestion.

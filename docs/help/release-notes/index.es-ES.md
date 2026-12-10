@@ -2,6 +2,7 @@
 
 Las versiones del código tienen un historial independiente; no implican la publicación de imágenes ni de un servicio alojado.
 
+- [v1.8.61](releases/v1.8.61.es-ES.md) — Editar y reescribir informes con mayor fiabilidad y leer mejor los números de las tablas.
 - [v1.8.60](releases/v1.8.60.es-ES.md) — Leer decimales con claridad, ver el estado correcto de guardado y recuperar el razonamiento terminado al reconectar.
 - [v1.8.54](releases/v1.8.54.es-ES.md) — Abrir conversaciones directamente, analizar varias métricas y revisar miembros o Spaces archivados.
 - [v1.8.41](releases/v1.8.41.es-ES.md) — Conservar el contexto guardado tras limpiar archivos de proceso y abrir directamente páginas de administración.

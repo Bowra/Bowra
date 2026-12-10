@@ -193,6 +193,18 @@ describe("mixed-block rewrite admission", () => {
     expect(editor.state.doc.textBetween(range.from, range.to)).toBe("One paragraph.");
   });
 
+  it("leaves Enter to the input method while a composition is being committed", () => {
+    const editor = makeEditor([{ id: "single", kind: "narrative", markdown: "One paragraph." }]);
+    const onSubmit = vi.fn(() => true);
+    renderIntl(<BlockAIBar editor={editor} sectionId="single" onClose={vi.fn()} onSubmit={onSubmit} />);
+    fireEvent.change(input(), { target: { value: "改成管理层口吻" } });
+    fireEvent.keyDown(input(), { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input(), { key: "Enter", keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it("retains the instruction and refuses submission after the target section is deleted", () => {
     const editor = mixed();
     const onSubmit = vi.fn(() => true);

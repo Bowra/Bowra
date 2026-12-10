@@ -63,3 +63,28 @@ it("qualifies only isolated source-unit markers proven by the displayed columns"
   const source = tableColumnDisplays([{ key: "amount", header: "Revenue", type: "numeric", unit: "万元" }], [], "en-US", true);
   expect(qualifyTableUnitText("单位：万元", source.values(), label)).toBe("单位：万元");
 });
+
+it("writes every rounded value in a column with the same decimals so decimal points line up", () => {
+  document.documentElement.lang = "en-US";
+  const columns: ChartColumn[] = [
+    { key: "revenue", header: "Store revenue", type: "numeric", unit: "元" },
+    { key: "change", header: "Change", type: "numeric", unit: "%", percent_scale: "fraction" },
+    { key: "stores", header: "Stores", type: "numeric" },
+    { key: "share", header: "Share", type: "numeric" },
+  ];
+  const rows = [
+    { revenue: 3900108.3, change: -0.009, stores: 40, share: 0.25 },
+    { revenue: 3315029.44, change: -0.0091, stores: 41, share: 0.00001234 },
+    { revenue: 2000000, change: null, stores: 39, share: 0 },
+  ];
+  const displays = tableColumnDisplays(columns, rows, "en-US");
+  const column = (key: string) => rows.map((row) => displays.get(key)!.formatValue(row[key as keyof typeof row]));
+  expect(column("revenue")).toEqual(["3,900,108.30", "3,315,029.44", "2,000,000.00"]);
+  expect(column("change")).toEqual(["-0.90%", "-0.91%", "—"]);
+  // Integer-only columns stay integers; a small value kept to two significant digits keeps its own form.
+  expect(column("stores")).toEqual(["40", "41", "39"]);
+  expect(column("share")).toEqual(["0.25", "0.000012", "0.00"]);
+  // Exact source inspection keeps each supplied value's own digits.
+  const exact = tableColumnDisplays(columns, rows, "en-US", true).get("revenue")!;
+  expect(rows.map((row) => exact.formatValue(row.revenue))).toEqual(["3,900,108.3", "3,315,029.44", "2,000,000"]);
+});

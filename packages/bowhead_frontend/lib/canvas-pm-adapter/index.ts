@@ -15,7 +15,7 @@
 export { canvasToPMDoc, sectionToPMNode, pmDocHasContent, shouldRefuseSetContent } from "./canvas-to-pm";
 export { pmDocToSections, pmNodeToSection, type SectionPatch } from "./pm-to-canvas";
 export { markdownToPMNodes, pmNodesToMarkdown } from "./markdown-pm";
-export { normalizeDocForEditor } from "./editor-doc-normalize";
+export { normalizeDocForEditor, withoutSectionRevisions } from "./editor-doc-normalize";
 export {
   CanvasDocument,
   ALL_KINDS,

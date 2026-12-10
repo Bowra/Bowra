@@ -22,7 +22,7 @@ import json
 import logging
 import os
 import time
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
 from dataclasses import replace
 from typing import Any, Literal, cast
 
@@ -1576,7 +1576,7 @@ class RewriteBody(BaseModel):
     source_refs: list[dict[str, Any]] | None = Field(None, description="available SourceRef metadata for reference")
 
 
-async def _resolve_rewrite_router(request: Request) -> Any:
+async def _resolve_rewrite_router(request: Request) -> tuple[Any, str, str | None]:
     """A0-1 (report-edit-audit P0-3): rewrite 走**团队作用域** router，与 chat /send 同一条
     解析路径（team_router_registry + get_team_llm_config_with_version + legacy→v2 迁移）。
 
@@ -1590,7 +1590,7 @@ async def _resolve_rewrite_router(request: Request) -> Any:
     """
     from bowhead_gateway.routes.auth import resolve_user_or_stub
 
-    _, team_id = await resolve_user_or_stub(request)
+    user_id, team_id = await resolve_user_or_stub(request)
     llm_router: Any = None
     if team_id:
         from bowhead_gateway.turn_service import resolve_team_model_runtime
@@ -1618,7 +1618,7 @@ async def _resolve_rewrite_router(request: Request) -> Any:
             status.HTTP_503_SERVICE_UNAVAILABLE,
             {"error": {"code": "rewrite_binding_missing"}},  # Localized from config/i18n/errors.
         ) from exc
-    return llm_router
+    return llm_router, user_id, team_id
 
 
 @router.post("/{canvas_id}/sections/{sid}/rewrite", dependencies=[Depends(require_not_readonly)])  # §7.5 WRITE
@@ -1652,16 +1652,25 @@ async def rewrite_section(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
-    llm_router = await _resolve_rewrite_router(request)
+    llm_router, user_id, team_id = await _resolve_rewrite_router(request)
+
+    async def _attributed_rewrite() -> AsyncIterator[bytes]:
+        # Usage is metered for the requesting user and team under its own reason (not billed). The context
+        # is entered inside the generator because the response streams after this handler returns.
+        from bowhead_router.usage import usage_context
+
+        with usage_context(team_id=team_id, user_id=user_id, reason="canvas_rewrite"):
+            async for frame in stream_rewrite(
+                router=llm_router,
+                selection_text=body.selection_text,
+                preset=body.preset,
+                custom_prompt=body.custom_prompt,
+                source_refs=body.source_refs,
+            ):
+                yield frame
 
     return StreamingResponse(
-        stream_rewrite(
-            router=llm_router,
-            selection_text=body.selection_text,
-            preset=body.preset,
-            custom_prompt=body.custom_prompt,
-            source_refs=body.source_refs,
-        ),
+        _attributed_rewrite(),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

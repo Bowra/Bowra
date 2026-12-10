@@ -52,6 +52,7 @@ import {
   getAllCanvasExtensions,
   normalizeDocForEditor,
   shouldRefuseSetContent,
+  withoutSectionRevisions,
   type SourceRef,
 } from "@/lib/canvas-pm-adapter";
 import { redactViewerSourceIdentitiesInValue, type TurnCitationsMap } from "@/lib/canvas-pm-adapter/citation-types";
@@ -62,6 +63,7 @@ import { useTouchAffordance } from "@/lib/use-touch-affordance";
 import { CitationExtension, buildCiteResolver, deniedSourceIndexes } from "@/lib/canvas-pm-adapter/extensions/citation-plugin";
 import { useCitationDecorationRefresh } from "@/lib/canvas-pm-adapter/use-citation-decoration-refresh";
 import { FigureCaptionExtension } from "@/lib/canvas-pm-adapter/extensions/figure-caption";
+import { NumericTableColumnsExtension } from "@/lib/canvas-pm-adapter/extensions/table-numeric-columns";
 import { VerifiedEditGuardExtension } from "@/lib/canvas-pm-adapter/extensions/verified-edit-guard";
 import { AiRewriteDecorationsExtension } from "@/lib/canvas-pm-adapter/extensions/ai-rewrite-decorations";
 import { SectionDeleteGuardExtension } from "@/lib/canvas-pm-adapter/extensions/section-delete-guard";
@@ -625,6 +627,8 @@ export const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function
       // Batch 1 2.1 (chart-table-ux): in read-only mode, snap the "图N：" paragraph immediately next to a [figure:] anchor into
       // caption layout and hide the prefix; no decorations in edit mode (source text editable, persisted unchanged on save).
       FigureCaptionExtension,
+      // Tables in report text: number columns right-aligned, text left (view-only, the same rule as answer tables).
+      NumericTableColumnsExtension,
       // A0-2 (report-edit-audit P0-2 containment): keyboard/selection deletion of top-level sections does not persist and falsely reports
       // saved → intercept in editor + notify. Menu "删除" uses API+refresh (whole-document replacement), unaffected.
       SectionDeleteGuardExtension,
@@ -1251,8 +1255,14 @@ export const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function
     const current = editor.getJSON();
     const currentJson = JSON.stringify(current);
     // The editor schema can drop producer attributes such as list compactness. Compare the loaded representation.
-    const nextJson = JSON.stringify(normalizeDocForEditor(editor.schema, initialDoc));
-    if (currentJson !== nextJson) {
+    const nextDoc = normalizeDocForEditor(editor.schema, initialDoc);
+    const nextJson = JSON.stringify(nextDoc);
+    // A local save writes only a new section revision back through the store; the editor already holds that content.
+    // Replacing the document for it would move the cursor and break Undo after every autosave.
+    const contentDiffers =
+      currentJson !== nextJson &&
+      JSON.stringify(withoutSectionRevisions(current)) !== JSON.stringify(withoutSectionRevisions(nextDoc));
+    if (contentDiffers) {
       // feedback-0713 #7 draft-preservation invariant: re-hydrate returns empty doc while editor is nonempty
       // → refuse application, preserving original text. Whatever upstream cause (fetch race / server exception / folding bug),
       // overwriting user drafts with empty content is unacceptable; temporary display desync costs far less than losing drafts.

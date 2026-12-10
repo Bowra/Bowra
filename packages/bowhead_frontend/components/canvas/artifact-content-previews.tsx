@@ -24,7 +24,7 @@ import { Markdown } from "@/lib/md";
 import type { ArtifactViewerProfile } from "@/lib/artifact-viewer-profile";
 import { useCopyFeedback } from "@/components/ui/copy-button";
 import { CharIcon } from "@/components/char-icon";
-import { formatObservedValue, isUnsafeIntegerCell } from "@/lib/chart/format";
+import { formatObservedValue, isUnsafeIntegerCell, observedFractionDigits } from "@/lib/chart/format";
 import { HighlightedCode } from "@/components/highlighted-code";
 
 export type PreviewLike = {
@@ -300,8 +300,9 @@ export function ArtifactRowsPreview({ preview }: { preview: PreviewLike }) {
     () => new Set(columns.filter((column) => isNumberColumn(rows, column))),
     [columns, rows],
   );
+  // Decimal columns map to the decimals every value is written with, so their decimal points line up.
   const decimalColumns = useMemo(
-    () => new Set([...numericColumns].filter((column) => hasDecimalCell(rows, column))),
+    () => new Map([...numericColumns].filter((column) => hasDecimalCell(rows, column)).map((column) => [column, columnFraction(rows, column)])),
     [numericColumns, rows],
   );
   const shownRows = preview.shown_rows ?? rows.length;
@@ -421,7 +422,7 @@ export function ArtifactRowsPreview({ preview }: { preview: PreviewLike }) {
               >
                 {shownColumns.map((column) => (
                   <td key={column} className={numericColumns.has(column) ? "is-num" : undefined}>
-                    {previewCell(row[column], decimalColumns.has(column))}
+                    {previewCell(row[column], decimalColumns.get(column))}
                   </td>
                 ))}
               </tr>
@@ -506,18 +507,33 @@ function hasDecimalCell(rows: readonly Record<string, unknown>[], column: string
   });
 }
 
-/** Preview text for one cell. Plain numbers in a column with decimals read like chat tables (the shared readout:
- *  locale grouping, at most four decimals, small values kept to two significant digits). Integer-only columns, cells an
- *  author already formatted (grouping commas, %, exponents) and text stay as written; Raw, row details and sorting
- *  always use the file's own values. */
-function previewCell(value: unknown, decimal: boolean): string {
-  if (decimal) {
-    if (typeof value === "number" && Number.isFinite(value)) return formatObservedValue(value, undefined, undefined, false);
-    const text = typeof value === "string" ? value.trim() : "";
-    // Integers past 2^53 keep every digit: the readout groups their exact token instead of a rounded Number.
-    if (PLAIN_NUMBER.test(text)) return formatObservedValue(isUnsafeIntegerCell(text) ? text : Number(text), undefined, undefined, false);
+/** The cell as the shared readout takes it: a number, an exact integer token past 2^53, or null when the file wrote
+ *  something other than a plain number. */
+function readoutValue(value: unknown): number | string | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!PLAIN_NUMBER.test(text)) return null;
+  return isUnsafeIntegerCell(text) ? text : Number(text);
+}
+
+/** The most decimals the readout writes for any plain number in the column. */
+function columnFraction(rows: readonly Record<string, unknown>[], column: string): number {
+  let fraction = 0;
+  for (const row of rows) {
+    const value = readoutValue(row[column]);
+    const digits = value === null ? null : observedFractionDigits(value);
+    if (digits !== null && digits > fraction) fraction = digits;
   }
-  return String(value ?? "");
+  return fraction;
+}
+
+/** Preview text for one cell. Plain numbers in a column with decimals read like chat tables (the shared readout:
+ *  locale grouping, at most four decimals, small values kept to two significant digits) and every one is written with
+ *  the column's decimals. Integer-only columns, cells an author already formatted (grouping commas, %, exponents) and
+ *  text stay as written; Raw, row details and sorting always use the file's own values. */
+function previewCell(value: unknown, fraction: number | undefined): string {
+  const readout = fraction === undefined ? null : readoutValue(value);
+  return readout === null ? String(value ?? "") : formatObservedValue(readout, undefined, undefined, false, undefined, undefined, fraction);
 }
 
 function compareCells(left: unknown, right: unknown): number {

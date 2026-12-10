@@ -84,7 +84,8 @@ describe("ChartTable observation values", () => {
       expect(screen.getByText("Revenue (USD)")).toBeInTheDocument();
       expect(screen.getByText("1,234.57")).toBeInTheDocument();
       expect(screen.getByText("17.44%")).toBeInTheDocument();
-      expect(screen.getByText("0%")).toBeInTheDocument();
+      // A zero shares its column's decimals so the percent column lines up.
+      expect(screen.getByText("0.00%")).toBeInTheDocument();
       expect(screen.getByText("—")).toBeInTheDocument();
       result.unmount();
     }

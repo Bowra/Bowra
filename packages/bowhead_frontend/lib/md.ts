@@ -29,6 +29,7 @@ import { visit } from "unist-util-visit";
 
 import { stripLegacy, stripProvenanceTags } from "./citation-marks";
 import { rehypeCodeHighlight } from "./code-highlight";
+import { numericColumns } from "./table-numeric-columns";
 
 /**
  * Raw HTML in model Markdown (`<br>` in a table cell, a `<h1>` heading line) is never rendered as HTML.
@@ -183,6 +184,60 @@ const _CARD_CITE_RE = /\[(\d{1,3})\]/g;
  * autolinks whose display text is URL itself; author-written `[text](url)` remains unchanged.
  */
 const _CJK_URL_STOP = /[\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2014\u2018-\u201f\u2026]/;
+
+/** Text a reader sees in a table cell; citation superscripts are marks on the value, not part of it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function cellText(node: any): string {
+  if (node.type === "text") return String(node.value ?? "");
+  if (node.type !== "element" || node.tagName === "sup" || !Array.isArray(node.children)) return "";
+  return node.children.map(cellText).join("");
+}
+
+/**
+ * Number columns of a table get `is-num` on their cells, so text reads left-aligned and figures right-aligned
+ * (`table-numeric-columns.ts`). A column whose author set an alignment (`---:`, `:---`) keeps it, and a table with
+ * merged cells is left as written.
+ */
+function rehypeNumericTableColumns() {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (tree: any) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    visit(tree, "element", (table: any) => {
+      if (table.tagName !== "table") return;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rows: { cells: any[]; header: boolean }[] = [];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const collect = (node: any, inHead: boolean) => {
+        for (const child of node.children ?? []) {
+          if (child.type !== "element") continue;
+          if (child.tagName === "tr") {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const cells = (child.children ?? []).filter((cell: any) => cell.type === "element" && (cell.tagName === "th" || cell.tagName === "td"));
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            rows.push({ cells, header: inHead || (cells.length > 0 && cells.every((cell: any) => cell.tagName === "th")) });
+          } else if (["thead", "tbody", "tfoot"].includes(child.tagName)) {
+            collect(child, child.tagName === "thead");
+          }
+        }
+      };
+      collect(table, false);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const spans = rows.some(({ cells }) => cells.some((cell: any) => Number(cell.properties?.colSpan ?? 1) > 1 || Number(cell.properties?.rowSpan ?? 1) > 1));
+      if (spans) return "skip";
+      const numeric = numericColumns(rows.filter((row) => !row.header).map(({ cells }) => cells.map(cellText)));
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const aligned = (column: number) => rows.some(({ cells }) => cells[column]?.properties?.align);
+      for (const { cells } of rows) {
+        cells.forEach((cell, column) => {
+          if (!numeric[column] || aligned(column)) return;
+          const className = cell.properties?.className;
+          cell.properties = { ...cell.properties, className: [...(Array.isArray(className) ? className : className ? [className] : []), "is-num"] };
+        });
+      }
+      return "skip";
+    });
+  };
+}
 
 function rehypeTrimCjkAutolinks() {
   return (tree: any) => {
@@ -704,6 +759,7 @@ export function Markdown({
     ...(enableCardCitations ? [rehypeCardCitations] : []),
     ...(renderArtifactChip ? [rehypeArtifactChips] : []),
     ...(renderFigureSlot ? [rehypeFigureSlots] : []),
+    rehypeNumericTableColumns,
     // Fenced code with a language label; runs after the citation/figure plugins, which skip code anyway.
     rehypeCodeHighlight,
     // Typeset last, avoiding citation/figure plugins above misreading text nodes inside formulas.

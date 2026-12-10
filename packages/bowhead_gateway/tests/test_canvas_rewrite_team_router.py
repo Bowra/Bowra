@@ -34,14 +34,20 @@ def _jwt(user_id: str, team_id: str | None) -> str:
 class _FakeStreamRouter:
     """narrative 绑定齐全的团队 router 替身."""
 
+    def __init__(self) -> None:
+        self.usage_contexts: list = []
+
     def resolve(self, agent_type: str, profile=None, user_pref=None):
         if agent_type != "narrative":
             raise KeyError(agent_type)
         return object()
 
     async def stream(self, agent_type, req, profile=None, user_pref=None, **kwargs):
+        from bowhead_router.usage import current_usage_context
+
         from bowhead_router import LLMChunk
 
+        self.usage_contexts.append(current_usage_context())
         yield LLMChunk(delta="改写结果")
 
 
@@ -175,7 +181,8 @@ async def test_rewrite_binding_missing_is_503_before_stream(ctx) -> None:
 @pytest.mark.integration
 async def test_rewrite_streams_via_team_router_and_never_touches_app_router(ctx) -> None:
     app, canvas, owner = ctx
-    app.state.team_router_registry = _Registry(_FakeStreamRouter())
+    team_router = _FakeStreamRouter()
+    app.state.team_router_registry = _Registry(team_router)
     async with _client(app) as c:
         r = await c.post(
             f"/api/v1/canvas/{canvas.id}/sections/_/rewrite",
@@ -187,3 +194,6 @@ async def test_rewrite_streams_via_team_router_and_never_touches_app_router(ctx)
     assert "event: chunk" in r.text
     assert "改写结果" in r.text
     assert "event: done" in r.text
+    # Usage is metered to the requesting user and team under a named reason, not "unattributed".
+    [usage] = team_router.usage_contexts
+    assert (usage.team_id, usage.user_id, usage.reason) == (owner.team_id, owner.id, "canvas_rewrite")

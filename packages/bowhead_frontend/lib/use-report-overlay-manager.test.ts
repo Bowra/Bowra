@@ -38,6 +38,11 @@ describe("useReportOverlayManager", () => {
     act(() => result.current.openSelectionToolbar());
     expect(result.current.activeKind).toBe("selection-toolbar");
 
+    // Esc that cancels an IME composition keeps the overlay open.
+    fireEvent.keyDown(document, { key: "Escape", isComposing: true });
+    fireEvent.keyDown(document, { key: "Escape", keyCode: 229 });
+    expect(result.current.activeKind).toBe("selection-toolbar");
+
     fireEvent.keyDown(document, { key: "Escape" });
     expect(result.current.activeKind).toBeNull();
   });

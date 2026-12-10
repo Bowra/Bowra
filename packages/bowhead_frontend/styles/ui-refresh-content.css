@@ -196,6 +196,11 @@
 :root:root .lead-narrative-md > .v2-md :is(th, td) {
   border-bottom: var(--hairline) solid var(--c-separator);
 }
+/* Markdown tables read text left and figures right: `lib/md.ts` marks number columns `is-num`
+   (lib/table-numeric-columns.ts); an author's own `---:` / `:---` alignment stays inline and wins. */
+:root:root .v2-md :is(th, td).is-num {
+  text-align: right;
+}
 
 /* Data tables in chat (ChartTable, `data-table-surface="chat"`; DESIGN.md "Data tables"): one framed object — a
    hairline frame on the surface around the rows and their footer; a 32 header in 12 / 600 on the surface; rows in
@@ -214,6 +219,9 @@
   font-size: var(--fs-md);
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
+  /* Separate borders keep the header rule on the stuck header of an expanded table. */
+  border-collapse: separate;
+  border-spacing: 0;
 }
 :root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-el thead th {
   height: var(--table-head-h);

@@ -199,6 +199,10 @@ describe("content type scale (P2 Icons & Type Spec)", () => {
 describe("chat data tables (DESIGN.md Data tables)", () => {
   const CHAT = '.v2-chart-table[data-table-surface="chat"]';
 
+  it("keeps the header rule on the stuck header of an expanded table with separate borders", () => {
+    expect(rule(`${CHAT} .v2-chart-table-el`)).toMatchObject({ "border-collapse": "separate", "border-spacing": "0" });
+  });
+
   it("frames the rows and footer as one object on the surface", () => {
     expect(rule(`${CHAT} .v2-chart-table-frame`)).toMatchObject({
       border: "var(--hairline) solid var(--c-separator)",

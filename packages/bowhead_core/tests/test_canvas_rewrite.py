@@ -233,6 +233,19 @@ def test_rewrite_checks_scale_changes_and_repeated_citation_counts() -> None:
     assert _detect_value_drift("10% [1], 10% [1], 20% [1]", "10% [1], 20% [1], 20% [1]")
 
 
+def test_number_unit_spacing_alone_is_not_a_changed_number() -> None:
+    from bowhead_core.canvas_rewrite import _detect_numeric_drift
+
+    original = "国防支出 2006 年为 2979.38 亿元，增长 9.88 %；2025 年决算 17846.65 亿元 [391]。"
+    rewritten = "国防支出2006年为2979.38亿元，增长9.88%；2025年决算17846.65亿元 [391]。"
+    sse = _collect_sse(stream_rewrite(router=_FakeRouter([rewritten]), selection_text=original, preset="concise"))
+    done = json.loads(sse.split("event: done\ndata: ", 1)[1])
+    assert done["unverified_numbers"] == []
+    # A real change next to the same spacing difference is still flagged, in the original spelling.
+    assert _detect_numeric_drift("2979.38 亿元", "2979.39亿元")
+    assert _detect_value_drift("17846.65 亿元 [391]", "17846.66亿元 [391]") == ["17846.66亿元 [391]", "17846.65 亿元 [391]"]
+
+
 def test_cited_values_follow_frontend_cjk_and_scientific_notation_boundaries() -> None:
     assert "962.7亿元 [1]" in _detect_value_drift("营收962.7亿元 [1]", "营收999.9亿元 [1]")
     assert "1.2e-4 千万美元 [1]" in _detect_value_drift("1.2e-4 千万美元 [1]", "1.3e-4 千万美元 [1]")

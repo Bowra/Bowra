@@ -102,6 +102,8 @@ export function useReportOverlayManager({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // Esc during an IME composition cancels the composition, not the open overlay.
+      if (event.isComposing || event.keyCode === 229) return;
       if (!activeRef.current.kind) return;
       event.preventDefault();
       event.stopPropagation();
