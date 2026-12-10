@@ -1,6 +1,6 @@
 # Bowra
 
-Bowra is an MIT-licensed, self-hosted AI agent platform for business data and document analysis. Teams can compare documents, trace an analysis to its sources and calculations, and revise the resulting reports in a shared workspace. Bowra is the Community edition of Bowhead.
+Bowra Community is an MIT-licensed, self-hosted alternative to Cohere North and Viktor: AI agents for business data and document analysis whose answers trace back to their sources and calculations. Teams compare documents and revise the resulting reports in a shared workspace. Bowra is the Community edition of Bowhead.
 
 [Frequently asked questions](docs/faq.md)
 

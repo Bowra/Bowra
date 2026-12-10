@@ -1,6 +1,6 @@
 # Bowra
 
-Bowra 是一个采用 MIT 许可、可自托管的 AI Agent 平台，用于业务数据和文档分析。团队可以在共享工作空间里比较文档、追溯分析的来源和计算过程，并继续修订报告。Bowra 是 Bowhead 的 Community 版。
+Bowra Community 是采用 MIT 许可、可自托管的 Cohere North 和 Viktor 替代方案：用于业务数据和文档分析的 AI Agent，答案可以追溯到来源和计算过程。团队可以在共享工作空间里比较文档并继续修订报告。Bowra 是 Bowhead 的 Community 版。
 
 [常见问题](docs/faq.zh-CN.md)
 
