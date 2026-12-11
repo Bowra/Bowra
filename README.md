@@ -26,7 +26,7 @@
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
-  <img src="docs/assets/bowra/product-answer.jpg" alt="Bowra answers which region made the most profit in Q2 from a sales CSV, a costs workbook and a finance memo, and draws a gross-profit chart. Real product recording with fictional sample data." width="100%">
+  <img src="docs/assets/bowra/product-answer.jpg" alt="Bowra answers which region made the most profit in Q2 from a sales CSV, a costs workbook and a finance memo, with a gross-profit table. Real product recording with fictional sample data." width="100%">
 </p>
 
 ## What is Bowra

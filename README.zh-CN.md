@@ -26,7 +26,7 @@
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
 
 <p align="center">
-  <img src="docs/assets/bowra/product-answer.jpg" alt="Bowra 根据销售 CSV、成本工作簿和财务备忘录回答第二季度哪个地区利润最高，并画出毛利图。真实产品录屏，示例数据为虚构。" width="100%">
+  <img src="docs/assets/bowra/product-answer.jpg" alt="Bowra 根据销售 CSV、成本工作簿和财务备忘录回答第二季度哪个地区利润最高，并给出毛利表。真实产品录屏，示例数据为虚构。" width="100%">
 </p>
 
 ## Bowra 是什么
