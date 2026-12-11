@@ -1,25 +1,19 @@
-# Bowra
-
-Bowra Community 是采用 MIT 许可、可自托管的 Cohere North 和 Viktor 替代方案：用于业务数据和文档分析的 AI Agent，答案可以追溯到来源和计算过程。团队可以在共享工作空间里比较文档并继续修订报告。Bowra 是 Bowhead 的 Community 版。
-
-[常见问题](docs/faq.zh-CN.md)
-
 <p align="center">
-  <img src="docs/assets/bowra/hero.svg" alt="Bowra — Verified Intelligence。展示工作依据的业务 Agent。" width="100%">
+  <a href="https://bowra.ai"><img src="docs/assets/bowra/hero.svg" alt="Bowra — Verified Intelligence。展示工作依据的业务 Agent。" width="100%"></a>
 </p>
 
 <p align="center">
-  <strong>面向业务分析、文档和团队工作的开源 Agent 平台。</strong><br>
-  让 Agent 展示来源、解释计算，并交付团队能够复核的成果。
+  <strong>开源、可自托管的 Cohere North 和 Viktor 替代方案。</strong><br>
+  用于业务数据和文档的 AI Agent，每个答案都能追溯到来源和计算过程。
 </p>
 
 <p align="center">
+  <a href="https://bowra.ai">官网</a> ·
   <a href="#开始使用">开始使用</a> ·
   <a href="examples/community/README.zh-CN.md">示例</a> ·
   <a href="docs/README.zh-CN.md">文档</a> ·
-  <a href="docs/agent-guide.zh-CN.md">面向其他 Agent</a> ·
-  <a href="https://github.com/Bowra/Bowra/discussions">讨论区</a> ·
-  <a href="CONTRIBUTING.zh-CN.md">参与贡献</a>
+  <a href="docs/faq.zh-CN.md">常见问题</a> ·
+  <a href="https://github.com/Bowra/Bowra/discussions">讨论区</a>
 </p>
 
 <p align="center">
@@ -31,34 +25,42 @@ Bowra Community 是采用 MIT 许可、可自托管的 Cohere North 和 Viktor �
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
 
-Bowra 将专业 Agent、业务知识、文档审查、计算与报告放进共享工作空间。它是 Bowhead 的 Community 版本，**无需商业激活或续期，没有内置用户数量上限**。
+<p align="center">
+  <img src="docs/assets/bowra/product-answer.jpg" alt="Bowra 根据销售 CSV、成本工作簿和财务备忘录回答第二季度哪个地区利润最高，并画出毛利图。真实产品录屏，示例数据为虚构。" width="100%">
+</p>
 
-当前为**源码预览**：需要从源码构建，并自行配置模型服务、执行运行时和集成。
+## Bowra 是什么
 
-## Verified Intelligence
+Bowra Community 是采用 MIT 许可、可自托管的 Cohere North 和 Viktor 替代方案：用于业务数据和文档分析的 AI Agent，答案可以追溯到来源和计算过程。团队可以在共享工作空间里比较文档并继续修订报告。Bowra 是 Bowhead 的 Community 版，**无需商业激活或续期，没有内置用户数量上限**。
 
-**让业务 Agent 展示工作依据。**
-
-一个有用的答案应该让接手的人能够核对。Bowra 将文档主张连接到原文片段，将数字连接到计算过程，并将分析连接到团队使用的业务定义。报告将这些背景保留在最终成果中。
-
-Verified Intelligence 指的是让证据可供复核，帮助人们作出有依据的决定；它不保证生成结论一定正确。
+一个有用的答案应该让接手的人能够核对。Bowra 将文档主张连接到原文片段，将数字连接到计算过程，并将分析连接到团队使用的业务定义。这就是我们说的 Verified Intelligence：证据摆在那里供人复核，帮助人们作出有依据的决定；它不保证生成结论一定正确。
 
 ![Bowra 工作流程：授权来源、专业 Agent 与工具、证据复核和共享报告。概念示意图。](docs/assets/bowra/workflow.svg)
 
-## 为什么选择 Bowra
+## 功能
 
-| 能力                   | 帮你完成什么                                                                           |
-| ---------------------- | -------------------------------------------------------------------------------------- |
-| **可检查的证据**       | 沿文档引用和数字溯源检查依据，在采用结果前复核计算。                                   |
-| **Document Matrix**    | 对多份文档提出相同问题，并排比较答案，返回支持答案的原文；将问题组保存为模板。         |
-| **可以继续修改的报告** | 将分析变成图表、表格和报告，继续对话来修订及分享成果。原位修订取决于已启用的报告流程。 |
-| **可复用的专业 Agent** | 配置共享知识、选定 Skills、授权 MCP 工具及模型连接；Lead Agent 协调可用专家。          |
-| **Agent 版本与 CI/CD** | 分开工作副本和正在使用的版本，审查提案、评估候选，再决定发布；需要按需启用对应控制。   |
-| **团队工作空间**       | 用 Team、Space 和资源权限组织工作。分享 Agent 不会授予底层数据或外部账号权限。         |
+**可检查的证据。** 沿文档引用和数字溯源检查依据，在采用结果前复核计算。
+
+**Document Matrix。** 对多份文档提出相同问题，并排比较答案，返回支持答案的原文；将问题组保存为模板。
+
+**可以继续修改的报告。** 将分析变成图表、表格和报告，继续对话来修订及分享成果。原位修订取决于已启用的报告流程。
+
+**可复用的专业 Agent。** 配置共享知识、选定 Skills、授权 MCP 工具及模型连接；Lead Agent 协调可用专家。
+
+**Agent 版本与 CI/CD。** 分开工作副本和正在使用的版本，审查提案、评估候选，再决定发布；需要按需启用对应控制。
+
+**团队工作空间。** 用 Team、Space 和资源权限组织工作。分享 Agent 不会授予底层数据或外部账号权限。
+
+<p align="center">
+  <img src="docs/assets/bowra/product-report.jpg" alt="一份基于合成数据的 Bowra 报告：核心收入数字、带来源引用的文字说明和已核验计算部分。" width="75%">
+</p>
 
 知识可以属于个人、Space 或 Team。结构化业务分析通过已配置的数据连接进行，目前的受治理数据集成是 Datarc；MCP 为 Bowra 的 Agent 提供外部工具。
 
 ## 开始使用
+
+> [!NOTE]
+> Bowra 目前是**源码预览**：需要从源码构建，并自行配置模型服务、执行运行时和集成。目前尚未发布受支持的沙箱镜像或完整运行时部署。
 
 需要 Python 3.12、`uv`、Node.js 24 和 npm。Gateway 启动还需要已配置的兼容沙箱 executor；沙箱工作流需要共享可写目录。
 
@@ -72,9 +74,7 @@ cp .env.example .env
 
 随后按[构建与部署](deploy/README.zh-CN.md)生成并保存实例密钥、配置 executor、构建前端并启动 Gateway。完成[首位负责人初始化](deploy/community-setup.zh-CN.md)，连接模型，再尝试一个[示例](examples/community/README.zh-CN.md)。
 
-原生 Bowra 文档 Skills 在应用环境中运行。Canvas 导出和沙箱执行各有运行时前置条件；本源码预览尚未发布受支持的沙箱镜像或完整运行时部署。
-
-ChromaDB 仍有未修复的上游依赖安全公告，详见[当前评估和部署边界](SECURITY.zh-CN.md#chromadb-依赖安全公告)。
+原生 Bowra 文档 Skills 在应用环境中运行。Canvas 导出和沙箱执行各有运行时前置条件。ChromaDB 仍有未修复的上游依赖安全公告，详见[当前评估和部署边界](SECURITY.zh-CN.md#chromadb-依赖安全公告)。
 
 每个版本的变更和升级注意事项见 [Releases](https://github.com/Bowra/Bowra/releases)。升级现有安装前，请按[升级说明](deploy/README.zh-CN.md)操作。在本仓库选择 **Watch → Custom → Releases** 即可收到发版通知。
 
@@ -131,7 +131,11 @@ Community 使用 MIT，没有内置席位上限。运营方提供基础设施和
 
 ## 参与贡献
 
-从[贡献指南](CONTRIBUTING.zh-CN.md)开始。代码、提交和默认开发文档使用英文；重要文档保留独立中文版。提问和交流想法请到[讨论区](https://github.com/Bowra/Bowra/discussions)。可复现问题和具体建议使用 [Issues](https://github.com/Bowra/Bowra/issues)，漏洞反馈遵循[安全政策](SECURITY.zh-CN.md)。所有参与者都应遵守[行为准则](CODE_OF_CONDUCT.zh-CN.md)。
+| 报告问题                                                                          | 提出功能建议                                                                           | 提问交流                                               | 报告漏洞                            |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------- |
+| [提交问题报告](https://github.com/Bowra/Bowra/issues/new?template=bug-report.yml) | [提交功能建议](https://github.com/Bowra/Bowra/issues/new?template=feature-request.yml) | [发起讨论](https://github.com/Bowra/Bowra/discussions) | [按安全政策报告](SECURITY.zh-CN.md) |
+
+从[贡献指南](CONTRIBUTING.zh-CN.md)开始。代码、提交和默认开发文档使用英文；重要文档保留独立中文版。所有参与者都应遵守[行为准则](CODE_OF_CONDUCT.zh-CN.md)。
 
 ## 许可
 

@@ -1,25 +1,19 @@
-# Bowra
-
-Bowra Community is an MIT-licensed, self-hosted alternative to Cohere North and Viktor: AI agents for business data and document analysis whose answers trace back to their sources and calculations. Teams compare documents and revise the resulting reports in a shared workspace. Bowra is the Community edition of Bowhead.
-
-[Frequently asked questions](docs/faq.md)
-
 <p align="center">
-  <img src="docs/assets/bowra/hero.svg" alt="Bowra — Verified Intelligence. Business agents that show their work." width="100%">
+  <a href="https://bowra.ai"><img src="docs/assets/bowra/hero.svg" alt="Bowra — Verified Intelligence. Business agents that show their work." width="100%"></a>
 </p>
 
 <p align="center">
-  <strong>Open-source agents for business analysis, documents, and team workflows.</strong><br>
-  Build agents that show their sources, explain their calculations, and produce work your team can review.
+  <strong>The open-source, self-hosted alternative to Cohere North and Viktor.</strong><br>
+  AI agents for business data and documents. Every answer traces back to its sources and calculations.
 </p>
 
 <p align="center">
+  <a href="https://bowra.ai">Website</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="examples/community/README.md">Examples</a> ·
   <a href="docs/README.md">Documentation</a> ·
-  <a href="docs/agent-guide.md">For agents</a> ·
-  <a href="https://github.com/Bowra/Bowra/discussions">Discussions</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="docs/faq.md">FAQ</a> ·
+  <a href="https://github.com/Bowra/Bowra/discussions">Discussions</a>
 </p>
 
 <p align="center">
@@ -31,34 +25,42 @@ Bowra Community is an MIT-licensed, self-hosted alternative to Cohere North and 
 
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
 
-Bowra brings specialist agents, business knowledge, document review, calculations, and reports into a shared workspace. It is the Community edition of Bowhead, with **no commercial activation, renewal, or built-in user-count cap**.
+<p align="center">
+  <img src="docs/assets/bowra/product-answer.jpg" alt="Bowra answers which region made the most profit in Q2 from a sales CSV, a costs workbook and a finance memo, and draws a gross-profit chart. Real product recording with fictional sample data." width="100%">
+</p>
 
-This is a **source preview**: you build it from source and configure your own model services, execution runtimes and integrations.
+## What is Bowra
 
-## Verified Intelligence
+Bowra Community is an MIT-licensed, self-hosted alternative to Cohere North and Viktor: AI agents for business data and document analysis whose answers trace back to their sources and calculations. Teams compare documents and revise the resulting reports in a shared workspace. Bowra is the Community edition of Bowhead, with **no commercial activation, renewal, or built-in user-count cap**.
 
-**Business agents that show their work.**
-
-A useful answer should let the next person check it. Bowra connects document claims to source passages, numbers to their calculations, and analysis to the business definitions the team uses. Reports carry that context into the finished work.
-
-Verified Intelligence means making the evidence available for review. It supports informed decisions; it does not guarantee that a generated conclusion is correct.
+A useful answer should let the next person check it. Bowra connects document claims to source passages, numbers to their calculations, and analysis to the business definitions the team uses. This is what we call Verified Intelligence: the evidence is there for review. It supports informed decisions; it does not guarantee that a generated conclusion is correct.
 
 ![Bowra workflow: authorized sources, specialist agents and tools, evidence review, and a shared report. Conceptual diagram.](docs/assets/bowra/workflow.svg)
 
-## Why Bowra
+## Features
 
-| Capability                          | What it helps you do                                                                                                                                                |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Evidence you can inspect**        | Follow document citations and numeric provenance; review calculations before relying on a result.                                                                   |
-| **Document Matrix**                 | Ask the same questions across many documents, compare answers side by side, and return to the supporting passages. Save question sets as templates.                 |
-| **Reports you can keep working on** | Turn analysis into charts, tables, and reports; continue the conversation to revise and share the result. In-place revision depends on the enabled report workflow. |
-| **Reusable specialist agents**      | Give agents shared knowledge, selected Skills, authorized MCP tools, and model connections. A Lead agent coordinates available specialists.                         |
-| **Agent versions and CI/CD**        | Separate a working copy from the version people use; review proposals, evaluate candidates, and decide what to release. Opt-in controls apply.                      |
-| **A workspace for your team**       | Organize work in Teams and Spaces with resource permissions. Sharing an Agent does not grant access to its underlying data or external accounts.                    |
+**Evidence you can inspect.** Follow document citations and numeric provenance; review calculations before relying on a result.
+
+**Document Matrix.** Ask the same questions across many documents, compare answers side by side, and return to the supporting passages. Save question sets as templates.
+
+**Reports you can keep working on.** Turn analysis into charts, tables, and reports; continue the conversation to revise and share the result. In-place revision depends on the enabled report workflow.
+
+**Reusable specialist agents.** Give agents shared knowledge, selected Skills, authorized MCP tools, and model connections. A Lead agent coordinates available specialists.
+
+**Agent versions and CI/CD.** Separate a working copy from the version people use; review proposals, evaluate candidates, and decide what to release. Opt-in controls apply.
+
+**A workspace for your team.** Organize work in Teams and Spaces with resource permissions. Sharing an Agent does not grant access to its underlying data or external accounts.
+
+<p align="center">
+  <img src="docs/assets/bowra/product-report.jpg" alt="A Bowra report on synthetic data: headline revenue figures, a written explanation with a source citation, and a verified-calculations section." width="75%">
+</p>
 
 Knowledge can be Personal, Space, or Team scoped. Structured business analysis uses configured data connections; the current governed-data integration is Datarc. MCP supplies external tools to Bowra's agents.
 
 ## Get started
+
+> [!NOTE]
+> Bowra is a **source preview**: you build it from source and configure your own model services, execution runtimes and integrations. It does not yet publish a supported sandbox image or a complete runtime deployment.
 
 You need Python 3.12, `uv`, Node.js 24, and npm. Gateway startup also requires a compatible configured sandbox executor; sandbox workflows require its shared writable directory.
 
@@ -72,9 +74,7 @@ cp .env.example .env
 
 Then follow [Build and setup](deploy/README.md) to generate and preserve instance keys, configure the executor, build the frontend, and start the Gateway. Complete [first-owner setup](deploy/community-setup.md), connect a model, and try an [example](examples/community/README.md).
 
-Native Bowra document Skills run in the application environment. Canvas exports and sandbox-backed execution have their own runtime prerequisites. The source preview does not publish a supported sandbox image or a complete runtime deployment.
-
-ChromaDB has unresolved upstream dependency advisories. See the [current assessment and deployment boundaries](SECURITY.md#chromadb-dependency-advisories).
+Native Bowra document Skills run in the application environment. Canvas exports and sandbox-backed execution have their own runtime prerequisites. ChromaDB has unresolved upstream dependency advisories; see the [current assessment and deployment boundaries](SECURITY.md#chromadb-dependency-advisories).
 
 Each version's changes and upgrade notes are in [Releases](https://github.com/Bowra/Bowra/releases). Before upgrading an existing installation, follow the [upgrade instructions](deploy/README.md#upgrade-an-existing-installation). To get notified, choose **Watch → Custom → Releases** on this repository.
 
@@ -131,7 +131,11 @@ Community uses MIT and has no built-in seat cap. Operators provide infrastructur
 
 ## Contributing
 
-Start with [Contributing](CONTRIBUTING.md). Code, commits, and default development documentation use English; important documents have separate Chinese editions. Ask questions and share ideas in [Discussions](https://github.com/Bowra/Bowra/discussions). Use [Issues](https://github.com/Bowra/Bowra/issues) for reproducible bugs and focused proposals, following the [security policy](SECURITY.md) for vulnerabilities. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+| Report a bug                                                                           | Suggest a feature                                                                                | Ask a question                                                   | Report a vulnerability                    |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------- |
+| [Open a bug report](https://github.com/Bowra/Bowra/issues/new?template=bug-report.yml) | [Open a feature request](https://github.com/Bowra/Bowra/issues/new?template=feature-request.yml) | [Start a discussion](https://github.com/Bowra/Bowra/discussions) | [Follow the security policy](SECURITY.md) |
+
+Start with [Contributing](CONTRIBUTING.md). Code, commits, and default development documentation use English; important documents have separate Chinese editions. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
