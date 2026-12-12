@@ -3,8 +3,15 @@
 </p>
 
 <p align="center">
-  <strong>开源、可自托管的 Cohere North 和 Viktor 替代方案。</strong><br>
-  用于业务数据和文档的 AI Agent，每个答案都能追溯到来源和计算过程。
+  <strong>开源、可自托管的 AI 业务分析助手，让报告里的数字有据可查。</strong><br>
+  从报告结论查回原始数据，复核计算过程。也可作为 Cohere North 和 Viktor 的替代方案。
+</p>
+
+<p align="center">
+  <strong>净收入增加了 11,000 美元，哪个地区的哪条销售渠道反而少了 5,000 美元？</strong><br>
+  <a href="https://bowra.ai/examples/metric-reconciliation/?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=revenue_review&amp;utm_content=readme_zh_cn#guide-evidence-title">在浏览器核对 8 行合成数据（英文）</a> ·
+  <a href="#用-python-复算">用 Python 复算</a> ·
+  <a href="examples/community/revenue-review/README.zh-CN.md">在已配置的 Bowra 中运行</a>
 </p>
 
 <p align="center">
@@ -57,6 +64,18 @@ Bowra Community 是采用 MIT 许可、可自托管的 Cohere North 和 Viktor �
 
 知识可以属于个人、Space 或 Team。结构化业务分析通过已配置的数据连接进行，目前的受治理数据集成是 Datarc；MCP 为 Bowra 的 Agent 提供外部工具。
 
+## 用 Python 复算
+
+在仓库根目录运行以下命令。脚本只用 Python 3.12 标准库和仓库中的 [8 行合成数据](examples/community/revenue-review/revenue.csv)，无需启动 Bowra、模型或执行器。
+
+```sh
+python3 examples/community/revenue-review/calculate.py
+```
+
+查看 `segment_net_revenue_change_usd` 下的 `South / Direct`。南区直销净收入从 29,000 美元降到 24,000 美元，其中销售额减少 3,600 美元，退款增加 1,400 美元。[对照预期结果](examples/community/revenue-review/expected-results.md)或[逐项核对表格公式（英文）](https://bowra.ai/examples/revenue-change/#spreadsheet-audit)。这些数据无法说明客户为什么退款。
+
+如果这个示例有用，可以给 Bowra 点 Star，方便下次找到。若结果不一致，欢迎到[讨论区](https://github.com/Bowra/Bowra/discussions)贴出合成数据的行号和公式。
+
 ## 开始使用
 
 > [!NOTE]
@@ -84,8 +103,8 @@ cp .env.example .env
 
 | 示例                                                                         | 从什么开始                                    | 检查什么                                                   |
 | ---------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------- |
-| [比较供应商方案](examples/community/supplier-review/README.zh-CN.md)         | 三份价格、交付条款及例外条件不同的方案        | Document Matrix 中有来源依据的答案，以及明确标注的缺失信息 |
 | [解释收入变化](examples/community/revenue-review/README.zh-CN.md)            | 小型 CSV 和共享指标定义                       | 可复现的合计、按地区及渠道解释变化，以及可复核的报告       |
+| [比较供应商方案](examples/community/supplier-review/README.zh-CN.md)         | 三份价格、交付条款及例外条件不同的方案        | Document Matrix 中有来源依据的答案，以及明确标注的缺失信息 |
 | [通过 CI/CD 维护 Agent](examples/community/agent-automation/README.zh-CN.md) | Agent owner、限定自动化授权及已启用的版本流程 | 提案 → owner 审查 → 候选评估 → owner 发布                  |
 
 <details>
