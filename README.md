@@ -3,8 +3,15 @@
 </p>
 
 <p align="center">
-  <strong>The open-source, self-hosted alternative to Cohere North and Viktor.</strong><br>
-  AI agents for business data and documents. Every answer traces back to its sources and calculations.
+  <strong>Open-source, self-hosted AI for business reports you can check.</strong><br>
+  Trace a claim to its source and review the calculation. An alternative to Cohere North and Viktor.
+</p>
+
+<p align="center">
+  <strong>Net revenue rose $11,000. Which sales segment lost $5,000?</strong><br>
+  <a href="https://bowra.ai/examples/metric-reconciliation/?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=revenue_review&amp;utm_content=readme_en#guide-evidence-title">Check eight synthetic rows in your browser</a> ·
+  <a href="#check-the-math-with-python">Check the math with Python</a> ·
+  <a href="examples/community/revenue-review/README.md">Run in a configured Bowra workspace</a>
 </p>
 
 <p align="center">
@@ -57,6 +64,18 @@ A useful answer should let the next person check it. Bowra connects document cla
 
 Knowledge can be Personal, Space, or Team scoped. Structured business analysis uses configured data connections; the current governed-data integration is Datarc. MCP supplies external tools to Bowra's agents.
 
+## Check the math with Python
+
+From the repository root, run this command with Python 3.12. The script uses only the standard library and the [eight synthetic rows](examples/community/revenue-review/revenue.csv). It runs without a Bowra server, model or executor.
+
+```sh
+python3 examples/community/revenue-review/calculate.py
+```
+
+Look for `South / Direct` under `segment_net_revenue_change_usd`. Net revenue fell from $29,000 to $24,000. Gross sales fell $3,600 and refunds rose $1,400. [Compare the expected results](examples/community/revenue-review/expected-results.md) or [check the spreadsheet formulas](https://bowra.ai/examples/revenue-change/#spreadsheet-audit). These rows cannot tell you why customers requested refunds.
+
+If this example helped, star Bowra to find it again. If your numbers differ, share the row and formula from the synthetic file in [Discussions](https://github.com/Bowra/Bowra/discussions).
+
 ## Get started
 
 > [!NOTE]
@@ -84,8 +103,8 @@ Each pack includes synthetic inputs, a task you can adapt, and concrete criteria
 
 | Example                                                                          | Start with                                                                 | Look for                                                                           |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [Compare supplier proposals](examples/community/supplier-review/README.md)       | Three proposals with different prices, delivery terms, and exceptions      | A document matrix with source-backed answers and explicit missing information      |
 | [Explain a revenue change](examples/community/revenue-review/README.md)          | A small CSV and shared metric definitions                                  | Reproducible totals, an explanation by region and channel, and a reviewable report |
+| [Compare supplier proposals](examples/community/supplier-review/README.md)       | Three proposals with different prices, delivery terms, and exceptions      | A document matrix with source-backed answers and explicit missing information      |
 | [Maintain an Agent through CI/CD](examples/community/agent-automation/README.md) | An Agent owner, a scoped automation grant, and an enabled version workflow | Proposal → owner review → candidate evaluation → owner release                     |
 
 <details>
