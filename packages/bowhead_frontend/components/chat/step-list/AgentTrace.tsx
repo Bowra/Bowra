@@ -41,6 +41,7 @@ import { StepFailureDetail } from "./StepFailureDetail";
 import { ErrorDiagnosticsDisclosure } from "@/components/error-notice";
 import { isInternalCloseoutStep } from "./step-view";
 import { Step } from "./Step";
+import { stepDisplayName } from "./step-name";
 import {
   buildAgentGrouping,
   stepStateToStatus,
@@ -559,6 +560,7 @@ function StepFromView({ s, agentName }: StepFromViewProps) {
       <Step
         stepId={s.stepId}
         toolName={stepDisplayToolName(s.stepType, s.toolName)}
+        fallbackName={s.toolName ? undefined : stepDisplayName(s)}
         label={s.label}
         summary={waitingSummary ?? deriveRightSummary(s, tChat)}
         time={s.state === "done" ? s.durationText : undefined}

@@ -41,44 +41,6 @@
 .personal-mcp-connections-list {
   display: grid;
 }
-.personal-mcp-list-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-}
-.personal-mcp-list-actions > span {
-  min-width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  color: var(--c-accent);
-  background: var(--c-accent-tint);
-  border-radius: 999px;
-  font-size: 0.6875rem;
-  font-weight: 700;
-}
-.personal-mcp-panel .personal-mcp-add-connection {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 6px 10px;
-  color: var(--c-accent-ink);
-  background: var(--c-accent);
-  border-color: var(--c-accent);
-  font-size: 0.75rem;
-  font-weight: 650;
-}
-.personal-mcp-panel .personal-mcp-add-connection:hover:not(:disabled) {
-  background: var(--c-accent-hover);
-}
-.personal-mcp-add-connection > span {
-  font-size: 1rem;
-  font-weight: 400;
-  line-height: 1;
-}
 .personal-mcp-connection-stack {
   display: grid;
   gap: 12px;
@@ -232,22 +194,6 @@
   color: var(--c-warn-ink);
   background: var(--c-warn-soft);
   border-color: color-mix(in srgb, var(--c-warn) 28%, var(--c-line));
-}
-.personal-mcp-panel .personal-mcp-connection-enable {
-  color: var(--c-pos-ink);
-  background: var(--c-pos-soft);
-  border-color: color-mix(in srgb, var(--c-pos) 32%, var(--c-line));
-}
-.personal-mcp-panel .personal-mcp-connection-enable:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--c-pos) 20%, var(--c-pos-soft));
-}
-.personal-mcp-panel .personal-mcp-connection-disable {
-  color: var(--c-warn-ink);
-  background: var(--c-warn-soft);
-  border-color: color-mix(in srgb, var(--c-warn) 32%, var(--c-line));
-}
-.personal-mcp-panel .personal-mcp-connection-disable:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--c-warn) 20%, var(--c-warn-soft));
 }
 .personal-mcp-panel ul {
   display: grid;
@@ -628,73 +574,9 @@
   border: var(--border-w, 1px) solid color-mix(in srgb, var(--c-accent) 14%, var(--c-line));
   border-radius: var(--radius-2xl);
 }
-.personal-mcp-connection-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-top: 4px;
-}
-.personal-mcp-tool-selection-actions {
-  display: flex;
-  padding-top: 4px;
-}
-.personal-mcp-tool-selection-actions .personal-mcp-connection-save {
-  color: var(--c-accent-ink);
-  background: var(--c-accent);
-  border-color: var(--c-accent);
-}
-.personal-mcp-tool-selection-actions
-  .personal-mcp-connection-save:hover:not(:disabled) {
-  background: var(--c-accent-hover);
-}
-/* A connection waiting for sign-in: signing in is the next step. */
-.personal-mcp-connection-actions .personal-mcp-connection-sign-in {
-  color: var(--c-accent-ink);
-  background: var(--c-accent);
-  border-color: var(--c-accent);
-}
-.personal-mcp-connection-actions
-  .personal-mcp-connection-sign-in:hover:not(:disabled) {
-  background: var(--c-accent-hover);
-}
-.personal-mcp-connection-actions button {
-  min-height: 36px;
-  padding: 6px 12px;
-}
-.personal-mcp-connection-actions .personal-mcp-connection-edit {
-  color: var(--c-accent);
-  background: var(--c-accent-tint);
-  border-color: color-mix(in srgb, var(--c-accent) 28%, var(--c-line));
-}
-.personal-mcp-connection-actions
-  .personal-mcp-connection-edit:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--c-accent) 18%, var(--c-surface));
-}
-.personal-mcp-connection-actions .personal-mcp-connection-delete {
-  margin-left: auto;
-  color: var(--c-err);
-  border-color: color-mix(in srgb, var(--c-err) 35%, var(--c-line));
-}
-.personal-mcp-connection-actions
-  .personal-mcp-connection-delete:hover:not(:disabled) {
-  background: var(--c-err-soft);
-}
 @media (max-width: 560px) {
   .personal-mcp-tabs {
     overflow-x: auto;
-  }
-  .personal-mcp-connection-actions {
-    align-items: stretch;
-  }
-  .personal-mcp-connection-actions button {
-    flex: 1 1 140px;
-  }
-  .personal-mcp-tool-selection-actions button {
-    width: 100%;
-  }
-  .personal-mcp-connection-actions .personal-mcp-connection-delete {
-    margin-left: 0;
   }
   .personal-mcp-server > header {
     align-items: flex-start;

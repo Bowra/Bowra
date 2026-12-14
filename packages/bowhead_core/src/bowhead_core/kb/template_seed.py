@@ -49,62 +49,81 @@ class TemplateSeedResult:
 
 
 # Sync frontend new-matrix-flow.TEMPLATES (key → user-facing name fixed by design brief).
+# The stored name, description and column text stay as written here: they are the seed's
+# identity in existing Spaces (kb/seed_copy.py). ``key`` values are stable display keys: the
+# interface words an unedited seed from the ``kb_seed.template.<key>`` frontend messages.
+# Changing stored text here would leave rows seeded earlier unrecognized; add a new key instead.
 TEMPLATE_SEEDS: tuple[dict[str, Any], ...] = (
     {
+        "key": "contract_review",
         "name": "合同审阅",
         "description": "内置模板：供应商合同批量审阅（供应商/金额/日期/付款/竞业条款）",
         "columns": [
-            {"name": "供应商名称", "type": "string", "question": "合同的供应商/乙方名称是什么？"},
-            {"name": "合同金额", "type": "currency", "question": "合同总金额是多少？"},
-            {"name": "签约日期", "type": "date", "question": "合同的签署日期是哪天？"},
-            {"name": "到期日期", "type": "date", "question": "合同的到期/终止日期是哪天？"},
-            {"name": "付款方式", "type": "string", "question": "合同约定的付款方式是什么？"},
-            {"name": "是否含竞业限制条款", "type": "question", "question": "合同是否包含竞业限制/排他条款？具体如何约定？"},
+            {"key": "supplier_name", "name": "供应商名称", "type": "string", "question": "合同的供应商/乙方名称是什么？"},
+            {"key": "contract_amount", "name": "合同金额", "type": "currency", "question": "合同总金额是多少？"},
+            {"key": "signing_date", "name": "签约日期", "type": "date", "question": "合同的签署日期是哪天？"},
+            {"key": "expiry_date", "name": "到期日期", "type": "date", "question": "合同的到期/终止日期是哪天？"},
+            {"key": "payment_terms", "name": "付款方式", "type": "string", "question": "合同约定的付款方式是什么？"},
+            {
+                "key": "non_compete_clause",
+                "name": "是否含竞业限制条款",
+                "type": "question",
+                "question": "合同是否包含竞业限制/排他条款？具体如何约定？",
+            },
         ],
     },
     {
+        "key": "bank_statement_reconciliation",
         "name": "银行流水核对",
         "description": "内置模板：银行流水逐笔核对（对手/金额/日期/摘要/异常）",
         "columns": [
-            {"name": "交易对手", "type": "string", "question": "这笔流水的交易对手是谁？"},
-            {"name": "金额", "type": "currency", "question": "交易金额是多少？"},
-            {"name": "交易日期", "type": "date", "question": "交易日期是哪天？"},
-            {"name": "摘要", "type": "question", "question": "这笔交易的摘要/用途是什么？"},
-            {"name": "异常备注", "type": "question", "question": "这笔交易有无异常之处？"},
+            {"key": "counterparty", "name": "交易对手", "type": "string", "question": "这笔流水的交易对手是谁？"},
+            {"key": "amount", "name": "金额", "type": "currency", "question": "交易金额是多少？"},
+            {"key": "transaction_date", "name": "交易日期", "type": "date", "question": "交易日期是哪天？"},
+            {"key": "memo", "name": "摘要", "type": "question", "question": "这笔交易的摘要/用途是什么？"},
+            {"key": "exception_note", "name": "异常备注", "type": "question", "question": "这笔交易有无异常之处？"},
         ],
     },
     {
+        "key": "invoice_register",
         "name": "发票台账",
         "description": "内置模板：发票台账（销售方/金额/税额/日期/号码）",
         "columns": [
-            {"name": "销售方", "type": "string", "question": "发票的销售方名称是什么？"},
-            {"name": "金额", "type": "currency", "question": "发票金额（不含税）是多少？"},
-            {"name": "税额", "type": "currency", "question": "发票税额是多少？"},
-            {"name": "开票日期", "type": "date", "question": "开票日期是哪天？"},
-            {"name": "发票号码", "type": "string", "question": "发票号码是什么？"},
+            {"key": "seller", "name": "销售方", "type": "string", "question": "发票的销售方名称是什么？"},
+            {"key": "amount", "name": "金额", "type": "currency", "question": "发票金额（不含税）是多少？"},
+            {"key": "tax_amount", "name": "税额", "type": "currency", "question": "发票税额是多少？"},
+            {"key": "invoice_date", "name": "开票日期", "type": "date", "question": "开票日期是哪天？"},
+            {"key": "invoice_number", "name": "发票号码", "type": "string", "question": "发票号码是什么？"},
         ],
     },
     {
+        "key": "competitor_coverage_analysis",
         "name": "竞品报道分析",
         "description": "内置模板：竞品报道/评测分析（竞品/渠道/主张/价格/倾向/引语）",
         "columns": [
-            {"name": "竞品名称", "type": "string", "question": "这篇材料涉及的竞品/公司名称是什么？"},
-            {"name": "发布渠道", "type": "string", "question": "这篇材料的发布渠道/媒体是什么？"},
-            {"name": "核心主张", "type": "question", "question": "竞品的核心主张/卖点是什么？"},
-            {"name": "提到的价格", "type": "string", "question": "材料中提到的价格/定价信息是什么？"},
-            {"name": "情感倾向", "type": "string", "question": "这篇材料对竞品的情感倾向（正面/中性/负面）是什么？"},
-            {"name": "典型引语", "type": "question", "question": "材料中最有代表性的一句原话引语是什么？"},
+            {"key": "competitor_name", "name": "竞品名称", "type": "string", "question": "这篇材料涉及的竞品/公司名称是什么？"},
+            {"key": "channel", "name": "发布渠道", "type": "string", "question": "这篇材料的发布渠道/媒体是什么？"},
+            {"key": "core_claim", "name": "核心主张", "type": "question", "question": "竞品的核心主张/卖点是什么？"},
+            {"key": "mentioned_price", "name": "提到的价格", "type": "string", "question": "材料中提到的价格/定价信息是什么？"},
+            {
+                "key": "sentiment",
+                "name": "情感倾向",
+                "type": "string",
+                "question": "这篇材料对竞品的情感倾向（正面/中性/负面）是什么？",
+            },
+            {"key": "representative_quote", "name": "典型引语", "type": "question", "question": "材料中最有代表性的一句原话引语是什么？"},
         ],
     },
     {
+        "key": "user_interview_synthesis",
         "name": "用户访谈提炼",
         "description": "内置模板：用户访谈纪要提炼（角色/痛点/诉求/倾向/引语）",
         "columns": [
-            {"name": "受访者角色", "type": "string", "question": "受访者的角色/职位是什么？"},
-            {"name": "核心痛点", "type": "question", "question": "受访者表达的核心痛点是什么？"},
-            {"name": "功能诉求", "type": "question", "question": "受访者提出了哪些功能诉求？"},
-            {"name": "情感倾向", "type": "string", "question": "受访者的整体情感倾向是什么？"},
-            {"name": "典型引语", "type": "question", "question": "访谈中最有代表性的一句原话是什么？"},
+            {"key": "interviewee_role", "name": "受访者角色", "type": "string", "question": "受访者的角色/职位是什么？"},
+            {"key": "core_pain_point", "name": "核心痛点", "type": "question", "question": "受访者表达的核心痛点是什么？"},
+            {"key": "feature_requests", "name": "功能诉求", "type": "question", "question": "受访者提出了哪些功能诉求？"},
+            {"key": "sentiment", "name": "情感倾向", "type": "string", "question": "受访者的整体情感倾向是什么？"},
+            {"key": "representative_quote", "name": "典型引语", "type": "question", "question": "访谈中最有代表性的一句原话是什么？"},
         ],
     },
 )

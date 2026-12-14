@@ -580,6 +580,7 @@ class ResultsArtifactSnapshot:
     high_water_artifact_id: str | None
     membership_cutoff_at: str | None = None
     presentation_high_water: int | None = None
+    delivered_roots: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if (self.high_water_created_at is None) != (self.high_water_artifact_id is None):
@@ -596,6 +597,7 @@ class ResultsArtifactEntry:
     # Files listed under the same title in the same group: this entry's place by first appearance, and how many.
     duplicate_ordinal: int = 1
     duplicate_count: int = 1
+    delivered: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -3773,10 +3775,12 @@ class ArtifactStore:
             kind: object,
             producer_kind: object,
             query: object,
+            primary_rank: int,
         ) -> int:
             rank = artifact_search_rank(
                 _artifact(filename, mime, source, kind, producer_kind),
                 str(query or ""),
+                delivered=primary_rank == 0,
             )
             return 99 if rank is None else rank
 
@@ -3794,7 +3798,7 @@ class ArtifactStore:
 
         await db.create_function(
             "bowhead_results_search_rank",
-            6,
+            7,
             _search_rank,
             deterministic=True,
         )
@@ -4075,18 +4079,23 @@ class ArtifactStore:
             ensure_ascii=True,
             separators=(",", ":"),
         )
-        projection_sql = """
+        primary_rank = "bowhead_results_primary_rank(filename,mime,source,kind,producer_kind)"
+        secondary_rank = "bowhead_results_secondary_rank(filename,mime,source,kind,producer_kind)"
+        if snapshot.delivered_roots is not None:
+            primary_rank = "CASE WHEN lineage_root IN (SELECT value FROM json_each((SELECT roots FROM deliveries))) THEN 0 ELSE 1 END"
+            secondary_rank = f"CASE WHEN ({primary_rank})=0 THEN 0 ELSE {secondary_rank} END"
+        projection_sql = f"""
         MIN(
-          bowhead_results_search_rank(filename,mime,source,kind,producer_kind,?),
+          bowhead_results_search_rank(filename,mime,source,kind,producer_kind,?,{primary_rank}),
           CASE WHEN id IN (SELECT artifact_id FROM relation_search_ids)
                THEN 4 ELSE 99 END
         ) AS search_rank,
-        bowhead_results_primary_rank(filename,mime,source,kind,producer_kind) AS filter_primary_rank,
-        bowhead_results_secondary_rank(filename,mime,source,kind,producer_kind) AS filter_secondary_rank,
-        CASE WHEN ? <> '' THEN 0 ELSE bowhead_results_primary_rank(filename,mime,source,kind,producer_kind) END AS primary_rank,
+        {primary_rank} AS filter_primary_rank,
+        {secondary_rank} AS filter_secondary_rank,
+        CASE WHEN ? <> '' THEN 0 ELSE {primary_rank} END AS primary_rank,
         CASE WHEN ? <> '' THEN 0 ELSE bowhead_results_main_rank(filename,mime,source,kind,producer_kind) END AS main_rank,
         CASE WHEN id IN (SELECT artifact_id FROM direct_report_ids) THEN 0 ELSE 1 END AS direct_rank,
-        CASE WHEN ? <> '' THEN 0 ELSE bowhead_results_secondary_rank(filename,mime,source,kind,producer_kind) END AS secondary_rank,
+        CASE WHEN ? <> '' THEN 0 ELSE {secondary_rank} END AS secondary_rank,
         'artifact:' || lineage_root AS stable_key
         """
         facetable_where = ["search_rank < 99"]
@@ -4116,6 +4125,7 @@ class ArtifactStore:
         base_sql = (
             scope_sql
             + f"""
+        , deliveries(roots) AS (SELECT ?)
         , direct_report_ids AS (
             SELECT DISTINCT CAST(value AS TEXT) AS artifact_id
             FROM json_each(?)
@@ -4162,6 +4172,7 @@ class ArtifactStore:
         )
         base_params: list[object] = [
             *scope_params,
+            json.dumps(snapshot.delivered_roots or ()),
             direct_ids_json,
             relation_search_ids_json,
             *owner_params,
@@ -4283,6 +4294,7 @@ class ArtifactStore:
         entries = tuple(
             ResultsArtifactEntry(
                 artifact=_row_to_artifact(row),
+                delivered=int(row["filter_primary_rank"]) == 0 if snapshot.delivered_roots is not None else None,
                 position=int(row["result_position"]),
                 sort_tuple=(
                     int(row["search_rank"]),
@@ -4414,9 +4426,15 @@ class ArtifactStore:
             filters.append("0")
         elif secondary == "input":
             filters.append("primary_rank = 1 AND secondary_rank = 2")
+        primary_rank = "bowhead_results_primary_rank(a.filename,a.mime,a.source,a.kind,a.producer_kind)"
+        secondary_rank = "bowhead_results_secondary_rank(a.filename,a.mime,a.source,a.kind,a.producer_kind)"
+        if snapshot.delivered_roots is not None:
+            primary_rank = f"CASE WHEN {lineage_expr} IN (SELECT value FROM json_each((SELECT roots FROM deliveries))) THEN 0 ELSE 1 END"
+            secondary_rank = f"CASE WHEN ({primary_rank})=0 THEN 0 ELSE {secondary_rank} END"
         sql = (
             scope_sql
             + f"""
+        , deliveries(roots) AS (SELECT ?)
         , direct_report_ids AS (
             SELECT DISTINCT CAST(value AS TEXT) AS artifact_id
             FROM json_each(?)
@@ -4432,17 +4450,13 @@ class ArtifactStore:
               {lineage_expr} AS lineage_root,
               MIN(
                 bowhead_results_search_rank(
-                  a.filename,a.mime,a.source,a.kind,a.producer_kind,?
+                  a.filename,a.mime,a.source,a.kind,a.producer_kind,?,{primary_rank}
                 ),
                 CASE WHEN a.id IN (SELECT artifact_id FROM relation_search_ids)
                      THEN 4 ELSE 99 END
               ) AS search_rank,
-              bowhead_results_primary_rank(
-                a.filename,a.mime,a.source,a.kind,a.producer_kind
-              ) AS primary_rank,
-              bowhead_results_secondary_rank(
-                a.filename,a.mime,a.source,a.kind,a.producer_kind
-              ) AS secondary_rank,
+              {primary_rank} AS primary_rank,
+              {secondary_rank} AS secondary_rank,
               CASE WHEN a.id IN (SELECT artifact_id FROM direct_report_ids)
                    THEN 0 ELSE 1 END AS direct_rank
             FROM artifacts a
@@ -4459,6 +4473,7 @@ class ArtifactStore:
         )
         params: list[object] = [
             *scope_params,
+            json.dumps(snapshot.delivered_roots or ()),
             direct_ids_json,
             relation_search_ids_json,
             normalized_query,
@@ -4811,6 +4826,8 @@ class ArtifactStore:
     PRUNE_PAUSE_HOLD: ClassVar[timedelta] = timedelta(hours=24)
     #: A question answered or an approval decided this recently is still starting its Turn again.
     PRUNE_RESUME_HOLD: ClassVar[timedelta] = timedelta(hours=1)
+    #: Chat dispatch states whose worker may still be running (the other states are terminal and failed).
+    PRUNE_OPEN_DISPATCH_STATES: ClassVar[tuple[str, ...]] = ("claimed", "spawned", "drain_pending")
 
     async def _session_turn_active_sql(self, db: aiosqlite.Connection, alias: str) -> tuple[str, tuple[str, ...]]:
         """SQL true when the session of artifact row ``alias`` (``version_session_sql``) has a Turn that holds pruning.
@@ -4820,6 +4837,13 @@ class ArtifactStore:
         task questions stay unanswered past 24 hours), or one was answered or decided within
         ``PRUNE_RESUME_HOLD``. Turns left paused after their questions expired or were dismissed stop
         holding it; on 116, 252 sessions kept such a Turn from months earlier.
+
+        A Turn whose worker is still finishing holds it too. The Turn's status reads completed before
+        its worker has published its history, and that publication checks the files again: on 116
+        (1.8.69) pruning removed v1 in that gap, the publication failed and the Turn went unbilled.
+        The chat dispatch stays open, with its lease renewed, until the worker has finished. Only a
+        live lease holds, so a dispatch left open by a stopped process stops holding once its lease
+        runs out; ``julianday`` compares the stored ISO time with its offset, not its text.
         """
         now = datetime.now(UTC)
         pause_cutoff = (now - self.PRUNE_PAUSE_HOLD).isoformat(timespec="seconds")
@@ -4836,15 +4860,21 @@ class ArtifactStore:
             continuable.append("EXISTS (SELECT 1 FROM approvals p WHERE p.turn_id = active.id AND (p.status = 'pending' OR p.decided_at > ?))")
             params.append(resume_cutoff)
         session_sql = version_session_sql(alias, pins=await _session_pins_visible(db))
-        return (
+        holds = [
             f"EXISTS (SELECT 1 FROM turns active WHERE active.session_id = {session_sql} "  # noqa: S608 — fixed fragments
             f"AND (active.status = 'running' OR (active.status IN ({','.join('?' for _ in paused)}) "
-            f"AND ({' OR '.join(continuable)}))))",
-            tuple(params),
-        )
+            f"AND ({' OR '.join(continuable)}))))"
+        ]
+        if await readable_table_exists(db, "chat_turn_spawn_dispatch"):
+            holds.append(
+                f"EXISTS (SELECT 1 FROM chat_turn_spawn_dispatch dispatch WHERE dispatch.session_id = {session_sql} "  # noqa: S608 — fixed fragments
+                f"AND dispatch.state IN ({', '.join(repr(state) for state in self.PRUNE_OPEN_DISPATCH_STATES)}) "
+                "AND julianday(dispatch.lease_expires_at) > julianday('now'))"
+            )
+        return f"({' OR '.join(holds)})", tuple(params)
 
     async def version_prune_deferred(self, lineage_root: str) -> bool:
-        """Whether pruning ``lineage_root`` waits: a Turn of its session is running or can still continue.
+        """Whether pruning ``lineage_root`` waits: a Turn of its session is running, still finishing, or can still continue.
 
         Such a Turn listed the session's files when it started and checks that list again
         when it publishes its history or resumes; pruning a listed version under it fails
@@ -4945,8 +4975,9 @@ class ArtifactStore:
         - A share grant names one version and covers the whole file (R5). Pruning the version
           that holds it would let the 30-day purge remove the row the grant resolves through,
           and recipients would silently lose the file.
-        - Deferred: no version is pruned while a Turn of the file's session is running or
-          paused and still able to continue (``version_prune_deferred``); a later run prunes it.
+        - Deferred: no version is pruned while a Turn of the file's session is running, still
+          finishing after its status settled, or paused and still able to continue
+          (``version_prune_deferred``); a later run prunes it.
         """
         from bowhead_core.artifact_purge import SNAPSHOT_PIN_SQL
         from bowhead_core.artifact_references import active_reference_sql

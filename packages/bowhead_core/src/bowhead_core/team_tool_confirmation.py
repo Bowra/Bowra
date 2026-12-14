@@ -145,7 +145,15 @@ class TeamToolConfirmations(DeliveryConfirmations):
         )
 
     def pending(self, owner_user_id: str) -> list[dict[str, Any]]:
-        return [{key: value for key, value in item.items() if key not in _INTERNAL_FIELDS} for item in super().pending(owner_user_id)]
+        from bowhead_core.agents.prompts.peer_block import description_for_display
+
+        items = []
+        for item in super().pending(owner_user_id):
+            public = {key: value for key, value in item.items() if key not in _INTERNAL_FIELDS}
+            # A description the filter hid is a flag; the card words it in the interface language.
+            public["description"], public["description_hidden"] = description_for_display(public.get("description"))
+            items.append(public)
+        return items
 
     def approve_for_session(self, owner_user_id: str, confirmation_id: str) -> bool:
         """Approve this call and allow the same tool definition for the rest of its session."""

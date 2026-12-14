@@ -60,7 +60,7 @@ describe("AgentPageFrame", () => {
 
   it("no longer sends owners to the former built-in Agents page when the Agent catalog is unavailable", async () => {
     useAuthSession.mockReturnValue({
-      me: { team_role: "owner", capabilities: { subagent_management_v2: false, subagent_creator: true } },
+      me: { team_role: "owner", capabilities: { subagent_management_v2: false } },
     });
 
     render(<AgentPageFrame><p>marketplace</p></AgentPageFrame>);
@@ -155,7 +155,7 @@ describe("AgentPageFrame", () => {
   });
 
   it.each(["marketplace", "charts"] as const)("moves Agent overview and built-in configuration into the %s header ⋯ for owners", async (page) => {
-    useAuthSession.mockReturnValue({ status: "authenticated", me: { team_role: "owner", capabilities: { subagent_management_v2: true, subagent_creator: true } } });
+    useAuthSession.mockReturnValue({ status: "authenticated", me: { team_role: "owner", capabilities: { subagent_management_v2: true } } });
     render(<AgentPageFrame page={page}><AgentPageHeader page={page} canCreate={false} description="d" /></AgentPageFrame>);
 
     expect(screen.queryByRole("link", { name: "create_agent" })).toBeNull();
@@ -175,7 +175,7 @@ describe("AgentPageFrame", () => {
 
   it("leaves built-in configuration out of My Agents' ⋯, where 内置智能体 is a tab", async () => {
     window.history.replaceState(null, "", "/agents/manage/team/");
-    useAuthSession.mockReturnValue({ status: "authenticated", me: { team_role: "owner", capabilities: { subagent_management_v2: true, subagent_creator: true } } });
+    useAuthSession.mockReturnValue({ status: "authenticated", me: { team_role: "owner", capabilities: { subagent_management_v2: true } } });
     render(<AgentPageFrame page="manage"><AgentPageHeader page="manage" canCreate={false} description="d" /></AgentPageFrame>);
 
     for (const trigger of screen.getAllByRole("button", { name: "more_actions" })) {

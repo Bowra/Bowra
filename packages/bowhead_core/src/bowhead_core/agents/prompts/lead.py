@@ -191,7 +191,7 @@ Whenever the answer mentions the data scope, use the actual source name in the o
 # as the very first content of every turn. Scanner strips both markers and
 # emits the headline as SSE event for the FE turn header.
 _HEADLINE_FIRST = """<headline_first_rule>
-The very first line MUST be `<headline>a lead-in of ≤30 Chinese characters (about ≤12 English words)</headline>` (right after the response_kind marker); only then plan / narrative / tool_call. Write it in the output language. Example shapes: 「<月份><指标>对比同期」 / "<metric> for <month> vs. the same period last year". No empty verb-only filler ("查询数据" / "分析中" / "Querying data"). No headline = a blank UI header; it is required.
+The very first line MUST be `<headline>a lead-in of about ≤12 English words (≤30 Chinese characters)</headline>` (right after the response_kind marker); only then plan / narrative / tool_call. Write it in the output language. Example shapes: "<metric> for <month> vs. the same period last year" / 「<月份><指标>对比同期」. No empty verb-only filler ("Querying data" / "Analyzing" / 「查询数据」 / 「分析中」). No headline = a blank UI header; it is required.
 </headline_first_rule>"""
 
 # Sprint chat-v4 W3W4-rewrite (Option A) — slot-optional rule retained.

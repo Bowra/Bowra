@@ -30,6 +30,12 @@ describe("step facts", () => {
     expect(inLocale("zh-CN", () => stepFactsSummary(readStepFacts({ v: 1, kind: "attachment_read", chars_read: 120, truncated: false })))).toBe("已读取");
   });
 
+  it("names an attachment read stored before step facts by its step type", () => {
+    expect(inLocale("en-US", () => stepFactsHeader(null, "parse"))).toBe("Read attachment");
+    expect(inLocale("zh-CN", () => stepFactsHeader(null, "parse"))).toBe("读取附件");
+    expect(stepFactsHeader(null, "tool_run")).toBeNull();
+  });
+
   it("names chart kinds with the interface's chart names instead of codes", () => {
     const added = readStepFacts({ v: 1, kind: "canvas_added", section_kind: "hbar" });
     expect(inLocale("zh-CN", () => stepFactsSummary(added))).toBe("已添加 · 横向柱状");
@@ -80,6 +86,74 @@ describe("step facts", () => {
     ]) {
       expect(readStepFacts(broken)).toBeNull();
     }
+  });
+
+  it("says what the Turn's model gets for an image, never the parser's note for the model", () => {
+    const image = (image_input?: string) =>
+      readStepFacts({ v: 1, kind: "attachment_read", content_kind: "image", ...(image_input ? { image_input } : {}) });
+    expect(inLocale("en-US", () => stepFactsSummary(image("model_reads")))).toBe("Image · read by the model");
+    expect(inLocale("en-US", () => stepFactsSummary(image("model_without_image_input")))).toBe("Image · sent to a model not marked as reading images");
+    expect(inLocale("en-US", () => stepFactsSummary(image("format_unsupported")))).toBe("Image · this format isn’t sent to the model");
+    expect(inLocale("zh-CN", () => stepFactsSummary(image("model_reads")))).toBe("图片 · 已交给模型读取");
+    expect(inLocale("zh-CN", () => stepFactsSummary(image("model_without_image_input")))).toBe("图片 · 已发给模型，但该模型未标注可读图片");
+    expect(inLocale("de-DE", () => stepFactsSummary(image("model_reads")))).toBe("Bild · vom Modell gelesen");
+    // Unknown capability or a newer code: the row names the content only.
+    expect(inLocale("en-US", () => stepFactsSummary(image()))).toBe("Image");
+    expect(inLocale("zh-CN", () => stepFactsSummary(image("future_code")))).toBe("图片");
+  });
+
+  it("formats a queried value with the interface language's number words", () => {
+    const revenue = readStepFacts({ v: 1, kind: "query_value", column: "营业额", value: 5955000000, unit: "CNY" });
+    expect(inLocale("en-US", () => stepFactsSummary(revenue))).toBe("1 query · 1 ok · 营业额: 5.96B CNY");
+    expect(inLocale("zh-CN", () => stepFactsSummary(revenue))).toBe("1 查询 · 1 成功 · 营业额: 59.55亿 CNY");
+    const units = readStepFacts({ v: 1, kind: "query_value", column: "Units", value: 123456 });
+    expect(inLocale("en-US", () => stepFactsSummary(units))).toBe("1 query · 1 ok · Units: 123.46K");
+    expect(inLocale("zh-CN", () => stepFactsSummary(units))).toBe("1 查询 · 1 成功 · Units: 12.35万");
+    const share = readStepFacts({ v: 1, kind: "query_value", column: "share", value: 0.123, ratio: true });
+    expect(inLocale("en-US", () => stepFactsSummary(share))).toBe("1 query · 1 ok · share: 12.3%");
+    const small = readStepFacts({ v: 1, kind: "query_value", column: "avg", value: 12.345 });
+    expect(inLocale("en-US", () => stepFactsSummary(small))).toBe("1 query · 1 ok · avg: 12.35");
+    // A text value is data and stays as it is.
+    expect(inLocale("en-US", () => stepFactsSummary(readStepFacts({ v: 1, kind: "query_value", column: "品牌", value: "周大福" })))).toBe(
+      "1 query · 1 ok · 品牌: 周大福",
+    );
+    for (const broken of [
+      { v: 1, kind: "query_value", value: 1 },
+      { v: 1, kind: "query_value", column: "a", value: null },
+      { v: 1, kind: "query_rows", rows: -1 },
+    ]) {
+      expect(readStepFacts(broken)).toBeNull();
+    }
+  });
+
+  it("words a batched query's row count", () => {
+    const rows = readStepFacts({ v: 1, kind: "query_rows", rows: 1234 });
+    expect(inLocale("en-US", () => stepFactsSummary(rows))).toBe("1,234 rows");
+    expect(inLocale("en-US", () => stepFactsSummary(readStepFacts({ v: 1, kind: "query_rows", rows: 1 })))).toBe("1 row");
+    expect(inLocale("zh-CN", () => stepFactsSummary(rows))).toBe("1,234 行");
+    expect(inLocale("fr-FR", () => stepFactsSummary(readStepFacts({ v: 1, kind: "query_rows", rows: 3 })))).toBe("3 lignes");
+  });
+
+  it("words a query batch's counts in the interface language", () => {
+    const batch = readStepFacts({ v: 1, kind: "query_batch", queries: 3, succeeded: 2, failed: 1, rows: 1234 });
+    expect(inLocale("en-US", () => stepFactsSummary(batch))).toBe("3 queries · 2 ok · 1 failed · 1,234 rows");
+    expect(inLocale("zh-CN", () => stepFactsSummary(batch))).toBe("3 查询 · 2 成功 · 1 出错 · 1,234 行");
+    const empty = readStepFacts({ v: 1, kind: "query_batch", queries: 1, succeeded: 1, no_data: true });
+    expect(inLocale("en-US", () => stepFactsSummary(empty))).toBe("1 query · 1 ok · no data");
+    expect(inLocale("zh-CN", () => stepFactsSummary(empty))).toBe("1 查询 · 1 成功 · 无数据");
+    expect(inLocale("de-DE", () => stepFactsSummary(readStepFacts({ v: 1, kind: "query_batch", queries: 1, succeeded: 1, empty_row: true }))))
+      .toBe("1 Abfrage · 1 erfolgreich · leere Zeile");
+    expect(readStepFacts({ v: 1, kind: "query_batch", queries: "3", succeeded: 2 })).toBeNull();
+  });
+
+  it("words a helper result the runtime sent back, never its text for the model", () => {
+    const format = readStepFacts({ v: 1, kind: "return_sent_back", reason: "return_format_invalid" });
+    const bare = readStepFacts({ v: 1, kind: "return_sent_back" });
+    const unknown = readStepFacts({ v: 1, kind: "return_sent_back", reason: "newer_reason" });
+    expect(inLocale("en-US", () => stepFactsSummary(format))).toBe("Returned content had an invalid format, revising");
+    expect(inLocale("zh-CN", () => stepFactsSummary(format))).toBe("返回内容格式不合法，正在重新整理");
+    expect(inLocale("en-US", () => stepFactsSummary(bare))).toBe("Result sent back");
+    expect(inLocale("zh-CN", () => stepFactsSummary(unknown))).toBe("结果被退回");
   });
 
   it("falls back to stored text for anything it does not recognise", () => {

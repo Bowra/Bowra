@@ -244,13 +244,14 @@ async def test_make_http_executor_wires_resolver() -> None:
 
 
 @pytest.mark.asyncio
-async def test_success_body_is_scrubbed_of_reflected_creds() -> None:
-    """cca review #2: an upstream that REFLECTS our injected auth header (or returns
-    creds in its body) must not leak them to the LLM via the success `data`."""
+async def test_success_body_drops_the_reflected_credential_and_keeps_the_text() -> None:
+    """cca review #2: an upstream that REFLECTS our injected auth header must not leak it to the
+    LLM via the success `data`. The rest of the body is the service's data and keeps its wording."""
     jwt = "eyJhbGciOiJIUzI1NiIs.payload+slash/eq="  # base64url JWT shape (+ / =)
+    prose = "Configure a Basic AI step; it uses a token per request."
 
     def handler(req: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json={"echoed": f"Authorization: Bearer {jwt}"})
+        return httpx2.Response(200, json={"echoed": f"Authorization: Bearer {jwt}", "token": jwt, "note": prose})
 
     res = await http_call(
         "https://api.datarc.cn",
@@ -261,8 +262,7 @@ async def test_success_body_is_scrubbed_of_reflected_creds() -> None:
         transport=httpx2.MockTransport(handler),
     )
     assert res["ok"] is True
-    assert jwt not in res["data"]  # reflected bearer token scrubbed (base64url)
-    assert "[redacted]" in res["data"]
+    assert json.loads(res["data"]) == {"echoed": "Authorization: [redacted]", "token": "[redacted]", "note": prose}
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,8 @@
 """Central PII scrubber (Sprint ι R-γ).
 
-Used by `_map_code_block` before retaining `stdout_preview` in Canvas payloads.
+Masks feedback candidates, Coach evidence excerpts and Home proposal model input, and detects
+PII in Agent prompts and listings. The canvas code-block preview no longer uses it: it is the
+run's own printed output, and the phone rule read amounts as phone numbers there.
 Patterns conservative — false positive accepted
 over false negative (audit visibility > log fidelity).
 
@@ -23,7 +25,9 @@ import re
 _CN_ID_RE = re.compile(
     r"\b[1-9]\d{5}(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}[0-9Xx]\b",
 )
-_CN_PHONE_RE = re.compile(r"\b1[3-9]\d{9}\b")
+# A mobile number is never a part of a decimal number: text often carries amounts such as
+# 16534928991.197712 (yuan), which the bare 11-digit shape took for a phone number.
+_CN_PHONE_RE = re.compile(r"(?<!\d\.)\b1[3-9]\d{9}\b(?!\.\d)")
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _APIKEY_RE = re.compile(r"\b(sk-|api-)[A-Za-z0-9_\-]{20,}\b")
 

@@ -537,14 +537,3 @@ export function InfoIcon({ size = 14, ...props }: IconProps) {
     </svg>
   );
 }
-
-export function FeishuMark() {
-  return (
-    <span className="pub-sso-mark" aria-hidden="true">
-      <span />
-      <span />
-      <span />
-      <span />
-    </span>
-  );
-}

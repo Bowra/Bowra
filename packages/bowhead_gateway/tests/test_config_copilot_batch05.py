@@ -216,7 +216,7 @@ async def test_ws_i18n_materializer_notes_impact(forms_app) -> None:
     reg = get_form("workspace_i18n")
     result = await reg.materializer(_fctx(), {"default_data_language": "en-US", "week_start_day": None})
     assert result.normalized == {"default_data_language": "en-US"}
-    assert "翻译方向" in result.notes["default_data_language"]
+    assert "translation direction" in result.notes["default_data_language"]
     assert result.issues == []
 
 

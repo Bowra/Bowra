@@ -25,7 +25,6 @@ import {
   appNavigationAllowed,
   navigateAppDocument,
 } from "@/lib/use-app-router";
-import { useSessionArchiveCapability } from "@/lib/use-session-archive-capability";
 import type { SettingsTabId } from "@/lib/settings-destinations";
 import type { ActiveSidebarDestination } from "@/lib/sidebar-nav";
 
@@ -66,7 +65,6 @@ export function ProductShell({
   pathname?: string;
 }) {
   const t = useTranslations("sidebar");
-  const archiveEnabled = useSessionArchiveCapability();
   const activePageRef = useRef<ProductShellPageBindingsRef | null>(null);
   const pendingNewWorkRef = useRef<Promise<NewWorkResult> | null>(null);
   // Page leave guards (such as unsaved model-settings changes) intercept synchronously, then confirm asynchronously; the sidebar already received
@@ -213,7 +211,6 @@ export function ProductShell({
           navigationPending={documentNavigationPending}
           sessions={sessions}
           preferCompactDesktop={preferCompactDesktop}
-          archiveEnabled={archiveEnabled}
           settingsActiveTab={settingsActiveTab}
           sidebarDestination={sidebarDestination}
         />
@@ -223,7 +220,6 @@ export function ProductShell({
             onNewSession={onNewSession}
             navigationPending={documentNavigationPending}
             sessions={sessions}
-            archiveEnabled={archiveEnabled}
             settingsActiveTab={settingsActiveTab}
             sidebarDestination={sidebarDestination}
           />
@@ -238,7 +234,6 @@ function ProductSidebar({
   navigationPending,
   sessions,
   preferCompactDesktop,
-  archiveEnabled,
   settingsActiveTab,
   sidebarDestination,
 }: {
@@ -246,7 +241,6 @@ function ProductSidebar({
   navigationPending: boolean;
   sessions?: UnifiedSidebarSessions;
   preferCompactDesktop: boolean;
-  archiveEnabled: boolean;
   settingsActiveTab?: SettingsTabId;
   sidebarDestination?: ActiveSidebarDestination;
 }) {
@@ -269,7 +263,6 @@ function ProductSidebar({
         navigationPending={navigationPending}
         sessions={sessions}
         preferCompactDesktop={preferCompactDesktop}
-        archiveEnabled={archiveEnabled}
         settingsActiveTab={settingsActiveTab}
         sidebarDestination={sidebarDestination}
       />

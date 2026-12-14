@@ -282,7 +282,9 @@ def _listing_text(
     locale: str | None,
 ) -> tuple[str, str, ResolvedLocalizedListing | None]:
     display_name = source.display_name.strip() or source.name
-    summary = source.description.strip() or "可加入个人 Agent 团队的专业助手。"
+    # An Agent without a description has no summary; the catalog pages show none rather than a fixed
+    # Chinese filler (English run audit).
+    summary = source.description.strip()
     if locale is None:
         return display_name, summary, None
     try:

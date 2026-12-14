@@ -19,6 +19,7 @@ const KNOWN_CAPABILITIES = new Set([
   "cap_team_read",
   "cap_team_write",
   "cap_visualize",
+  "cap_web_fetch",
   "cap_web_research",
 ]);
 

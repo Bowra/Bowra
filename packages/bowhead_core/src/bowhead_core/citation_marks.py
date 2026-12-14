@@ -41,6 +41,7 @@ from bowhead_core.canvas_composers.answer_decomposer import (
     _parse_value_to_float,
     _resolve_value,
 )
+from bowhead_core.magnitude_words import MAGNITUDE_WORD
 from bowhead_core.sources_resolver import (
     _NUM_SMUSHED_RE,
     _NUM_STANDARD_RE,
@@ -151,6 +152,10 @@ _CURRENCY_SCALE_UNITS = frozenset(
 # 「人」 masked 「人次」, producing "9627万人 [1]次"). Sort by descending length.
 # Narrow set swallowed across whitespace (see _bind_line): yuan-family currency units, with no word-splitting risk.
 _SPACED_UNIT_SWALLOW_RE = re.compile(r"^(?:亿元|万元|美元|元)")
+# After a magnitude word (`967 million CNY`, `5,96 Mrd. €`) the currency belongs to the amount the same way 元 does after
+# 万, so `[N]` lands after it. Only currency codes and signs: a following word (`million rows`) is not swallowed.
+_ENDS_WITH_MAGNITUDE_WORD_RE = re.compile(rf"(?:{MAGNITUDE_WORD})$")
+_WORD_CURRENCY_SWALLOW_RE = re.compile(r"^(?:(?:CNY|RMB|USD|EUR|GBP|HKD|JPY|yuan)(?![A-Za-z])|[€$£¥￥]|元)")
 
 _UNIT_SWALLOW_RE = re.compile(
     r"^(人次|架次|场次|班次|台次|美元|亿元|万元"
@@ -168,7 +173,7 @@ _table_header_units = _md_tables.header_units
 # Bare cell numbers (no scale/currency/percentage): _AUTOWRAP_PLAIN_RAW excludes them.
 _BARE_CELL_NUM_RE = re.compile(r"(?<![A-Za-z0-9_.\[:])(\d[\d,]*(?:\.\d+)?)")
 # An immediately following unit means the number has its own unit; let the regular pass handle it instead of parsing again with header units.
-_UNIT_AFTER_NUM_RE = re.compile(r"^\s*(?:亿元|万元|亿|万亿|千万|百万|万|千|%|‰|元|个|家|pp|倍|[KMBT])")
+_UNIT_AFTER_NUM_RE = re.compile(rf"^\s*(?:亿元|万元|亿|万亿|千万|百万|万|千|%|‰|元|个|家|pp|倍|[KMBT]|{MAGNITUDE_WORD})")
 # Header unit → scale suffix recognized by _parse_value_to_float. Explicit closed table; no prefix guessing:
 # 「万元」 has scale 「万」, but _parse_value_to_float's suffix table lacks 「万元」 (observed returning None).
 _HEADER_UNIT_TO_SCALE: dict[str, str] = {
@@ -617,7 +622,9 @@ def bind_to_numbered(
             # splits 家 from 「1,234,567 家长」, rendering 「家 [1]长」 (observed in the review
             # validation round). Counters still must immediately follow the number to be swallowed.
             _ws = len(rest) - len(rest.lstrip(" \t\u3000\xa0"))
-            if _ws:
+            if _ENDS_WITH_MAGNITUDE_WORD_RE.search(raw):
+                unit_m = _WORD_CURRENCY_SWALLOW_RE.match(rest[_ws:])
+            elif _ws:
                 unit_m = _SPACED_UNIT_SWALLOW_RE.match(rest[_ws:])
             else:
                 unit_m = _UNIT_SWALLOW_RE.match(rest)

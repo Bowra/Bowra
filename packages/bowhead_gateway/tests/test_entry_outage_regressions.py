@@ -82,9 +82,11 @@ async def test_registry_outage_does_not_gate_callback_or_recompute_saved_uri(
         )
     exchanged = []
     if kind == "mcp":
+        from mcp.shared.auth import OAuthToken
 
         async def exchange_code(_storage, **kwargs):
             exchanged.append(kwargs["redirect_uri"])
+            return OAuthToken(access_token="test-access", token_type="Bearer", expires_in=3600)
 
         monkeypatch.setattr("bowhead_core.mcp_oauth.exchange_mcp_oauth_code", exchange_code)
     with respx.mock:

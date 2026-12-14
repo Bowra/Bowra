@@ -15,7 +15,8 @@
  *    Treat as defensive code: **never remove merely because it looks dead**; removal has no failing guard.
  */
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 
 export type CopilotFieldState = "ai" | "warn" | "kept" | "done";
 
@@ -25,10 +26,31 @@ export interface CopilotFieldEntry {
   why?: string | null;
 }
 
+export type CopilotNoteParams = Record<string, string | number>;
+
 /** Relevant part of generation result (independent of concrete form fields shape). */
 export interface CopilotDraftLike {
-  field_meta: Record<string, { origin: string; needs_confirm: boolean; note?: string | null }>;
-  issues: { field: string; message: string }[];
+  field_meta: Record<
+    string,
+    { origin: string; needs_confirm: boolean; note?: string | null; note_code?: string | null; note_params?: CopilotNoteParams | null }
+  >;
+  issues: { field: string; code?: string; message: string; params?: CopilotNoteParams | null }[];
+}
+
+/**
+ * Server notes and issues carry a code and parameters; word them in the interface language. The server's text is shown
+ * for a note without a code (a reason the model wrote), a code this build has no copy for, and an older shape that
+ * sent no parameters.
+ */
+export function useCopilotNoteText(): (code: string | null | undefined, params: CopilotNoteParams | null | undefined, text: string) => string {
+  const t = useTranslations("settings.config_copilot");
+  return useCallback(
+    (code, params, text) => {
+      const key = `notes.${code}`;
+      return code && params && t.has(key as never) ? t(key as never, params as never) : text;
+    },
+    [t],
+  );
 }
 
 export interface CopilotApplyReceipt {
@@ -45,8 +67,6 @@ export interface CopilotApplySession<F extends string> {
 }
 
 export interface UseCopilotFieldsOptions<F extends string, S> {
-  /** Flag off makes all no-op, zero host DOM difference. */
-  enabled: boolean;
   fields: readonly F[];
   /** Snapshot current field value (baseline/restore). */
   snapshotOf: (field: F) => S;
@@ -67,11 +87,11 @@ export interface UseCopilotFields<F extends string> {
 }
 
 export function useCopilotFields<F extends string, S>({
-  enabled,
   fields,
   snapshotOf,
   restoreSnapshot,
 }: UseCopilotFieldsOptions<F, S>): UseCopilotFields<F> {
+  const noteText = useCopilotNoteText();
   const [aiMeta, setAiMeta] = useState<Partial<Record<F, CopilotFieldEntry>>>({});
   const baselineRef = useRef<Partial<Record<F, S>>>({});
   const keptRef = useRef<Set<F>>(new Set());
@@ -83,7 +103,6 @@ export function useCopilotFields<F extends string, S>({
   restoreRef.current = restoreSnapshot;
 
   const touchField = (field: F) => {
-    if (!enabled) return;
     keptRef.current.add(field);
     setAiMeta((m) => {
       const entry = m[field];
@@ -131,15 +150,20 @@ export function useCopilotFields<F extends string, S>({
 
   const beginApply = (draft: CopilotDraftLike): CopilotApplySession<F> => {
     const updates: Partial<Record<F, CopilotFieldEntry>> = {};
-    const issueFor = (key: string) => draft.issues.find((issue) => issue.field === key)?.message ?? null;
+    const issueText = (issue: CopilotDraftLike["issues"][number]) => noteText(issue.code, issue.params, issue.message);
+    const issueFor = (key: string) => {
+      const issue = draft.issues.find((item) => item.field === key);
+      return issue ? issueText(issue) : null;
+    };
 
     const admit = (field: F, backendKey: string): boolean => {
       const meta = draft.field_meta[backendKey];
       if (!meta || meta.origin !== "generated") return false;
       if (keptRef.current.has(field)) return false; // Protect manual changes (synchronous mirror, no stale closure).
       if (!(field in baselineRef.current)) baselineRef.current[field] = snapshotRef.current(field);
-      const note = meta.note ?? issueFor(backendKey);
-      updates[field] = { state: meta.needs_confirm || issueFor(backendKey) ? "warn" : "ai", note, why: meta.note ?? undefined };
+      const metaNote = meta.note ? noteText(meta.note_code, meta.note_params, meta.note) : null;
+      const note = metaNote ?? issueFor(backendKey);
+      updates[field] = { state: meta.needs_confirm || issueFor(backendKey) ? "warn" : "ai", note, why: metaNote ?? undefined };
       return true;
     };
 
@@ -157,7 +181,7 @@ export function useCopilotFields<F extends string, S>({
       return {
         filled: admitted.length,
         warn: admitted.filter((entry) => entry?.state === "warn").length,
-        notes: draft.issues.filter((issue) => !mapped.has(issue.field)).map((issue) => issue.message),
+        notes: draft.issues.filter((issue) => !mapped.has(issue.field)).map(issueText),
       };
     };
 

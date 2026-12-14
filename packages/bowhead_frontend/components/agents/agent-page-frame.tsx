@@ -150,7 +150,7 @@ export function useAgentHeaderMenuActions(page?: AgentPageName): RowAction[] {
   const role = teamRoleForUser(session?.me);
   const admin = role === "owner" || role === "team_admin";
   const dashboardVisible = useAgentDashboardAccess();
-  const builtinsVisible = page !== "manage" && admin && Boolean(session?.me?.capabilities?.subagent_creator);
+  const builtinsVisible = page !== "manage" && admin;
   // The overview's back link returns to the page it was opened from (a My Agents tab, the marketplace or the charts).
   const dashboardPath = agentDashboardHref(usePathname() ?? "");
   // Navigation items are real links (menu contract): a plain click navigates in-app, modified clicks open new tabs.

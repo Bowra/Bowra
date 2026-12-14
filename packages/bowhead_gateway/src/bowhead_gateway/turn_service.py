@@ -1602,6 +1602,172 @@ async def spawn_turn(
                 if cancel_event is not None
                 else None
             )
+
+            async def _settle_finished_worker(owner_lost: bool) -> None:
+                """Settle the dispatch of a worker that finished while this process still owns its lease.
+
+                Each early return leaves the spawned lease to expiry recovery. This runs from the monitor's
+                ``finally``, and lives in its own function so those returns never swallow a cancellation of
+                the monitor itself.
+                """
+                try:
+                    durable_turn = await session_store.get_turn(
+                        turn_req.turn_id,
+                    )
+                except Exception:
+                    # Worker completion is not a durable terminal fact.
+                    # Keep the spawned lease recoverable when Store truth
+                    # cannot be read instead of publishing false success.
+                    _log.exception(
+                        "turn.dispatch_terminal_fact_read_failed turn=%s owner=%s",
+                        turn_req.turn_id,
+                        owner_id,
+                    )
+                    return
+                durable_status = str(
+                    getattr(durable_turn, "status", "") or "",
+                )
+                if durable_status not in LEGACY_TURN_WORKER_SETTLED_STATUSES:
+                    # ``task.done()`` can also mean a swallowed Store/event
+                    # failure. Only canonical Turn state authorizes ordered
+                    # tail settlement; expiry recovery owns every unknown or
+                    # still-running case.
+                    _log.error(
+                        "turn.dispatch_terminal_fact_unconfirmed turn=%s owner=%s status=%s",
+                        turn_req.turn_id,
+                        owner_id,
+                        durable_status or "missing",
+                    )
+                    if task.cancelled():
+                        _log.warning(
+                            "turn.dispatch_worker_cancelled_before_settlement turn=%s owner=%s",
+                            turn_req.turn_id,
+                            owner_id,
+                        )
+                    else:
+                        worker_error = task.exception()
+                        if worker_error is not None:
+                            _log.error(
+                                "turn.dispatch_worker_failed_before_settlement turn=%s owner=%s error=%r",
+                                turn_req.turn_id,
+                                owner_id,
+                                worker_error,
+                            )
+                    return
+                worker_error = None if task.cancelled() else task.exception()
+                if _contains_terminal_durability_abort(worker_error):
+                    # The fail-stop may originate below a wrapper that did
+                    # not latch this exact bus (for example a durable Store
+                    # boundary reached after the Turn CAS). A terminal Turn
+                    # row cannot turn that failed transport tail into proof
+                    # of settlement; expiry recovery must rebuild/fence it.
+                    _log.error(
+                        "turn.dispatch_worker_durability_abort turn=%s owner=%s error=%r",
+                        turn_req.turn_id,
+                        owner_id,
+                        worker_error,
+                    )
+                    return
+                # Canonical Store truth wins over wrapper-task outcome. Stop
+                # durably stamps cancelled before signalling the coroutine,
+                # and a fail-stop can arrive after the worker committed a
+                # terminal Turn. Both still require ordered-tail settlement.
+                try:
+                    if producer_bus is not None:
+                        producer_bus.raise_if_failed()
+                    if legacy_registry is not None and hasattr(
+                        legacy_registry,
+                        "drain_turn_persistence",
+                    ):
+                        drain_task = asyncio.create_task(
+                            legacy_registry.drain_turn_persistence(
+                                turn_req.turn_id,
+                            ),
+                            name=f"turn_log_drain:{turn_req.turn_id}",
+                        )
+                        while not drain_task.done():
+                            done, _ = await asyncio.wait({drain_task}, timeout=1)
+                            if done:
+                                break
+                            if owner_lost:
+                                continue
+                            try:
+                                settling_heartbeat = await session_store.heartbeat_chat_spawn_dispatch(
+                                    turn_id=turn_req.turn_id,
+                                    owner_id=owner_id,
+                                    settling=True,
+                                )
+                            except Exception as exc:
+                                # The durable lease remains conservative: keep
+                                # retrying while the tail is live. If maintenance
+                                # wins after an outage, the event-writer fence
+                                # rejects stale owner writes and terminalization
+                                # below becomes a no-op.
+                                _log.error(
+                                    "turn.dispatch_settlement_heartbeat_failed turn=%s owner=%s err=%s",
+                                    turn_req.turn_id,
+                                    owner_id,
+                                    exc,
+                                )
+                                continue
+                            if settling_heartbeat != "renewed":
+                                owner_lost = True
+                        await drain_task
+                    # Ordered sinks may observe their tail failure without
+                    # re-raising it from ``drain_turn``. The admitted bus is
+                    # the fail-stop latch shared with the worker, so check it
+                    # again after the tail drains before publishing a false
+                    # successful settlement.
+                    if producer_bus is not None:
+                        producer_bus.raise_if_failed()
+                    settled = await session_store.mark_chat_spawn_dispatch_terminal(
+                        turn_id=turn_req.turn_id,
+                        owner_id=owner_id,
+                        failed=owner_lost,
+                    )
+                    if not settled and not owner_lost and normalize_legacy_turn_status(durable_status) == "cancelled":
+                        # Stop may cancel the wrapper before TurnRunner can
+                        # publish its terminal pair. The exact owner has
+                        # drained its event tail, so surrender directly to
+                        # recovery instead of keeping a 30s spawned lease.
+                        handed_off = await session_store.mark_chat_spawn_dispatch_drain_pending(
+                            turn_id=turn_req.turn_id,
+                            owner_id=owner_id,
+                            session_id=turn_req.session_id,
+                            allow_terminal_session_idle=True,
+                        )
+                        if handed_off:
+                            await session_store.recover_expired_chat_spawn_dispatches()
+                            settled = (
+                                await session_store.get_chat_spawn_dispatch_projection_state(
+                                    turn_id=turn_req.turn_id,
+                                )
+                                == "settled"
+                            )
+                    if not settled:
+                        _log.warning(
+                            "turn.dispatch_terminal_wire_unconfirmed turn=%s owner=%s status=%s",
+                            turn_req.turn_id,
+                            owner_id,
+                            durable_status,
+                        )
+                except TerminalDurabilityAbort:
+                    # Keep the exact spawned lease for expiry recovery. It
+                    # will reconstruct the missing canonical wire terminal
+                    # from Store truth after the persistence outage clears.
+                    _log.error(
+                        "turn.dispatch_terminal_tail_uncommitted turn=%s owner=%s",
+                        turn_req.turn_id,
+                        owner_id,
+                        exc_info=True,
+                    )
+                except Exception:
+                    _log.exception(
+                        "turn.dispatch_terminalize_failed turn=%s owner=%s",
+                        turn_req.turn_id,
+                        owner_id,
+                    )
+
             try:
                 while not task.done():
                     waiters: set[asyncio.Future[Any] | asyncio.Task[Any]] = {
@@ -1735,176 +1901,19 @@ async def spawn_turn(
                         turn_req.turn_id,
                         owner_id,
                     )
-                else:
-                    if lease_ownership_lost:
-                        # Once the Store no longer confirms this exact owner,
-                        # this process cannot settle even a terminal Turn row:
-                        # the worker may have been cancelled between its CAS
-                        # and wire terminal. Expiry recovery reconstructs and
-                        # fences that tail atomically.
-                        _log.warning(
-                            "turn.dispatch_owner_loss_requires_recovery turn=%s owner=%s",
-                            turn_req.turn_id,
-                            owner_id,
-                        )
-                        return
-                    try:
-                        durable_turn = await session_store.get_turn(
-                            turn_req.turn_id,
-                        )
-                    except Exception:
-                        # Worker completion is not a durable terminal fact.
-                        # Keep the spawned lease recoverable when Store truth
-                        # cannot be read instead of publishing false success.
-                        _log.exception(
-                            "turn.dispatch_terminal_fact_read_failed turn=%s owner=%s",
-                            turn_req.turn_id,
-                            owner_id,
-                        )
-                        return
-                    durable_status = str(
-                        getattr(durable_turn, "status", "") or "",
+                elif lease_ownership_lost:
+                    # Once the Store no longer confirms this exact owner,
+                    # this process cannot settle even a terminal Turn row:
+                    # the worker may have been cancelled between its CAS
+                    # and wire terminal. Expiry recovery reconstructs and
+                    # fences that tail atomically.
+                    _log.warning(
+                        "turn.dispatch_owner_loss_requires_recovery turn=%s owner=%s",
+                        turn_req.turn_id,
+                        owner_id,
                     )
-                    if durable_status not in LEGACY_TURN_WORKER_SETTLED_STATUSES:
-                        # ``task.done()`` can also mean a swallowed Store/event
-                        # failure. Only canonical Turn state authorizes ordered
-                        # tail settlement; expiry recovery owns every unknown or
-                        # still-running case.
-                        _log.error(
-                            "turn.dispatch_terminal_fact_unconfirmed turn=%s owner=%s status=%s",
-                            turn_req.turn_id,
-                            owner_id,
-                            durable_status or "missing",
-                        )
-                        if task.cancelled():
-                            _log.warning(
-                                "turn.dispatch_worker_cancelled_before_settlement turn=%s owner=%s",
-                                turn_req.turn_id,
-                                owner_id,
-                            )
-                        else:
-                            worker_error = task.exception()
-                            if worker_error is not None:
-                                _log.error(
-                                    "turn.dispatch_worker_failed_before_settlement turn=%s owner=%s error=%r",
-                                    turn_req.turn_id,
-                                    owner_id,
-                                    worker_error,
-                                )
-                        return
-                    worker_error = None if task.cancelled() else task.exception()
-                    if _contains_terminal_durability_abort(worker_error):
-                        # The fail-stop may originate below a wrapper that did
-                        # not latch this exact bus (for example a durable Store
-                        # boundary reached after the Turn CAS). A terminal Turn
-                        # row cannot turn that failed transport tail into proof
-                        # of settlement; expiry recovery must rebuild/fence it.
-                        _log.error(
-                            "turn.dispatch_worker_durability_abort turn=%s owner=%s error=%r",
-                            turn_req.turn_id,
-                            owner_id,
-                            worker_error,
-                        )
-                        return
-                    # Canonical Store truth wins over wrapper-task outcome. Stop
-                    # durably stamps cancelled before signalling the coroutine,
-                    # and a fail-stop can arrive after the worker committed a
-                    # terminal Turn. Both still require ordered-tail settlement.
-                    try:
-                        if producer_bus is not None:
-                            producer_bus.raise_if_failed()
-                        if legacy_registry is not None and hasattr(
-                            legacy_registry,
-                            "drain_turn_persistence",
-                        ):
-                            drain_task = asyncio.create_task(
-                                legacy_registry.drain_turn_persistence(
-                                    turn_req.turn_id,
-                                ),
-                                name=f"turn_log_drain:{turn_req.turn_id}",
-                            )
-                            while not drain_task.done():
-                                done, _ = await asyncio.wait({drain_task}, timeout=1)
-                                if done:
-                                    break
-                                if owner_lost:
-                                    continue
-                                try:
-                                    settling_heartbeat = await session_store.heartbeat_chat_spawn_dispatch(
-                                        turn_id=turn_req.turn_id,
-                                        owner_id=owner_id,
-                                        settling=True,
-                                    )
-                                except Exception as exc:
-                                    # The durable lease remains conservative: keep
-                                    # retrying while the tail is live. If maintenance
-                                    # wins after an outage, the event-writer fence
-                                    # rejects stale owner writes and terminalization
-                                    # below becomes a no-op.
-                                    _log.error(
-                                        "turn.dispatch_settlement_heartbeat_failed turn=%s owner=%s err=%s",
-                                        turn_req.turn_id,
-                                        owner_id,
-                                        exc,
-                                    )
-                                    continue
-                                if settling_heartbeat != "renewed":
-                                    owner_lost = True
-                            await drain_task
-                        # Ordered sinks may observe their tail failure without
-                        # re-raising it from ``drain_turn``. The admitted bus is
-                        # the fail-stop latch shared with the worker, so check it
-                        # again after the tail drains before publishing a false
-                        # successful settlement.
-                        if producer_bus is not None:
-                            producer_bus.raise_if_failed()
-                        settled = await session_store.mark_chat_spawn_dispatch_terminal(
-                            turn_id=turn_req.turn_id,
-                            owner_id=owner_id,
-                            failed=owner_lost,
-                        )
-                        if not settled and not owner_lost and normalize_legacy_turn_status(durable_status) == "cancelled":
-                            # Stop may cancel the wrapper before TurnRunner can
-                            # publish its terminal pair. The exact owner has
-                            # drained its event tail, so surrender directly to
-                            # recovery instead of keeping a 30s spawned lease.
-                            handed_off = await session_store.mark_chat_spawn_dispatch_drain_pending(
-                                turn_id=turn_req.turn_id,
-                                owner_id=owner_id,
-                                session_id=turn_req.session_id,
-                                allow_terminal_session_idle=True,
-                            )
-                            if handed_off:
-                                await session_store.recover_expired_chat_spawn_dispatches()
-                                settled = (
-                                    await session_store.get_chat_spawn_dispatch_projection_state(
-                                        turn_id=turn_req.turn_id,
-                                    )
-                                    == "settled"
-                                )
-                        if not settled:
-                            _log.warning(
-                                "turn.dispatch_terminal_wire_unconfirmed turn=%s owner=%s status=%s",
-                                turn_req.turn_id,
-                                owner_id,
-                                durable_status,
-                            )
-                    except TerminalDurabilityAbort:
-                        # Keep the exact spawned lease for expiry recovery. It
-                        # will reconstruct the missing canonical wire terminal
-                        # from Store truth after the persistence outage clears.
-                        _log.error(
-                            "turn.dispatch_terminal_tail_uncommitted turn=%s owner=%s",
-                            turn_req.turn_id,
-                            owner_id,
-                            exc_info=True,
-                        )
-                    except Exception:
-                        _log.exception(
-                            "turn.dispatch_terminalize_failed turn=%s owner=%s",
-                            turn_req.turn_id,
-                            owner_id,
-                        )
+                else:
+                    await _settle_finished_worker(owner_lost)
 
         # Start the lease monitor before the worker.  This removes the unsafe
         # state where the worker has been scheduled but a second create_task

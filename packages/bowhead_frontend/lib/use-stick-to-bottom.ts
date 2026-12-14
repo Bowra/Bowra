@@ -52,6 +52,12 @@
  * - A disclosure the reader toggles (an `aria-expanded` control or a `<summary>`) keeps its on-screen
  *   position while the content resizes, instead of being pushed by following. Following is released
  *   when that leaves the view away from the bottom, so the “回到最新” floater offers the way back.
+ * - A control placed **after** the region it opens (`aria-controls` naming an earlier element: "Show all"
+ *   under a folded message) keeps that region's top in place instead: opening continues below the lines
+ *   the reader saw, rather than scrolling to the far end with the control. Closing keeps the region's top
+ *   too, brought down to the top edge if it was above the view, so the folded text is in view again. The
+ *   region's `scroll-margin-top` is kept free above it, as `scrollIntoView` keeps it, so the byline over a
+ *   message comes back into view with the text.
  * - An upward scroll that leaves the bottom releases following whatever caused it (scrollbar drag,
  *   focus moving to an earlier element, find-in-page, a link to an earlier result). Following scrolls
  *   only move down, and a content shrink clamps the position at the bottom, so neither is mistaken
@@ -96,8 +102,11 @@ const DISCLOSURE_SELECTOR = "[aria-expanded], summary";
 const DISCLOSURE_HOLD_MS = 400;
 
 interface DisclosureAnchor {
+  /** The activated control; its open state tells the toggle's resize from others. */
+  control: Element;
+  /** The element kept in place: the control, or the region above it that it opens. */
   el: Element;
-  /** Offset of the control from the scroll container's top edge when it was activated. */
+  /** Offset of `el` from the scroll container's top edge to keep. */
   offset: number;
   /** Open state when it was activated; a resize is the toggle's only once this has changed. */
   state: string | null;
@@ -155,6 +164,20 @@ function readingBlockAt(scroller: HTMLElement): Element | null {
   const starting = firstFrom(blocks, view.top - 1, "top");
   if (starting && starting.getBoundingClientRect().top < view.bottom) return starting;
   return firstFrom(blocks, view.top + 1, "bottom") ?? turn;
+}
+
+/** Room `el` keeps free above it when brought into view: its `scroll-margin-top`, which `scrollIntoView` honors too. */
+function scrollMarginTop(el: Element): number {
+  const value = Number.parseFloat(getComputedStyle(el).scrollMarginTop);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/** The region a control opens when it sits before the control (the control follows the content it reveals). */
+function regionAbove(control: Element): Element | null {
+  const id = control.getAttribute("aria-controls")?.trim().split(/\s+/)[0];
+  const region = id ? control.ownerDocument.getElementById(id) : null;
+  if (!region || region.contains(control)) return null;
+  return region.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING ? region : null;
 }
 
 function disclosureState(control: Element): string | null {
@@ -310,10 +333,17 @@ export function useStickToBottom(enabled: boolean): StickToBottomApi {
       engage();
       const control = e.target instanceof Element ? e.target.closest(DISCLOSURE_SELECTOR) : null;
       if (!control || !scrollEl.contains(control)) return;
+      const state = disclosureState(control);
+      const region = regionAbove(control);
+      const el = region ?? control;
+      const offset = offsetWithin(scrollEl, el);
       anchorRef.current = {
-        el: control,
-        offset: offsetWithin(scrollEl, control),
-        state: disclosureState(control),
+        control,
+        el,
+        // Closing a region above its control: a top above the view, or too close to the top edge for its
+        // scroll margin, comes down to leave that margin free.
+        offset: region && state === "true" ? Math.max(scrollMarginTop(region), offset) : offset,
+        state,
         until: Date.now() + DISCLOSURE_HOLD_MS,
       };
     };
@@ -382,12 +412,12 @@ export function useStickToBottom(enabled: boolean): StickToBottomApi {
   const holdDisclosure = useCallback((scroller: HTMLElement): boolean => {
     const anchor = anchorRef.current;
     if (!anchor) return false;
-    if (Date.now() > anchor.until || !anchor.el.isConnected) {
+    if (Date.now() > anchor.until || !anchor.el.isConnected || !anchor.control.isConnected) {
       anchorRef.current = null;
       return false;
     }
     // Not toggled (yet): this resize has another cause, such as streaming output.
-    if (disclosureState(anchor.el) === anchor.state) return false;
+    if (disclosureState(anchor.control) === anchor.state) return false;
     const drift = offsetWithin(scroller, anchor.el) - anchor.offset;
     if (Math.abs(drift) >= 1) scroller.scrollTop += drift;
     if (!isAtBottom(scroller)) setFollow(false);

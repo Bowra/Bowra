@@ -140,8 +140,8 @@ interface Props {
   onOpenTeamSkill?: (row: TeamSkillPublic) => void;
   /** Host may dismiss modal before leaving settings; standalone pages default to app router. */
   onNavigateAway?: (href: string) => void;
-  /** skill-import batch 4: /me feedback_loop capability — off hides "让教练改";
-   * server gate also returns 404, using the same bit on both sides; rendering an unusable action falsely promises execution. */
+  /** skill-import batch 4: offers "让教练改" on an imported Skill awaiting review. The settings Skill pages turn it on;
+   * hosts that leave it out show only the manual edit. */
   coachEnabled?: boolean;
   /**
    * 团队技能 tab (Skills page S3 FR13): the team switch, the row's team actions and the 团队信息 block, for owners and

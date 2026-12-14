@@ -66,7 +66,7 @@ function mockMatchMedia(mobile = false) {
   });
 }
 
-function renderPanel(sourceRef: SourceRef) {
+function renderPanel(sourceRef: SourceRef, locale: "zh-CN" | "en-US" = "zh-CN") {
   function Opener() {
     const { open } = useSourcePanel();
     return (
@@ -96,6 +96,7 @@ function renderPanel(sourceRef: SourceRef) {
         </SourcePanelProvider>
       </CanvasContextProvider>
     </SourceAccessRegistryProvider>,
+    { locale },
   );
 }
 
@@ -134,8 +135,37 @@ describe("SourcePanel current-viewer access", () => {
 
     await waitFor(() => expect(within(dialog).getByText("Revenue source")).toBeInTheDocument());
     expect(within(dialog).getByText(/West/)).toBeInTheDocument();
+    expect(dialog.textContent).toContain("查询：Revenue by region");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(String(fetchSpy.mock.calls[0]?.[0])).toContain("/api/v1/report-artifacts/art-safe/preview");
+  });
+
+  // 2026-12-11 English run: the query line read "Query：" with a Chinese colon in the English UI.
+  it("en-US: the query line uses an English colon", async () => {
+    mockMatchMedia();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ family: "table", mode: "rows", columns: ["region"], rows: [{ region: "East" }], total_rows: 1 }),
+    }));
+    renderPanel({
+      id: ALIAS,
+      source_alias: ALIAS,
+      access_state: "linked_accessible",
+      generic_type: "query_result",
+      ordinal: 1,
+      safe_label: "Revenue source",
+      safe_query: "Revenue by region",
+      safe_preview_url: "/api/v1/report-artifacts/art-safe/preview",
+      safe_preview_columns: ["region"],
+      safe_preview_rows: [{ region: "West" }],
+      safe_total_rows: 1,
+    }, "en-US");
+
+    fireEvent.click(screen.getByRole("button", { name: "open" }));
+    const dialog = screen.getByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByText("Revenue source")).toBeInTheDocument());
+    expect(dialog.textContent).toContain("Query: Revenue by region");
+    expect(dialog.textContent).not.toContain("Query：");
   });
 
   it("fails closed on 403 and removes all stale detail and actions", async () => {
@@ -361,11 +391,11 @@ describe("SourcePanel uses the shared Dialog drawer", () => {
   });
 });
 
-describe("SourcePanel「在数据中打开」走 i18n（原先写死英文 Open in Data）", () => {
+describe("SourcePanel「在成果中打开」走 i18n", () => {
   it.each([
-    ["zh-CN", "在数据中打开"],
-    ["en-US", "Open in Data"],
-  ] as const)("%s：未开成果工作区时按当前语言显示", async (locale, label) => {
+    ["zh-CN", "在成果中打开"],
+    ["en-US", "Open in results"],
+  ] as const)("%s：按当前语言显示", async (locale, label) => {
     mockMatchMedia();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ family: "text", mode: "text", text: "preview" }) }));
     function Opener() {
@@ -410,7 +440,6 @@ describe("SourcePanel「在数据中打开」走 i18n（原先写死英文 Open 
     fireEvent.click(screen.getByRole("button", { name: "open" }));
     const action = await within(screen.getByRole("dialog")).findByRole("button", { name: label });
     expect(action).toHaveClass("legacy-source-panel-action");
-    expect(within(screen.getByRole("dialog")).queryByText("Open in Data")).toBe(locale === "en-US" ? action : null);
   });
 });
 

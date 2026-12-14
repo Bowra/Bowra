@@ -17,8 +17,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 
-from bowhead_gateway.feishu.bridge import FeishuTurnBridge, parse_message_event
-from bowhead_gateway.product_identity import product_name
+from bowhead_gateway.feishu.bridge import FeishuTurnBridge, card_rendered_locale, parse_message_event
+from bowhead_gateway.im.error_messages import im_interface_message
 
 try:
     import lark_oapi as lark
@@ -238,11 +238,11 @@ class FeishuLongConnectionWorker:
         if self._stopping.is_set() or not _accepting_dispatch(self.bridge):
             logger.info("feishu.long_connection_card_action_blocked reason=shutdown")
             _close_coroutine(coro)
-            return _toast(f"{product_name()} 正在关闭连接，请稍后再试。", level="warning")
+            return _toast(im_interface_message("card_action_closing", card_rendered_locale(body)), level="warning")
         if self.loop is None:
             logger.error("feishu.long_connection_no_loop")
             _close_coroutine(coro)
-            return _toast(f"{product_name()} 暂时无法处理卡片操作。", level="warning")
+            return _toast(im_interface_message("card_action_unavailable", card_rendered_locale(body)), level="warning")
         try:
             running_loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -250,17 +250,19 @@ class FeishuLongConnectionWorker:
         if running_loop is self.loop:
             task = self.loop.create_task(coro)
             task.add_done_callback(_log_future_error)
-            return _toast("请求已收到。", level="success")
+            return _toast(im_interface_message("card_action_received", card_rendered_locale(body)), level="success")
         future = asyncio.run_coroutine_threadsafe(coro, self.loop)
         try:
             result = future.result(timeout=2.5)
         except FutureTimeoutError:
             logger.warning("feishu.long_connection_card_action_timeout")
-            return _toast(f"请求已收到, {product_name()} 正在处理。", level="success")
+            return _toast(im_interface_message("card_action_processing", card_rendered_locale(body)), level="success")
         except Exception as exc:
             logger.exception("feishu.long_connection_card_action_failed err=%s", exc)
-            return _toast(f"操作失败, 请在 {product_name()} Web 查看状态。", level="warning")
-        return result if isinstance(result, dict) else _toast("请求已收到。", level="success")
+            return _toast(im_interface_message("card_action_failed", card_rendered_locale(body)), level="warning")
+        return (
+            result if isinstance(result, dict) else _toast(im_interface_message("card_action_received", card_rendered_locale(body)), level="success")
+        )
 
     async def handle_message_payload(self, body: dict[str, Any]) -> None:
         inbound = parse_message_event(
@@ -301,7 +303,7 @@ class FeishuLongConnectionWorker:
             return await self.bridge.handle_card_callback(body)
         except Exception as exc:
             logger.exception("feishu.long_connection_card_action_failed err=%s", exc)
-            return _toast(f"操作失败, 请在 {product_name()} Web 查看状态。", level="warning")
+            return _toast(im_interface_message("card_action_failed", card_rendered_locale(body)), level="warning")
 
 
 class FeishuConnectionRuntime:

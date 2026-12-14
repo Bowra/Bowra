@@ -15,7 +15,7 @@ from bowhead_core.llm_config_crypto import encrypt_llm_config
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
-from bowhead_gateway.feishu.bridge import FeishuTurnBridge, parse_message_event
+from bowhead_gateway.feishu.bridge import FeishuTurnBridge, card_rendered_locale, parse_message_event
 from bowhead_gateway.feishu.client import FeishuClient
 from bowhead_gateway.feishu.config import (
     DbBackedFeishuAppConfigResolver,
@@ -31,6 +31,7 @@ from bowhead_gateway.feishu.security import (
     extract_challenge,
     parse_callback_body,
 )
+from bowhead_gateway.im.error_messages import im_interface_message
 from bowhead_gateway.product_identity import product_name
 from bowhead_gateway.routes._deps import require_team_admin
 from bowhead_gateway.routes.auth import _current_user
@@ -409,7 +410,7 @@ async def card_callback(request: Request) -> dict[str, Any]:
         return {"toast": {"type": "warning", "content": str(exc)}}
     except Exception as exc:
         logger.exception("feishu.card_callback_failed err=%s", exc)
-        return {"toast": {"type": "warning", "content": f"操作失败, 请在 {product_name()} Web 查看状态。"}}
+        return {"toast": {"type": "warning", "content": im_interface_message("card_action_failed", card_rendered_locale(body))}}
 
 
 async def _handle_message_background(

@@ -85,6 +85,10 @@ vi.mock("next-intl", () => ({
     if (key === "cycle_hint") return "↑↓ cycle";
     if (key === "chart_selection" || key === "chart_selection_detail") return `Selected: ${values?.scope}`;
     if (key === "upload_failed_for") return `${values?.filename}: ${values?.err}`;
+    if (key === "message_counter") return `${values?.length} / ${values?.limit}`;
+    if (key === "message_counter_label") return `${values?.length} of ${values?.limit} characters`;
+    if (key === "message_too_long") return `over ${values?.limit}`;
+    if (key === "drop_announcement") return `${values?.title}. ${values?.hint}`;
     return key;
   },
 }));
@@ -3641,6 +3645,47 @@ describe("Planning 三态选择器", () => {
   });
 });
 
+describe("message length (long-user-input S2)", () => {
+  it("shows the count from 8,000 characters and blocks a send over 10,000 before the request", async () => {
+    // Mutation: drop `messageTooLong` from sendDisabled and the submit guard → Enter posts a message the gateway refuses.
+    const onSend = vi.fn(async () => true);
+    render(<V2Composer onSend={onSend} />);
+    const textbox = screen.getByRole("textbox");
+    fireEvent.change(textbox, { target: { value: "a".repeat(7999) } });
+    expect(screen.queryByTestId("composer-message-counter")).toBeNull();
+
+    fireEvent.change(textbox, { target: { value: "a".repeat(8000) } });
+    const counter = screen.getByTestId("composer-message-counter");
+    expect(counter.textContent).toContain("8000 / 10000");
+    expect(counter.dataset.over).toBeUndefined();
+    expect((screen.getByLabelText("发送") as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.change(textbox, { target: { value: "a".repeat(10001) } });
+    expect(screen.getByTestId("composer-message-counter").dataset.over).toBe("true");
+    const note = screen.getByTestId("composer-message-too-long");
+    expect(note.textContent).toBe("over 10000");
+    const send = screen.getByLabelText("发送") as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(send.getAttribute("aria-describedby")?.split(" ")).toContain(note.id);
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    await act(async () => {});
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("counts the trimmed text in code points, as the gateway does", () => {
+    // Mutation: count UTF-16 units → 5,001 emoji read as 10,002 and the send is blocked.
+    render(<V2Composer onSend={() => {}} />);
+    const textbox = screen.getByRole("textbox");
+    fireEvent.change(textbox, { target: { value: `${"😀".repeat(5001)}\n\n` } });
+    expect(screen.queryByTestId("composer-message-counter")).toBeNull();
+    expect((screen.getByLabelText("发送") as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.change(textbox, { target: { value: "😀".repeat(10001) } });
+    expect(screen.getByTestId("composer-message-counter").textContent).toContain("10001 / 10000");
+    expect(screen.getByTestId("composer-message-too-long")).toBeTruthy();
+  });
+});
+
 describe("persistent send-blocked reason and the file drop overlay", () => {
 
   async function startPendingUpload(ui: React.ReactElement) {
@@ -4055,5 +4100,39 @@ describe("Owner draft trial", () => {
     expect(screen.queryByText(/send_hint_/)).toBeNull();
     expect(screen.getByRole("textbox").getAttribute("aria-describedby")).toBeNull();
     expect(screen.getByLabelText("发送")).toBeTruthy();
+  });
+});
+
+describe("V2Composer origin chip and late focus (home-feed FR13, FR24)", () => {
+  it("shows where the message came from, removes it on request, and drops it once the person empties the composer", async () => {
+    const onRemove = vi.fn();
+    const origin = { label: "From Feed: Wang Min added 3 files", removeLabel: "Remove source", onRemove };
+    const view = render(<V2Composer onSend={vi.fn()} prefillText="Summarise the new files" originChip={origin} />);
+    const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+    await waitFor(() => expect(input.value).toBe("Summarise the new files"));
+    const chip = screen.getByTestId("composer-origin-chip");
+    expect(chip.textContent).toContain("From Feed: Wang Min added 3 files");
+    fireEvent.click(screen.getByRole("button", { name: "Remove source" }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(input, { target: { value: "" } });
+    await waitFor(() => expect(onRemove).toHaveBeenCalledTimes(2));
+    view.rerender(<V2Composer onSend={vi.fn()} prefillText="Summarise the new files" originChip={null} />);
+    expect(screen.queryByTestId("composer-origin-chip")).toBeNull();
+  });
+
+  it("keeps the chip while the composer waits for its message", () => {
+    const onRemove = vi.fn();
+    render(<V2Composer onSend={vi.fn()} originChip={{ label: "From Feed: x", removeLabel: "Remove source", onRemove }} />);
+    expect(screen.getByTestId("composer-origin-chip")).toBeTruthy();
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+
+  it("moves the cursor into the input when autoFocus turns on after mount", async () => {
+    const view = render(<V2Composer onSend={vi.fn()} />);
+    const input = screen.getByRole("textbox");
+    expect(document.activeElement).not.toBe(input);
+    view.rerender(<V2Composer onSend={vi.fn()} autoFocus />);
+    await waitFor(() => expect(document.activeElement).toBe(input));
   });
 });

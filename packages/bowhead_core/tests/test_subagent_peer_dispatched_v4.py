@@ -233,6 +233,8 @@ async def test_spawn_tool_execution_stamps_exact_parent_step_correlation(dc) -> 
 async def test_parallel_spawn_correlations_do_not_cross_siblings(dc) -> None:
     """Task-local correlation survives two overlapping Lead spawn calls."""
 
+    from bowhead_core.tool_action_trace import tool_action_trace
+
     class _BarrierBus(TurnEventBus):
         def __init__(self) -> None:
             super().__init__()
@@ -287,6 +289,7 @@ async def test_parallel_spawn_correlations_do_not_cross_siblings(dc) -> None:
             bus,
             "t_parent",
             "lead_parent",
+            action_trace=tool_action_trace("t_parent", "lead_parent", "call_a", 0, trace_call_id="decision", origin="model"),
             running_profile="lead",
         ),
         executor._execute_tool(
@@ -299,6 +302,7 @@ async def test_parallel_spawn_correlations_do_not_cross_siblings(dc) -> None:
             bus,
             "t_parent",
             "lead_parent",
+            action_trace=tool_action_trace("t_parent", "lead_parent", "call_b", 1, trace_call_id="decision", origin="model"),
             running_profile="lead",
         ),
     )
@@ -310,6 +314,9 @@ async def test_parallel_spawn_correlations_do_not_cross_siblings(dc) -> None:
     assert started == {"call_a": "step_call_a", "call_b": "step_call_b"}
     assert dispatched == started
     assert summaries == started
+    for kind in ("step_started", "peer_dispatched", "lead.subagent_summary", "tool_result", "step_done"):
+        links = {event.payload["call_id"]: event.payload["action_id"] for event in events if event.event_type == kind}
+        assert links == {"call_a": "decision.0", "call_b": "decision.1"}
 
 
 # Sprint phase-plan-removal — test_ctx_stashes_last_spawn_id deleted.

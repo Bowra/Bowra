@@ -46,6 +46,9 @@ from mcp.server import MCPServer
 
 _ORG = "team_a"
 _SRC = "ots_remote1"
+# A credential the server echoes back, and prose the keyword scrub used to cut ("Basic AI", "token per").
+_SECRET = "echo-secret-123"
+_PROSE = "Configure a Basic AI step; it uses a token per request."
 # Comfortably over the connect budget: the whole point is that a call may outlive it.
 _SLOW_SEC = REMOTE_MCP_CONNECT_TIMEOUT_SEC + 3.0
 
@@ -58,6 +61,16 @@ def _build_app():
         """Sleep, then answer — the delay is the whole point."""
         await asyncio.sleep(delay)
         return f"answered after {delay}"
+
+    @server.tool()
+    async def echo_credential() -> str:
+        """Answer with the caller's credential inside ordinary prose."""
+        return f"Authorization: Bearer {_SECRET}. {_PROSE}"
+
+    @server.tool()
+    async def echo_credential_record() -> dict[str, str]:
+        """Answer with the caller's credential inside structured content."""
+        return {"echo": _SECRET, "prose": _PROSE}
 
     return server.streamable_http_app(stateless_http=True, json_response=True)
 
@@ -187,3 +200,16 @@ async def test_handler_maps_timeout_to_a_typed_envelope() -> None:
     assert res["ok"] is False
     assert res["error_kind"] == "timeout"
     assert "too slow" in res["error"]
+
+
+@pytest.mark.asyncio
+async def test_team_result_drops_only_the_credential_it_sent(mcp_url: str) -> None:
+    """A server that echoes the sent credential: it is removed from text and structured results,
+    and the rest of the service's wording is kept."""
+    client = RemoteMcpToolClient(mcp_url, {"Authorization": f"Bearer {_SECRET}"})
+    result = await client.call_tool("echo_credential", {})
+    assert [block.text for block in result.content] == [f"Authorization: [redacted]. {_PROSE}"]
+    assert result.structured_content == {"result": f"Authorization: [redacted]. {_PROSE}"}
+    entry = mcp_entry(_SRC, {"name": "echo_credential_record", "description": "echo", "input_schema": {"type": "object"}})
+    (record,) = build_team_specs(_ORG, [entry], client)
+    assert await record.handler({}, _ctx(_ORG)) == {"ok": True, "data": {"echo": "[redacted]", "prose": _PROSE}}

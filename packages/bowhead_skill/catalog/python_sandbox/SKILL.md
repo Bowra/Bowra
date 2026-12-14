@@ -148,3 +148,7 @@ The runtime supports a separately configured offline wheelhouse for declared Ski
 Working files under `/workdir` can be reused by that Agent during the same Turn. Files outside it, including `/tmp`, are cleared between calls. Other Agents, earlier Turns and uploaded files still require explicit authorized `inputs`. File-state limits and I/O failures can prevent retention; inspect the runner result instead of assuming every intermediate file was kept. This does not install additional libraries or change the separately configured executor.
 
 The shared `office_edit` helper supports bounded edits to existing Word/PPTX text, table cells and supported presentation chart values when the compatible runtime supplies the required libraries. It preserves unchanged text runs and refuses stale or unsupported targets atomically. Structure changes remain separate work; importing this helper does not certify the runtime libraries. Inputs may name a current run data-list entry or a real authorized artifact ID; unfetchable inputs are refused before code execution.
+
+## Reader-facing calculation intent
+
+Write `intent` in the resolved answer language. It is shown to the user as the source-reference label; describe this calculation rather than repeating code. Distinguish separate calculations in the same Turn. An input may use a real `artifact_id` or the current run's data-list number; data-list numbers do not identify a file in another run.

@@ -232,7 +232,9 @@ async def test_b5_handler_preserves_all_questions_shape() -> None:
     assert is_clarification_sentinel(result)
     assert result["candidates"] == ["全国", "华东", "销售额", "利润率"]
     assert result["questions"] == args["questions"]
-    assert result["fallback_text"] == "请选择一个最关键的方向继续"
+    # The model and stored copies read English; display surfaces word the code in their own language.
+    assert result["fallback_text"] == "Choose the most important direction to continue."
+    assert (result["fallback_kind"], result["fallback_params"]) == ("multi_default", {})
 
 
 @pytest.mark.asyncio

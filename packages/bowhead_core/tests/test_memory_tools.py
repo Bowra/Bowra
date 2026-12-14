@@ -171,6 +171,11 @@ async def test_nl_intent_enqueues_candidate_on_confident_hit():
     assert len(cs.enqueued) == 1
     e = cs.enqueued[0]
     assert e["kind"] == "preference" and e["value"] == "我老板叫张总" and e["user_id"] == "u1"
+    # The reason is a code with the number; the interface words it in the viewer's language.
+    from bowhead_memory.candidates import nl_intent_confidence
+
+    assert e["reason"] == "nl_intent:0.95"
+    assert nl_intent_confidence(e["reason"]) == 0.95
 
 
 @pytest.mark.asyncio

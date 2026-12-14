@@ -139,7 +139,8 @@ class ApprovalGate:
 
         reason = arguments.get("reason") if isinstance(arguments, dict) else None
         if not isinstance(reason, str) or not reason.strip():
-            reason = "写操作需要管理员审批"
+            # No reason from the call: store none. The API sends ``reasonCode`` and Admin › Approvals words it.
+            reason = None
         request_key = _request_key(
             turn_id=ctx.turn_id,
             tool_name=tool_name,

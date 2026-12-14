@@ -22,6 +22,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from bowhead_core.analysis_payload import is_faithful_rounding
+from bowhead_core.magnitude_words import iter_word_amounts
 
 if TYPE_CHECKING:
     from bowhead_core.types import ToolInvocation
@@ -158,33 +159,31 @@ def _expand_for_unit_scale(auth: set[float]) -> set[float]:
     return out
 
 
-def verify_numbers_in_text(
-    text: str,
-    authorized: set[float],
-    *,
-    trace: str = "",
-) -> list[tuple[str, float]]:
-    """扫 text 里所有数字；返回 `(raw_match, normalized_value)` 列表 —— 未授权的.
+def _stated_numbers(text: str) -> list[tuple[int, int, str, float, float]]:
+    """Every number in ``text`` as (start, end, raw, written value, value with its unit), in text order.
 
-    trace: 调用方的 turn/section 标识，只进日志，不影响判定。
+    A number followed by a magnitude word of a product language (`967 million`, `5,96 Mrd.`,
+    `967 millones`) is read with that word through `magnitude_words`, as `29.3亿` is read with 亿.
+    The language directive writes amounts this way in English, German, French and Spanish answers;
+    read as the bare 967 they were flagged as not found in the data. A word amount whose separators
+    cannot be read safely (`1.234 Mio.`) is left out instead of being read as a bare number.
     """
-    unauth: list[tuple[str, float]] = []
-    contexts: list[str] = []
+    out: list[tuple[int, int, str, float, float]] = []
+    word_spans: list[tuple[int, int]] = []
+    for amount in iter_word_amounts(text):
+        word_spans.append((amount.start, amount.end))
+        written, value = amount.written, amount.value
+        if written is None or value is None or _inside_identifier(text, amount.start):
+            continue
+        out.append((amount.start, amount.end, amount.number_text, written, value))
     for m in _NUM_RE.finditer(text):
-        if _inside_identifier(text, m.start()):
+        if any(a <= m.start() < b for a, b in word_spans) or _inside_identifier(text, m.start()):
             continue
         raw = m.group(0)
         try:
             v = float(raw.replace(",", ""))
         except ValueError:
             continue
-        # Allowlist: small integers / years
-        if v.is_integer():
-            iv = int(v)
-            if abs(iv) <= _IGNORE_INT_LE:
-                continue
-            if _YEAR_LO <= iv <= _YEAR_HI:
-                continue
         # Normalize unit suffixes.
         # ★ Skip whitespace first: models very often write 「1.38 亿元」 with a space between number and unit;
         # the old three-character adjacent slice yielded " 亿元", making `startswith("亿")` false ⇒ no unit multiplier,
@@ -198,6 +197,31 @@ def verify_numbers_in_text(
             if tail.startswith(unit):
                 scaled = v * mult
                 break
+        out.append((m.start(), m.end(), raw, v, scaled))
+    out.sort(key=lambda token: token[0])
+    return out
+
+
+def verify_numbers_in_text(
+    text: str,
+    authorized: set[float],
+    *,
+    trace: str = "",
+) -> list[tuple[str, float]]:
+    """扫 text 里所有数字；返回 `(raw_match, normalized_value)` 列表 —— 未授权的.
+
+    trace: 调用方的 turn/section 标识，只进日志，不影响判定。
+    """
+    unauth: list[tuple[str, float]] = []
+    contexts: list[str] = []
+    for start, end, raw, v, scaled in _stated_numbers(text):
+        # Allowlist: small integers / years
+        if v.is_integer():
+            iv = int(v)
+            if abs(iv) <= _IGNORE_INT_LE:
+                continue
+            if _YEAR_LO <= iv <= _YEAR_HI:
+                continue
         # Accept if raw or scaled matches any authorized value (covers "29.3亿" vs 2.93e9).
         if authorized:
             # ★ Criterion: faithful rounding, rather than a universal relative tolerance.
@@ -207,9 +231,9 @@ def verify_numbers_in_text(
             # but zero decimals ("2亿") need 16.67%; a zero-decimal ratio ("18%") needs 25%.
             # ⇒ Fixed tolerances by magnitude fail at both ends; judge written precision instead.
             # The old rel_tol=0.05 was too loose (9.99亿 vs 9.80亿, a 1.94% difference, passed),
-            # yet the spacing bug above accidentally restored some rejection; fix both issues in the same batch.
+            # yet the spacing bug in `_stated_numbers` accidentally restored some rejection; fix both issues in the same batch.
             stated = (v, scaled)
-            if v > 0 and _DECREASE_BEFORE.search(text[max(0, m.start() - 16) : m.start()]):
+            if v > 0 and _DECREASE_BEFORE.search(text[max(0, start - 16) : start]):
                 stated = (v, scaled, -v, -scaled)
             ok = any(is_faithful_rounding(value, a) for value in stated for a in authorized)
             # Derived-number fallback: accept simple derivations from two authorized values (a/b-1, a-b, a×b%).
@@ -221,7 +245,7 @@ def verify_numbers_in_text(
         if not ok:
             unauth.append((raw, v))
             if len(contexts) < _LOG_MAX_SAMPLES:
-                contexts.append(raw + text[m.end() : m.end() + _LOG_CTX_AFTER])
+                contexts.append(raw + text[end : end + _LOG_CTX_AFTER])
     if unauth:
         # ★ Log only when actually flagging: this function runs per line (`report_writer_loop`
         # calls it once for each Markdown line); unconditional logging floods logs. Flagging is rare,
@@ -347,8 +371,20 @@ def unsourced_quantities(text: str, authorized: Iterable[float]) -> list[str]:
     """
     normalized = unicodedata.normalize("NFKC", text or "")
     ordered = sorted({float(v) for v in authorized if math.isfinite(v)})
-    flagged: list[str] = []
+    found: list[tuple[int, str]] = []  # (position, label) of each unsourced quantity
+    # Magnitude words are units like 亿 (`$967 million`, `5,96 Mrd. €`); see `_stated_numbers`. An amount whose
+    # separators cannot be read safely is left unchecked rather than read as a bare number.
+    word_spans: list[tuple[int, int]] = []
+    for amount in iter_word_amounts(normalized):
+        word_spans.append((amount.start, amount.end))
+        stated_amount = amount.value
+        if stated_amount is None or stated_amount == 0:
+            continue
+        if not _has_faithful_source(stated_amount, ordered):
+            found.append((amount.start, f"{amount.number_text} {amount.word}"))
     for m in _NUM_RE.finditer(normalized):
+        if any(a <= m.start() < b for a, b in word_spans):
+            continue
         raw = m.group(0)
         try:
             value = float(raw.replace(",", ""))
@@ -364,9 +400,11 @@ def unsourced_quantities(text: str, authorized: Iterable[float]) -> list[str]:
         if stated == 0 or (mult == 0.01 and value == 100):
             continue  # "0" and "100%" are expressions, not retrieved figures.
         if not _has_faithful_source(stated, ordered):
-            label = f"{raw}{unit}"
-            if label not in flagged:
-                flagged.append(label)
+            found.append((m.start(), f"{raw}{unit}"))
+    flagged: list[str] = []
+    for _, label in sorted(found, key=lambda item: item[0]):
+        if label not in flagged:
+            flagged.append(label)
     return flagged
 
 

@@ -927,7 +927,7 @@ export interface SkillDetailDTO extends SkillSummaryDTO {
   package_files?: SkillPackageFileInfo[];
   evals_count: number;
   has_evals: boolean;
-  /** Custom subagents referencing this skill (always empty with subagent_creator flag off). */
+  /** Custom subagents referencing this skill. */
   used_by_subagents?: SkillUsedByDTO[];
   /** skill-team-governance: personal-bundle fingerprint (compare team approved_sha256 for synchronized/behind states). */
   content_sha256?: string | null;
@@ -2972,6 +2972,8 @@ export interface ApprovalDTO {
   toolName: string;
   arguments: Record<string, unknown>;
   reason: string | null;
+  /** Set when the call gave no reason; the page words it. Older servers omit it. */
+  reasonCode?: "write_needs_admin_approval" | null;
   riskLevel: string;
   status:
     | "pending"
@@ -3315,7 +3317,10 @@ export interface ExportJobDTO {
   artifactId: string | null;
   filename: string | null;
   size: number | null;
+  /** Text stored by jobs that failed before codes replaced it; shown as is. */
   error: string | null;
+  /** Stable failure code of a durable job, worded by `exportJobFailureText` in the reader's language. */
+  errorCode?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -3377,6 +3382,10 @@ export function normalizeExportJobDTO(raw: RawExportJobDTO): ExportJobDTO {
     filename: (raw.filename as string | null | undefined) ?? null,
     size: (raw.size as number | null | undefined) ?? null,
     error: (raw.error as string | null | undefined) ?? normalizedStatus.error,
+    errorCode:
+      (raw.errorCode as string | null | undefined) ??
+      (raw.error_code as string | null | undefined) ??
+      null,
     createdAt: String(raw.createdAt ?? raw.created_at ?? ""),
     updatedAt: String(raw.updatedAt ?? raw.updated_at ?? ""),
   };

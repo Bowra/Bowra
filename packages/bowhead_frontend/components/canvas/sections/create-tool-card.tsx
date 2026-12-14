@@ -102,6 +102,14 @@ const SUCCESS_WARN: React.CSSProperties = {
   border: "1px solid var(--c-warn-line)", fontSize: "0.75rem", lineHeight: 1.55,
 };
 const LARGE_SPEC_OPS = 12; // mirror the backend group-by-tag / empty-guard threshold
+
+/** The tools checked when a list is first read: the service's reviewed core tools when Bowhead knows them
+ * (Zapier), otherwise its read tools on a list of 12 or fewer (change c — guide a subset; writes opt-in). */
+function initialSelection(operations: OpSummary[], count: number): Set<string> {
+  const core = operations.filter((o) => o.recommended).map((o) => o.operation_id);
+  if (core.length) return new Set(core);
+  return new Set(count > LARGE_SPEC_OPS ? [] : operations.filter((o) => !o.is_write).map((o) => o.operation_id));
+}
 const MAX_DESC = 200;
 /** Internal sentinel for ops without a tag; rendered via t("no_tag"). */
 const NO_TAG = "__no_tag__";
@@ -543,6 +551,19 @@ function Stepper({ active, t }: { active: 0 | 1 | 2; t: TFn }) {
 
 // ── main card ────────────────────────────────────────────────────────────────
 
+/** Route-away hint codes the server sends with a non-OpenAPI source → their `create_tool.*` wording. */
+const ROUTE_AWAY_HINT_KEYS: Readonly<Record<string, string>> = {
+  mcp_url: "route_away_mcp_url",
+  mcp_config: "route_away_mcp_config",
+  repo: "route_away_repo",
+};
+
+/** The route-away hint in the reader's language; an unknown code (a newer server) keeps the server's text. */
+export function routeAwayHintText(routeAway: { hint: string; hint_code?: string | null }, t: TFn): string {
+  const key = routeAway.hint_code ? ROUTE_AWAY_HINT_KEYS[routeAway.hint_code] : undefined;
+  return key ? t(key) : routeAway.hint;
+}
+
 
 /** Create-tool card failure → explanation key under `create_tool.*` (selected by step/status, no raw API text). */
 export function createToolFailureKey(step: "parse" | "authorize" | "create", cause: unknown): string {
@@ -618,7 +639,7 @@ export function CreateToolCard({
     const fallback = recovery ? tTools(recovery) : t(createToolFailureKey(step, cause));
     setError(shownError(backend.failureMessage ? backend.failureMessage(step, cause, fallback) : fallback, cause));
   };
-  const [routeAway, setRouteAway] = useState<{ kind: string; hint: string } | null>(null);
+  const [routeAway, setRouteAway] = useState<{ kind: string; hint: string; hint_code?: string | null } | null>(null);
 
   // parsed source
   const [specJson, setSpecJson] = useState("");
@@ -770,8 +791,7 @@ export function CreateToolCard({
           setCount(mcp.count);
           setBaseUrl(url);
           if (token) setAuth(tokenKind); // carry it into configure + create (create sends {value})
-          const mreads = mcp.operations.filter((o) => !o.is_write).map((o) => o.operation_id);
-          setSel(new Set(mcp.count > LARGE_SPEC_OPS ? [] : mreads));
+          setSel(initialSelection(mcp.operations, mcp.count));
           setStep("configure");
           return;
         }
@@ -801,8 +821,7 @@ export function CreateToolCard({
               setOps(mcp.operations);
               setCount(mcp.count);
               setBaseUrl(url);
-              const mreads = mcp.operations.filter((o) => !o.is_write).map((o) => o.operation_id);
-              setSel(new Set(mcp.count > LARGE_SPEC_OPS ? [] : mreads));
+              setSel(initialSelection(mcp.operations, mcp.count));
               setStep("configure");
               return;
             }
@@ -810,7 +829,7 @@ export function CreateToolCard({
             /* couldn't connect as MCP → fall through to the polite route-away hint */
           }
         }
-        setRouteAway({ kind: res.kind, hint: res.hint }); // change (d): polite B-type route-away
+        setRouteAway({ kind: res.kind, hint: res.hint, hint_code: res.hint_code }); // change (d): polite B-type route-away
         return;
       }
       if (!("openapi_spec_json" in res)) return; // narrow: the top-level preview never returns the MCP variant
@@ -821,9 +840,7 @@ export function CreateToolCard({
       setOps(res.operations);
       setCount(res.count);
       setBaseUrl(deriveBaseUrl(res.openapi_spec_json, mode === "url" ? url : null));
-      // pre-select read ops by default (change c — guide a subset; writes opt-in)
-      const reads = res.operations.filter((o) => !o.is_write).map((o) => o.operation_id);
-      setSel(new Set(res.count > LARGE_SPEC_OPS ? [] : reads));
+      setSel(initialSelection(res.operations, res.count));
       setStep("configure");
     } catch (e) {
       showToolFailure("parse", e);
@@ -1071,7 +1088,7 @@ export function CreateToolCard({
       return (
         <div style={{ padding: "16px 18px 18px", display: "flex", flexDirection: "column", gap: 13 }}>
           <Callout tone="info" icon="info">
-            <b style={{ fontWeight: 600 }}>{t("not_openapi")}</b> {routeAway.hint}
+            <b style={{ fontWeight: 600 }}>{t("not_openapi")}</b> {routeAwayHintText(routeAway, t)}
           </Callout>
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
             <button type="button" className={BTN_GHOST} onClick={() => setRouteAway(null)}>

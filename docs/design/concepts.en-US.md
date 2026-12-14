@@ -59,3 +59,5 @@ Run `packages/bowhead_core/tests/test_workspace_datarc_namespace_guard.py` after
 Coach proposal review groups related Agent changes or suggested tests. The Owner may expand the review to inspect differences or select individual items. Adopting tests does not run them or release an Agent. Direct Coach writes to an existing draft retain their original receipt and do not require a second adoption.
 
 **Showing identifiers.** User-facing pages show an ID complete, never a prefix or suffix of it, so the same Turn or Session reads the same everywhere; long IDs (such as IM Sessions) wrap instead of being cut. A troubleshooting surface that shows a Turn ID also shows its Session ID: Turn replay, the credit ledger and its CSV, approvals, and chat diagnostics. The interface names are **Session** and **Turn** (Chinese 会话 and 对话轮次), with labels **Session ID** and **Turn ID**.
+
+A Department (`team_departments`, `dept_`) is an organizational unit within one Team. Multiple direct affiliations belong to the Team membership. A manager is a separate person reference. Department membership can select a group roster and never confers an administrative role.

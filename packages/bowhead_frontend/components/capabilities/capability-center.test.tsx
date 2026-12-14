@@ -84,7 +84,6 @@ const member = {
   team_id: "team_1",
   team_role: "member",
   capabilities: {
-    subagent_creator: true,
     subagent_management_v2: true,
     personal_mcp: true,
   },

@@ -63,6 +63,7 @@ const CAPABILITY_DESCRIPTION_KEYS: Record<string, string> = {
   cap_team_read: "capability_desc_team_read",
   cap_team_write: "capability_desc_team_write",
   cap_visualize: "capability_desc_visualize",
+  cap_web_fetch: "capability_desc_web_fetch",
   cap_web_research: "capability_desc_web_research",
 };
 

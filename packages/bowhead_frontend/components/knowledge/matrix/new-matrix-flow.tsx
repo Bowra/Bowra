@@ -27,6 +27,7 @@ import { fieldsToColumns, isColumnGroupKind } from "@/lib/kb-matrix/graduate-api
 import { kbMatrixMutationError } from "@/lib/kb-matrix/mutation-error";
 import { type NewColumnIn, createMatrix } from "@/lib/kb-matrix/run-api";
 import type { MatrixVisibility } from "@/lib/kb-matrix/types";
+import { useSeedText } from "@/lib/kb-seed-copy";
 
 import { IcPlus } from "./matrix-icons";
 
@@ -62,6 +63,7 @@ export function NewMatrixFlow({
   onError,
 }: NewMatrixFlowProps) {
   const t = useTranslations("kbMatrix");
+  const seedText = useSeedText();
   const skipFiles = !!preselectedFileIds?.length;
   const [step, setStep] = useState<1 | 2>(1);
   // review P1 second safeguard: preset may arrive late (matrix-tab already gates loading, but SPA
@@ -93,8 +95,9 @@ export function NewMatrixFlow({
   }, [docTypes]);
 
   const selDt = sel === "blank" ? null : (templates.find((d) => d.doc_type_id === sel) ?? null);
-  const columns: NewColumnIn[] = preset ? preset.columns : selDt ? fieldsToColumns(selDt.fields) : [];
-  const defaultName = preset ? preset.name : (selDt?.name ?? t("blank_matrix_name"));
+  // A seeded template's columns are created in the interface language; the matrix is user data from then on.
+  const columns: NewColumnIn[] = preset ? preset.columns : selDt ? fieldsToColumns(seedText.shownFields(selDt)) : [];
+  const defaultName = preset ? preset.name : selDt ? seedText.name(selDt) : t("blank_matrix_name");
 
   // review P2: hold onError in ref; matrix-tab passes inline closure (new identity each parent render),
   // so dependency inclusion loops fetch failure→Toast→parent render→effect rerun, endless refetch/Toast storm.
@@ -258,14 +261,14 @@ export function NewMatrixFlow({
                   onKeyDown={(e) => e.key === "Enter" && setSel(dt.doc_type_id)}
                 >
                   <div className="tophead">
-                    <span className="t">{dt.name}</span>
+                    <span className="t">{seedText.name(dt)}</span>
                     <span className={"kb-kind " + k}>{t(`kind_${k}` as never)}</span>
                   </div>
-                  <div className="d">{dt.description}</div>
+                  <div className="d">{seedText.description(dt)}</div>
                   <div className="mx-chips">
                     {dt.fields.map((f) => (
                       <span className="chip" key={f.name}>
-                        {f.name}
+                        {seedText.fieldLabel(dt, f)}
                       </span>
                     ))}
                   </div>

@@ -898,6 +898,73 @@
   font-weight: 500;
 }
 
+/* Composer "Pasted text" block (long-user-input S3; ProseMirror atom in the text flow): 24 high, fill-2, r-1, a 14px
+ * clipboard glyph, the label and a quiet size line; hover fill-3; the focus ring when focused or selected. Its preview
+ * is a shared Dialog with the text in a scrolling surface-2 well. */
+:root:root .composer-paste-block {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 24px;
+  margin: 0 2px;
+  padding: 0 8px;
+  border-radius: var(--r-1);
+  background: var(--c-fill-2);
+  color: var(--c-ink);
+  font: 500 var(--fs-sm) / 1 var(--font-control);
+  vertical-align: -5px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+:root:root .composer-paste-block:hover {
+  background: var(--c-fill-3);
+}
+:root:root .composer-paste-block:focus-visible,
+:root:root .composer-paste-block.ProseMirror-selectednode {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+:root:root .composer-paste-block__icon {
+  flex: none;
+  color: var(--c-ink-3);
+}
+:root:root .composer-paste-block__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root:root .composer-paste-block__meta {
+  color: var(--c-ink-3);
+  font-weight: 400;
+}
+:root:root .composer-paste-preview__meta {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+:root:root .composer-paste-preview__text {
+  max-height: min(300px, 50vh);
+  margin-top: var(--space-3);
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: var(--r-2);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root:root .composer-paste-preview__text:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+:root:root .composer-paste-preview__remove {
+  margin-inline-end: auto;
+}
+
 /* ═════════════════════════════════════════════════════════════
  * 6. Business badges and chips: batch 2 badge shape (20 high / small 18, 11.5px/600, pill radius, system font),
  * each family sets --ui-badge-bg / --ui-badge-fg / --ui-badge-ring (token values only), same six tones as batch 2.
@@ -1087,16 +1154,6 @@
   font-size: 0.6875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-/* Failure filter: selected chip (26 high, r2), danger tone */
-:root:root .mx-fchip {
-  height: 26px;
-  border: 0;
-  border-radius: var(--r-2);
-  background: var(--c-err-soft);
-  color: var(--c-err-ink);
-  font-family: var(--font-control);
-  font-weight: 600;
 }
 /* Option-editor labels: filled chips; AI suggestions retain dashed border (means pending confirmation) */
 :root:root .mx-tag {
@@ -1978,51 +2035,12 @@
   color: var(--c-accent-ink);
   opacity: 0.4;
 }
-
-
-
-/* ── System built-in agent · settings: lead, optional skills list (control border, --r-2, group title 11/600) ── */
-:root:root .legacy-bsa-intro {
-  margin: 0;
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  line-height: 1.55;
-}
-:root:root .legacy-bsa-skills {
-  padding: 4px;
-  border: 0;
-  border-radius: var(--r-2);
-  background: var(--c-surface);
-  box-shadow: inset 0 0 0 var(--hairline) var(--c-control-line);
-  font-family: var(--font-control);
-}
-:root:root .legacy-bsa-skill {
-  min-height: var(--control-h-md);
-  padding: 4px 8px;
-  border-radius: var(--r-1);
-  color: var(--c-ink);
-  font-size: var(--fs-md);
-}
-:root:root .legacy-bsa-skill:hover {
-  background: var(--c-fill-1);
-}
 :root:root .legacy-bsa-skill-name {
   font-size: var(--fs-sm);
 }
 :root:root .legacy-bsa-skill-desc {
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
-}
-:root:root .legacy-bsa-skills-group {
-  padding: 8px 8px 2px;
-  color: var(--c-ink-3);
-  font-size: 0.6875rem;
-  font-weight: 600;
-}
-:root:root .legacy-bsa-skills-loading {
-  color: var(--c-ink-3);
-  font-size: var(--fs-md);
 }
 
 /* ── Credits dialogs: replace mono uppercase labels (12/600 --c-ink-2); period-reset preview note uses light background, no left stripe ── */

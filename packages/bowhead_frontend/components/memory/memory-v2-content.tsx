@@ -82,7 +82,7 @@ import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { MEMORY_FOCUS_PARAM } from "@/lib/legacy-app-links";
 import { _gateRefusal } from "@/lib/use-memory-candidates";
 import { notify, toast } from "@/lib/use-toast";
-import { useMemoryScopeLabel, withoutMemoryIds } from "@/lib/memory-display";
+import { useCandidateReason, useMemoryScopeLabel } from "@/lib/memory-display";
 import { formatDate } from "@/lib/locale";
 
 type ItemState = "active" | "trashed";
@@ -129,6 +129,7 @@ function memoryErrorText(error: unknown, t: (key: string, values?: Record<string
 
 export function MemoryV2Content() {
   const t = useTranslations("memory_page.v2");
+  const candidateReason = useCandidateReason();
   const scopeLabel = useMemoryScopeLabel();
   const tCard = useTranslations("memory_card");
   const locale = useLocale();
@@ -932,8 +933,8 @@ export function MemoryV2Content() {
                   )}
                   <div className="memory-v2-suggestion-copy">
                     <p>{candidate.display_value ?? t("content_unavailable")}</p>
-                    {withoutMemoryIds(candidate.display_reason) && (
-                      <small>{withoutMemoryIds(candidate.display_reason)}</small>
+                    {candidateReason(candidate) && (
+                      <small>{candidateReason(candidate)}</small>
                     )}
                     <div className="memory-v2-suggestion-meta">
                       <span>

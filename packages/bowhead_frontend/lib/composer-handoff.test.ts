@@ -25,8 +25,12 @@ import { StrictMode } from "react";
 import {
   COMPOSER_AGENT_USE_KEY,
   composerAgentHandoffAdmitted,
+  COMPOSER_ORIGIN_KEY,
   COMPOSER_PREFILL_KEY,
+  requestComposerFocus,
   takeComposerAgentUse,
+  takeComposerFocus,
+  takeComposerOrigin,
   takeComposerPrefill,
   useComposerAgentUseHandoff,
 } from "./composer-handoff";
@@ -173,6 +177,33 @@ describe("composerAgentHandoffAdmitted", () => {
   });
 });
 
+describe("takeComposerOrigin and the focus request (home-feed FR13, FR24)", () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it("consumes the 动态 card a step came from exactly once", () => {
+    sessionStorage.setItem(COMPOSER_ORIGIN_KEY, JSON.stringify({ key: "run:sjr_1", title: "Weekly sales finished" }));
+    expect(takeComposerOrigin()).toEqual({ key: "run:sjr_1", title: "Weekly sales finished" });
+    expect(takeComposerOrigin()).toBeNull();
+  });
+
+  it("drops a malformed origin and shortens a long title", () => {
+    for (const raw of ["{", JSON.stringify({ key: "", title: "x" }), JSON.stringify({ key: "run:1", title: " " }), JSON.stringify([1])]) {
+      sessionStorage.setItem(COMPOSER_ORIGIN_KEY, raw);
+      expect(takeComposerOrigin()).toBeNull();
+      expect(sessionStorage.getItem(COMPOSER_ORIGIN_KEY)).toBeNull();
+    }
+    sessionStorage.setItem(COMPOSER_ORIGIN_KEY, JSON.stringify({ key: "run:1", title: "a".repeat(400) }));
+    expect(takeComposerOrigin()?.title).toHaveLength(300);
+  });
+
+  it("asks once for the cursor in the next Home composer", () => {
+    expect(takeComposerFocus()).toBe(false);
+    requestComposerFocus();
+    expect(takeComposerFocus()).toBe(true);
+    expect(takeComposerFocus()).toBe(false);
+  });
+});
+
 describe("★ 消费点必须挂在无条件渲染的页面上（漂移闸）", () => {
   it("ChatWorkbench 不得再读这个键", () => {
     // It mounts only with runner.started || showingReportOnly; reading here means the empty-state home-page
@@ -184,6 +215,10 @@ describe("★ 消费点必须挂在无条件渲染的页面上（漂移闸）", 
   it("页面这一层必须读它", () => {
     const page = read("app/(app)/page.tsx");
     expect(page).toContain("takeComposerPrefill");
+    // The 动态 origin and the focus request travel the same way and are read by the same page.
+    expect(page).toContain("takeComposerOrigin");
+    expect(page).toContain("takeComposerFocus");
+    expect(read("components/chat-workbench.tsx")).not.toContain("takeComposerOrigin");
   });
 
   it("★ 键名只有一处定义 —— 两边各写一遍字面量正是上次改漏一边的原因", () => {

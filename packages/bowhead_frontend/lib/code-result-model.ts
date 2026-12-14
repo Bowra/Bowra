@@ -1,4 +1,4 @@
-import type { PyCellSpec, ReportSection } from "@/lib/types";
+import type { ReportSection } from "@/lib/types";
 import type { PythonExecutionStep } from "@/lib/use-running-python";
 
 type CodeSection = Extract<ReportSection, { kind: "sql_block" | "code_block" }>;
@@ -86,29 +86,12 @@ function runFromSection(section: CodeSection, stepRoles: OutputRoles): CodeRunIt
   };
 }
 
-function runFromLegacyCell(cell: PyCellSpec, index: number): CodeRunItem {
-  return {
-    key: `legacy-cell:${index}:${cell.n}`,
-    language: "python",
-    label: cell.name || null,
-    actor: cell.subagentId ? "subagent" : "lead",
-    status: cell.status,
-    code: cell.code || null,
-    codeTruncated: false,
-    stdout: cell.output,
-    durationMs: cell.durMs,
-    outputs: [],
-  };
-}
-
 export function projectCodeRuns({
   sections,
   executionSteps = [],
-  legacyPyCells = [],
 }: {
   sections: readonly ReportSection[];
   executionSteps?: readonly PythonExecutionStep[];
-  legacyPyCells?: readonly PyCellSpec[];
 }): CodeRunItem[] {
   const codeSections = sections.filter((section): section is CodeSection => (
     section.kind === "code_block"
@@ -150,6 +133,5 @@ export function projectCodeRuns({
     ...running,
     ...completed,
     ...completedEvents,
-    ...legacyPyCells.map(runFromLegacyCell),
   ];
 }

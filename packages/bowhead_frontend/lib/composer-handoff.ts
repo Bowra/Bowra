@@ -25,6 +25,57 @@ import type { AttachmentRef } from "@/lib/types";
 export const COMPOSER_PREFILL_KEY = "bowhead:composer-prefill";
 export const COMPOSER_ATTACH_KEY = "bowhead:composer-attach";
 export const COMPOSER_AGENT_USE_KEY = "bowhead:composer-agent-use";
+export const COMPOSER_ORIGIN_KEY = "bowhead:composer-origin";
+export const COMPOSER_FOCUS_KEY = "bowhead:composer-focus";
+
+/**
+ * Where a staged message came from: a 动态 card (home-feed FR13). Home shows it as a removable chip and, once the
+ * message is sent, records the card as followed up (FR16, FR28). It travels beside the prefill or Agent handoff.
+ */
+export type ComposerOrigin = { key: string; title: string };
+
+const MAX_ORIGIN_KEY = 200;
+const MAX_ORIGIN_TITLE = 300;
+
+function stageComposerOrigin(origin: ComposerOrigin | undefined): void {
+  if (origin) sessionStorage.setItem(COMPOSER_ORIGIN_KEY, JSON.stringify(origin));
+}
+
+/** Consume the staged origin once; a malformed value reads as none. */
+export function takeComposerOrigin(): ComposerOrigin | null {
+  try {
+    const raw = sessionStorage.getItem(COMPOSER_ORIGIN_KEY);
+    if (raw === null) return null;
+    sessionStorage.removeItem(COMPOSER_ORIGIN_KEY);
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const { key, title } = value as Record<string, unknown>;
+    if (typeof key !== "string" || !key || key.length > MAX_ORIGIN_KEY) return null;
+    if (typeof title !== "string" || !title.trim()) return null;
+    return { key, title: title.length > MAX_ORIGIN_TITLE ? `${title.slice(0, MAX_ORIGIN_TITLE - 1)}…` : title };
+  } catch {
+    return null;
+  }
+}
+
+/** 新工作 on 动态 (FR24): the next Home page opens with the cursor in its composer. */
+export function requestComposerFocus(): void {
+  try {
+    sessionStorage.setItem(COMPOSER_FOCUS_KEY, "1");
+  } catch {
+    /* Storage unavailable: Home opens without moving the cursor. */
+  }
+}
+
+export function takeComposerFocus(): boolean {
+  try {
+    if (sessionStorage.getItem(COMPOSER_FOCUS_KEY) === null) return false;
+    sessionStorage.removeItem(COMPOSER_FOCUS_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * `text` is an optional request staged after the Agent reference; nothing is sent until the user sends it.
@@ -60,9 +111,10 @@ export function composerAgentHandoffAdmitted(
 
 /** Open a fresh chat with a pending Agent identity (a Team or system Agent), resolved to an exact
  * authorized reference by the destination page before it reaches Composer. */
-export function handoffAgentToNewChat(agent: ComposerAgentUse): void {
+export function handoffAgentToNewChat(agent: ComposerAgentUse, origin?: ComposerOrigin): void {
   try {
     sessionStorage.setItem(COMPOSER_AGENT_USE_KEY, JSON.stringify(agent));
+    stageComposerOrigin(origin);
   } catch {
     /* The destination will still open; it cannot bind the Agent without storage. */
   }
@@ -175,10 +227,11 @@ export function handoffAttachmentsToNewChat(refs: AttachmentRef[]): void {
  * open a fresh chat with the failed question, and its attachments, staged in the composer for review.
  * Uses the same one-shot keys as the other handoffs; the home page consumes them.
  */
-export function handoffQuestionToNewChat(text: string, attachments: AttachmentRef[] = []): void {
+export function handoffQuestionToNewChat(text: string, attachments: AttachmentRef[] = [], origin?: ComposerOrigin): void {
   try {
     if (text.trim()) sessionStorage.setItem(COMPOSER_PREFILL_KEY, text);
     if (attachments.length > 0) sessionStorage.setItem(COMPOSER_ATTACH_KEY, JSON.stringify(attachments));
+    stageComposerOrigin(origin);
   } catch {
     /* Storage unavailable → still open the new session, without staging. */
   }

@@ -36,7 +36,7 @@ function Stateful() {
         capLabel={(c: string) => c}
         onPatch={((p: Partial<typeof DRAFT>) => setDraft((d) => ({ ...d, ...p }))) as never}
         onToggleCap={vi.fn()} onTest={vi.fn()} onAutoFill={vi.fn()} discoveringModels={false}
-        onSave={vi.fn()} onCancel={vi.fn()} v2 azureEnabled customHttpEnabled onTouch={vi.fn()}
+        onSave={vi.fn()} onCancel={vi.fn()} onTouch={vi.fn()}
       />
     </NextIntlClientProvider>
   );

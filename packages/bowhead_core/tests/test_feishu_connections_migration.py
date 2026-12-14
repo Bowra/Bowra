@@ -2,9 +2,11 @@
 
 import json
 import sqlite3
+from importlib import import_module
 from pathlib import Path
 
 from alembic import command
+from bowhead_core.sqlite_domains import appended_columns
 from test_office_upload_confirmation_migration import _config
 
 from bowhead_core import account_erasure
@@ -36,7 +38,28 @@ def test_feishu_connections_migration_preserves_existing_binding_session(tmp_pat
             None,
         )
         for table in ("feishu_binding_sessions", "feishu_connections", "feishu_inbox"):
-            assert [row[1] for row in db.execute("SELECT * FROM pragma_table_info(?)", (table,))] == policy[table]["columns"]
+            expected = policy[table]["columns"]
+            if table == "feishu_connections":
+                expected = [column for column in expected if column not in appended_columns(table)]
+            assert [row[1] for row in db.execute("SELECT * FROM pragma_table_info(?)", (table,))] == expected
+
+
+def test_feishu_login_migration_defaults_off_for_an_existing_connection(tmp_path: Path) -> None:
+    path = tmp_path / "core.db"
+    config = _config(path)
+    with sqlite3.connect(path) as db:
+        db.execute(import_module(f"bowhead_core.migrations.versions.{REVISION}").DDL[0])
+        db.execute(
+            """INSERT INTO feishu_connections(id,team_id,app_id,enabled,event_ingress,credentials)
+               VALUES ('connection','team','app',1,'long_connection','sealed')"""
+        )
+    command.stamp(config, "0255_space_kb_grant_cleanup")
+    command.upgrade(config, "0256_feishu_login")
+    command.upgrade(config, "0256_feishu_login")
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT enabled, credentials, login_allowed, login_revision FROM feishu_connections").fetchall() == [(1, "sealed", 0, 0)]
+        policy = json.loads(Path(account_erasure.__file__).with_name("account_erasure_policy.json").read_text())["tables"]
+        assert [row[1] for row in db.execute("PRAGMA table_info(feishu_connections)")] == policy["feishu_connections"]["columns"]
 
 
 def test_feishu_connections_migration_before_first_gateway_start(tmp_path: Path) -> None:

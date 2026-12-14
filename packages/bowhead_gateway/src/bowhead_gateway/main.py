@@ -63,6 +63,9 @@ from bowhead_gateway.routes import (
     datarc as datarc_routes,
 )
 from bowhead_gateway.routes import (
+    feed as feed_routes,
+)
+from bowhead_gateway.routes import (
     feishu as feishu_routes,
 )
 from bowhead_gateway.routes import (
@@ -73,6 +76,9 @@ from bowhead_gateway.routes import (
 )
 from bowhead_gateway.routes import (
     home_proposals as home_proposal_routes,
+)
+from bowhead_gateway.routes import (
+    home_timeline as home_timeline_routes,
 )
 from bowhead_gateway.routes import (
     memory_candidates as memory_candidates_routes,
@@ -917,6 +923,11 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     home_proposal_cache_store = HomeProposalCacheStore(db_path)
     await home_proposal_cache_store.initialize()
 
+    from bowhead_core.home_feed.store import HomeTimelineStore
+
+    home_timeline_store = HomeTimelineStore(db_path)
+    await home_timeline_store.initialize()
+
     # ─── Theme config M1: team-level theme policy store ─────────────────────
     from bowhead_core.team_settings_store import TeamSettingsStore
 
@@ -1358,10 +1369,11 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     register_clarification_dismiss_tool(tool_registry, service=lambda: GatewayClarificationActions(app))
     from bowhead_core.agents.plan_propose_tool import register_plan_propose_tool
-    from bowhead_core.answer_cards import break_even_spec
+    from bowhead_core.answer_cards import break_even_spec, interactive_answer_spec
 
     register_plan_propose_tool(tool_registry)
     tool_registry.register(break_even_spec())
+    tool_registry.register(interactive_answer_spec())
     # remember-rebuild (dogfood s_3e854 item 2): remember / recall Lead tools.
     from bowhead_core.memory_tools import register_memory_tools
 
@@ -1863,6 +1875,7 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.personal_appearance_store = personal_appearance_store
     app.state.personal_appearance_service = personal_appearance_service
     app.state.home_proposal_cache_store = home_proposal_cache_store
+    app.state.home_timeline_store = home_timeline_store
     app.state.team_settings_store = team_settings_store
     app.state.chart_style_store = chart_style_store
     app.state.chart_style_read_service = chart_style_read_service
@@ -2722,6 +2735,7 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             anchors_store=memory_note_anchors_store,  # V4 PRD-D-4-1
             notification_service=notification_service,  # review-fix P1: badge resolve
             destructive_operation_store=(memory_destructive_operation_store),
+            home_timeline_store=home_timeline_store,
         ),
     )
     app.state.tool_registry = tool_registry
@@ -4243,6 +4257,8 @@ def create_app() -> FastAPI:
     app.include_router(notifications_routes.router, prefix="/api/v1/notifications", tags=["notifications"])
     app.include_router(home_routes.router, prefix="/api/v1/home", tags=["home"])
     app.include_router(home_proposal_routes.router, prefix="/api/v1/home", tags=["home"])
+    app.include_router(home_timeline_routes.router, prefix="/api/v1/home", tags=["home"])
+    app.include_router(feed_routes.router, prefix="/api/v1/feed", tags=["feed"])
     app.include_router(
         feishu_connection_routes.router,
         prefix="/api/v1/integrations/feishu",

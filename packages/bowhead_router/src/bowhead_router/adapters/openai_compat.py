@@ -73,6 +73,7 @@ from bowhead_router.outbound import (
     resolve_outbound_params,
     wire_param_name,
 )
+from bowhead_router.request_record import RequestRecordRef
 from bowhead_router.ssrf_guard import build_guarded_async_client
 from bowhead_router.tool_args import loads_tool_arguments
 from bowhead_router.tool_names import ToolNameMap, to_wire_tool_name
@@ -323,7 +324,9 @@ class OpenAICompatibleAdapter:
         body = self._build_body(req, stream=False)
         transport = self._transport_for(req)
         headers = materialize_transport_headers(transport)
+        record_ref = RequestRecordRef()
         attempt = await begin_physical_invocation(
+            record_ref=record_ref,
             provider=self.provider_name,
             model=req.model,
             adapter_contract_key=f"{self.adapter_type}/{transport.adapter_contract_version}",
@@ -394,7 +397,9 @@ class OpenAICompatibleAdapter:
                     rejected_outbound,
                 )
             body_retry = self._build_body(req, stream=False)
+            record_ref = RequestRecordRef()
             attempt = await begin_physical_invocation(
+                record_ref=record_ref,
                 provider=self.provider_name,
                 model=req.model,
                 adapter_contract_key=f"{self.adapter_type}/{transport.adapter_contract_version}",
@@ -457,7 +462,9 @@ class OpenAICompatibleAdapter:
                 _chi_sniff.mark_dropped(self.provider_name)
                 # Retry without the flag — rebuild body (sniff drop now in effect)
                 body_retry = self._build_body(req, stream=False)
+                record_ref = RequestRecordRef()
                 attempt = await begin_physical_invocation(
+                    record_ref=record_ref,
                     provider=self.provider_name,
                     model=req.model,
                     adapter_contract_key=f"{self.adapter_type}/{transport.adapter_contract_version}",
@@ -590,6 +597,7 @@ class OpenAICompatibleAdapter:
             usage=authoritative_usage,
             response=data,
         )
+        record_ref.attach(response)
         return response
 
     async def stream(self, req: LLMRequest) -> AsyncIterator[LLMChunk]:
@@ -650,7 +658,9 @@ class OpenAICompatibleAdapter:
             for _attempt in range(2):
                 attempt = None
                 attempt_settled = False
+                record_ref = RequestRecordRef()
                 attempt = await begin_physical_invocation(
+                    record_ref=record_ref,
                     provider=self.provider_name,
                     model=req.model,
                     adapter_contract_key=(f"{self.adapter_type}/{transport.adapter_contract_version}/authoritative-stream-usage-v1"),
@@ -985,6 +995,7 @@ class OpenAICompatibleAdapter:
                         finish_reason=finish_reason,
                         usage=usage,
                         diagnostics=LLMResponseDiagnostics(
+                            selected_request_id=record_ref.record_id,
                             transport_mode="stream",
                             upstream_tool_call_count=len(tool_calls_buf) if not responses_surface else None,
                             upstream_finish_reason=upstream_finish_reason,

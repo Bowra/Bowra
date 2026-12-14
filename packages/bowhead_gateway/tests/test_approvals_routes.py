@@ -221,6 +221,7 @@ async def test_approval_lifecycle(app_ctx) -> None:
         r = await c.get(f"/api/v1/approvals/{a.id}", headers=_as_admin(app_ctx))
         assert r.status_code == 200
         assert r.json()["toolName"] == "bi_update_measures"
+        assert r.json()["reason"] == "rename" and r.json()["reasonCode"] is None
 
         # reject
         r = await c.post(
@@ -238,6 +239,28 @@ async def test_approval_lifecycle(app_ctx) -> None:
         # 404 for unknown
         r = await c.get("/api/v1/approvals/apr_deadbeefcafe", headers=_as_admin(app_ctx))
         assert r.status_code == 404
+
+
+@pytest.mark.integration
+async def test_an_approval_without_a_reason_is_sent_as_a_code(app_ctx) -> None:
+    """English run audit: the gate stored 「写操作需要管理员审批」; it now stores none and the page words the code."""
+    store: ApprovalStore = app_ctx.state.approval_store
+    a = await store.enqueue(
+        turn_id="t1",
+        session_id="s",
+        workspace_id="w",
+        member_uid="m",
+        user_id=app_ctx.state.owner_id,
+        tool_name="bi_update_measures",
+        arguments={"payload": {}},
+        reason=None,
+        risk_level="high",
+    )
+    transport = httpx2.ASGITransport(app=app_ctx)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://gw") as c:
+        r = await c.get(f"/api/v1/approvals/{a.id}", headers=_as_admin(app_ctx))
+    assert r.status_code == 200
+    assert r.json()["reason"] is None and r.json()["reasonCode"] == "write_needs_admin_approval"
 
 
 @pytest.mark.integration

@@ -102,7 +102,7 @@
     },
     "/team/settings/integrations/feishu/": {
       "status": "manual",
-      "reason": "Team administrators save Feishu application credentials, event reception and group chat behavior from the connection form, verify the selected transport, enable or disable the connection, and view or unlink existing bindings for the current app. No Configuration Agent adapter is admitted."
+      "reason": "Team administrators save Feishu application credentials, event reception and group chat behavior, verify the selected transport, manage connection status and the separate Feishu sign-in switch, and view or unlink existing bindings for the current app. No Configuration Agent adapter is admitted."
     },
     "/team/settings/integrations/slack/": {
       "status": "manual",
@@ -157,7 +157,7 @@
     },
     "/team/settings/people/": {
       "status": "manual",
-      "reason": "Team member administration, including the person drawer (Spaces and account actions), member imports, organization profiles and messaging channel bindings, uses its owner/admin editor. Rule-based rosters are managed in Access control. Chat membership actions use a separately authorized operation proposal outside the settings field registry."
+      "reason": "Team member administration, including the person drawer (Spaces and account actions), member imports, department hierarchy, member affiliations, organization profiles and messaging channel bindings, uses its owner/admin editor. Rule-based rosters are managed in Access control. Chat membership actions use a separately authorized operation proposal outside the settings field registry."
     },
     "/team/settings/plugins/": {
       "status": "redirect",

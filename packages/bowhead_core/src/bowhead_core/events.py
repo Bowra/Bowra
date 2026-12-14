@@ -480,6 +480,7 @@ class SubStepResult:
     state: Literal["success", "failure"]
     output_preview: str | None = None
     error_kind: str | None = None
+    facts: dict[str, Any] | None = None  # step_facts `query_rows`; the interface words it, output_preview stays for older readers
 
 
 @dataclass

@@ -8,11 +8,6 @@
   min-height: 64px;
   resize: vertical;
 }
-.stepsInput {
-  width: 80px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
 .hint {
   margin: 0;
   font-size: 0.75rem;

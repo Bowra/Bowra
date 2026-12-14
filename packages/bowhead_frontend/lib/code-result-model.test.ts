@@ -209,27 +209,4 @@ describe("projectCodeRuns", () => {
     expect(runs[1]!.outputs).toEqual([{ artifactId: "art_stdout_2", filename: null, mime: null, dataRole: "stdout" }]);
     expect(runs[1]!.label).toBe("Python script");
   });
-
-  it("keeps transient cells only for the explicit legacy rollback surface", () => {
-    const runs = projectCodeRuns({
-      sections: [],
-      legacyPyCells: [{
-        n: 2,
-        name: "legacy analysis",
-        status: "error",
-        code: "raise ValueError()",
-        output: "ValueError",
-        durMs: 75,
-        turnId: "turn_internal",
-        subagentId: "agent_internal",
-      }],
-    });
-
-    expect(runs).toHaveLength(1);
-    expect(runs[0]).toMatchObject({
-      status: "error",
-      code: "raise ValueError()",
-      stdout: "ValueError",
-    });
-  });
 });

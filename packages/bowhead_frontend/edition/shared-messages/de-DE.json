@@ -1,5 +1,53 @@
 {
   "localDirectory": {
+    "deleteRule": "Regelbasierte Gruppe löschen",
+    "deleteFor": "„{name}“ löschen?",
+    "deleteHint": "Mitglieder: {count}. Die Regel sowie alle Berechtigungen und Einschränkungen der Gruppe entfallen. Konten, persönliche Berechtigungen und andere Gruppen bleiben unverändert. Eine neue Gruppe gleichen Namens übernimmt keine Rechte.",
+    "signInAgain": "Die Sitzung ist abgelaufen. Melden Sie sich erneut an und prüfen Sie den aktuellen Stand.",
+    "actionDenied": "Für diese Änderung benötigen Sie Schreibzugriff. Bitten Sie die Teamleitung oder Administration, Ihre Rechte zu prüfen.",
+    "deleteFailed": "Das Löschen der Gruppe konnte nicht bestätigt werden. Laden Sie die Gruppenliste vor einem weiteren Versuch neu.",
+    "deleteMissing": "Diese Gruppe ist nicht verfügbar oder keine lokale regelbasierte Gruppe. Laden Sie die Liste neu und wählen Sie eine lokale regelbasierte Gruppe.",
+    "deleteStale": "Die Regel wurde geändert. Aktualisieren Sie die Liste und prüfen Sie die Mitglieder vor dem Löschen.",
+    "groupSubagent": "Ein Agent verwendet diese Gruppe. Entfernen Sie sie vor dem Löschen aus den Freigabeeinstellungen des Agenten.",
+    "retireUnconfirmed": "Die Stilllegung konnte nicht bestätigt werden. Prüfen Sie die Verbindung und laden Sie die Abteilungsliste neu.",
+    "retireInterrupted": "Die Verbindung wurde unterbrochen. Die Abteilung ist noch aktiv. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
+    "retireFailed": "Die Abteilung konnte nicht stillgelegt werden. Aktualisieren und prüfen Sie die Liste vor einem weiteren Versuch.",
+    "joinGroups": "Neue Gruppen ({count})",
+    "leaveGroups": "Verlassene Gruppen ({count})",
+    "keepGroups": "Weiterhin nach Name zugeordnet ({count})",
+    "departments": "Abteilungen",
+    "unitCreate": "Abteilung hinzufügen",
+    "unitName": "Abteilungsname",
+    "unitEdit": "Umbenennen oder verschieben",
+    "unitEditFor": "Abteilung bearbeiten · {path}",
+    "unitActions": "Aktionen für {path}",
+    "parent": "Übergeordnete Abteilung",
+    "root": "Oberste Ebene",
+    "addChild": "Unterabteilung hinzufügen",
+    "directMembers": "Direkte Mitglieder",
+    "directCount": "Direkte Mitglieder · {count}",
+    "unitSearch": "Abteilungspfade suchen",
+    "unitHelp": "Abteilungen im Organisationsprofil zuweisen. Unterabteilungen werden nicht mitgezählt.",
+    "unitEmpty": "Noch keine Abteilungen. Unter „Team und Mitglieder → Abteilungen“ hinzufügen.",
+    "unitNoMatch": "Keine passenden Abteilungen.",
+    "unitDuplicate": "Name auf dieser Ebene vergeben. Anderen Namen oder andere übergeordnete Abteilung wählen.",
+    "unitNameRequired": "Zum Speichern einen Namen eingeben.",
+    "unitMissing": "Abteilung nicht verfügbar. Neu laden und aktive Abteilung wählen.",
+    "unitCycle": "Die Abteilung kann sich nicht selbst unterstehen. Andere übergeordnete Abteilung wählen.",
+    "unitChildren": "Zuerst Unterabteilungen verschieben oder stilllegen.",
+    "treeStale": "Abteilungen geändert. Editor erneut öffnen und Pfade vor dem Speichern prüfen.",
+    "treeDisabled": "Abteilungsverwaltung nicht verfügbar. Administrator kontaktieren.",
+    "previewStale": "Vorschau veraltet. Neu laden und Mitglieder vor dem Speichern prüfen.",
+    "moveHint": "Verschieben aktualisiert Gruppen mit Unterabteilungen. Zugriffe auf geteilte Inhalte können sich ändern.",
+    "retire": "Abteilung stilllegen",
+    "retireFor": "{path} stilllegen?",
+    "retireHint": "Die Zuordnung von {count} direkten Mitgliedern entfällt. Gruppenrechte ändern sich. Ein gleicher Name stellt sie nicht wieder her.",
+    "byName": "Abteilung nach Name",
+    "legacyHint": "Namensregeln nutzen das separate Feld unten. Beim Wechsel aktualisieren oder leeren, um alte Treffer zu beenden.",
+    "nameOrTitle": "Nach Name oder Position",
+    "descendants": "Unterabteilungen einbeziehen",
+    "added": "Zugänge ({count})",
+    "removed": "Abgänge ({count})",
     "profile": "Organisationsprofil",
     "profileFor": "Organisationsprofil · {name}",
     "profileHint": "Dieses Team pflegt diese Angaben lokal. Abteilung und Position bestimmen die regelbasierten Gruppen des Mitglieds.",
@@ -28,6 +76,16 @@
     "cycle": "Wählen Sie eine andere Führungskraft, um einen Kreis in der Berichtslinie zu vermeiden.",
     "duplicate": "Dieser Gruppenname ist bereits vergeben. Wählen Sie einen anderen Namen.",
     "previewFailed": "Treffer konnten nicht geladen werden. Ändern Sie eine Bedingung, um es erneut zu versuchen."
+  },
+  "interactive_answer": {
+    "unavailable": "Die interaktive Ansicht konnte nicht geladen werden. Nutzen Sie die Zahlen der Antwort für Ihre Rückfrage.",
+    "details": "Rechenweg",
+    "invalid": "Höchstens 15 Ziffern und 6 Nachkommastellen eingeben.",
+    "count": "Eine ganze Zahl ab null eingeben.",
+    "zero_divisor": "Division durch null. Ändern Sie die Werte des Divisors.",
+    "overflow": "Berechnung zu groß. Kleinere Werte eingeben.",
+    "dependency": "Zuerst die zugehörigen Eingaben korrigieren.",
+    "correct": "Vor dem Zitieren die markierten Werte korrigieren."
   },
   "break_even": {
     "quote": "Aktuelles Ergebnis zitieren",
@@ -353,7 +411,18 @@
     },
     "hint_select": "Auswählen",
     "hint_confirm": "Bestätigen",
-    "hint_close": "Schließen"
+    "hint_close": "Schließen",
+    "paste_block": {
+      "label": "Eingefügter Text",
+      "label_numbered": "Eingefügter Text {number}",
+      "meta": "{lines, plural, one {# Zeile} other {# Zeilen}} · {characters, number} Zeichen",
+      "name": "{label}, {lines, plural, one {# Zeile} other {# Zeilen}}, {characters, number} Zeichen. Zum Anzeigen Eingabetaste drücken.",
+      "preview_meta": "{lines, plural, one {# Zeile} other {# Zeilen}} · {characters, number} Zeichen · Wird unverändert an dieser Stelle der Nachricht gesendet",
+      "preview_text": "Inhalt des eingefügten Texts",
+      "remove": "Aus der Nachricht entfernen",
+      "convert": "In normalen Text umwandeln",
+      "done": "Fertig"
+    }
   },
   "app_boot": {
     "opening": "Bowhead wird geöffnet",
@@ -573,6 +642,13 @@
       "oauth_provider_unsupported": "Dieser Identitätsanbieter wird nicht unterstützt. Wählen Sie eine andere Anmeldemethode.",
       "oauth_not_configured": "Die Anmeldung mit {provider} ist nicht eingerichtet. Wählen Sie eine andere Methode oder wenden Sie sich an Ihre Systemadministration.",
       "oauth_state_invalid": "Diese Anmeldeautorisierung ist abgelaufen oder wurde bereits verwendet. Starten Sie die Anmeldung auf dieser Seite erneut.",
+      "feishu_login_access": "Das verknüpfte Konto ist inaktiv, benötigt eine E-Mail-Bestätigung oder hat keinen Teamzugriff mehr. Wenden Sie sich an die Team-Administration.",
+      "feishu_login_binding_conflict": "Die Feishu-Kontoverknüpfung steht im Konflikt oder wurde aufgehoben. Verknüpfen Sie das Konto manuell über den Bot oder wenden Sie sich an die Team-Administration.",
+      "feishu_login_directory": "Feishu konnte Ihre Verzeichnis-E-Mail-Adresse nicht lesen. Lassen Sie die App-Berechtigungen und Verzeichnissichtbarkeit prüfen.",
+      "feishu_login_email_missing": "Feishu hat keine verwendbare Verzeichnis-E-Mail-Adresse geliefert. Lassen Sie sie ergänzen oder verknüpfen Sie Ihr Konto manuell über den Bot.",
+      "feishu_login_email_unmatched": "Die Feishu-Adresse stimmt mit keinem aktiven Mitglied mit bestätigter E-Mail-Adresse in diesem Team überein. Lassen Sie Adresse und Mitgliedschaft prüfen.",
+      "feishu_login_provider": "Feishu konnte Ihre Identität nicht bestätigen. Versuchen Sie es erneut oder wenden Sie sich an die Team-Administration.",
+      "feishu_login_unavailable": "Die Feishu-Anmeldung ist unter dieser Adresse nicht verfügbar. Verwenden Sie den HTTPS-Zugang des Teams oder lassen Sie die Einstellungen prüfen.",
       "oauth_authorization_incomplete": "Die Autorisierung mit {provider} wurde nicht abgeschlossen. Falls Sie sie abgebrochen haben, können Sie es erneut versuchen.",
       "oauth_token_exchange_failed": "Der Austausch der Anmeldedaten mit {provider} konnte nicht abgeschlossen werden. Versuchen Sie es später erneut.",
       "oauth_userinfo_failed": "Ihre Kontoinformationen konnten nicht von {provider} abgerufen werden. Versuchen Sie es später erneut.",
@@ -808,6 +884,7 @@
     }
   },
   "sidebar": {
+    "my_results": "Meine Ergebnisse",
     "chat": "Chat",
     "reports": "Meine Berichte",
     "files": "Dateien",
@@ -1232,7 +1309,7 @@
           "account_none": "Welches Konto: keine Anmeldung nötig",
           "account_credential": "Welches Konto: ein vom Team geteilter Zugang",
           "account_oauth": "Welches Konto: ein vom Team geteiltes Konto",
-          "account_oauth_workspace": "Welches Konto: ein vom Team geteiltes Konto (Arbeitsbereich: {workspace})",
+          "account_oauth_workspace": "Welches Konto: ein vom Team geteiltes Konto (Notion-Arbeitsbereich: {workspace})",
           "from_plugin_copy": "Vom Plugin „{plugin}“ hinzugefügt; nutzt dasselbe Konto wie die Verbindung.",
           "from_plugin": "Integriertes Plugin „{plugin}“",
           "from_other": "Ein integriertes Tool, das zu keinem integrierten Plugin gehört.",
@@ -1542,7 +1619,18 @@
         "open_team": "Team-Verbindungen öffnen"
       }
     },
-    "answer_language_link": "Antwortsprache einstellen"
+    "answer_language_link": "Antwortsprache einstellen",
+    "home": "Startseite",
+    "feed": "Feed",
+    "pin": "{product} auf der Seite „{page}“ öffnen",
+    "pinned": "{product} öffnet auf dieser Seite",
+    "pinFailed": "Ihre Startseite wurde nicht gespeichert.",
+    "landingIntro": {
+      "title": "Startseite wählen",
+      "body": "Soll {product} mit der Startseite oder dem Feed öffnen? Wählen Sie eine Seite mit der Stecknadel daneben; Sie können das jederzeit ändern.",
+      "dismiss": "Verstanden",
+      "dismissFailed": "Dieser Hinweis wurde nicht als gelesen gespeichert und erscheint beim nächsten Mal wieder."
+    }
   },
   "release_notes": {
     "loaded": "{count} von {total} Versionen angezeigt",
@@ -1826,6 +1914,7 @@
     "capability_desc_team_write": "Kann in genehmigte Teamsysteme schreiben; jede konkrete Änderung kann weiterhin Bestätigung oder Genehmigung erfordern.",
     "capability_desc_visualize": "Macht aus Daten Diagramme für Vergleich und Erklärung; Visualisierungen spiegeln nur abgefragte oder bereitgestellte Daten wider.",
     "capability_desc_web_research": "Recherchiert öffentliche Webquellen mit Zitaten; nicht erreichbare Seiten, Aktualität und Quellenbeschränkungen werden im Ergebnis ausgewiesen.",
+    "capability_desc_web_fetch": "Liest die angegebenen öffentlichen Webseiten und arbeitet mit ihrem Inhalt; nicht erreichbare Seiten werden im Ergebnis ausgewiesen.",
     "cap_analysis": "Geschäftsarbeit analysieren und bearbeiten",
     "cap_compute": "Isolierte Berechnungen ausführen",
     "cap_data_discovery": "Daten finden",
@@ -1840,6 +1929,7 @@
     "cap_team_write": "In Teamsystemen handeln",
     "cap_visualize": "Diagramme erstellen",
     "cap_web_research": "Öffentliches Web recherchieren",
+    "cap_web_fetch": "Angegebene Webseiten lesen",
     "system_business_analyst_name": "Analyst für Geschäftswachstum",
     "system_business_analyst_summary": "Findet umsetzbare Erkenntnisse zu Kundschaft, Kanälen, Wachstum, Funnel und Bindung in Geschäftsdaten.",
     "system_compliance_analyst_name": "Compliance-Analyst",
@@ -4252,7 +4342,13 @@
     "notice_remove_extra": "{count, plural, one {# überzähligen Anhang} other {# überzählige Anhänge}} entfernen",
     "draft_save_retry": "Erneut speichern",
     "upload_failed_notice": "{name} konnte nicht hochgeladen werden: {reason}",
-    "archive_file_only": "ZIP als Datei gespeichert. Der Chat entpackt sie nicht und fügt ihren Inhalt nicht zur Wissensbasis hinzu. Importieren Sie die Dokumente über Wissen."
+    "archive_file_only": "ZIP als Datei gespeichert. Der Chat entpackt sie nicht und fügt ihren Inhalt nicht zur Wissensbasis hinzu. Importieren Sie die Dokumente über Wissen.",
+    "message_counter": "{length, number} / {limit, number}",
+    "message_counter_label": "{length, number} von {limit, number} Zeichen",
+    "message_too_long": "Diese Nachricht überschreitet die Grenze von {limit, number} Zeichen. Kürzen Sie den Text oder senden Sie ihn in zwei Teilen.",
+    "drop_announcement": "{title}. {hint}",
+    "originChip": "Aus dem Feed: {title}",
+    "originChipRemove": "Quelle entfernen"
   },
   "capability_repair": {
     "label": "Kontext zur Reparatur der Fähigkeit",
@@ -7049,10 +7145,20 @@
       "group_answers": "Öffentliche Antworten bei Erwähnung des Bots zulassen",
       "save_first": "Zuerst die Zugangsdaten der App speichern.",
       "webhook_help": "Die beiden URLs unten brauchst du nur für Webhook. Öffne in der Feishu-Entwicklerkonsole „Ereignisse und Rückrufe“. Wähle in der Ereigniskonfiguration und der Rückrufkonfiguration jeweils den Versand an den Entwicklerserver und füge die passende URL unter „Anfrage-URL“ ein.",
-      "socket_help": "Bei einer Dauerverbindung kannst du die Felder für die Anfrage-URL überspringen. Wähle für beide Abonnements die Dauerverbindung und veröffentliche dann die App.",
+      "socket_help": "Wählen Sie in der Feishu-Entwicklerkonsole für Ereignisse und Rückrufe jeweils die dauerhafte Verbindung. Diese beiden Abonnements benötigen keine Anfrage-URLs. Speichern und veröffentlichen Sie die App.",
       "event_url": "Ereigniskonfiguration → Anfrage-URL",
       "card_url": "Rückrufkonfiguration → Anfrage-URL",
-      "binding_url": "Weiterleitungs-URL für Mitglieder",
+      "login_section": "Feishu-Anmeldung",
+      "login_entry": "HTTPS-Zugang des Teams",
+      "login_allow": "Feishu-Anmeldung zulassen",
+      "login_setup_help": "Hinterlegen Sie in derselben Feishu-App unter Sicherheitseinstellungen → Weiterleitungs-URLs die vollständige URL unten. Sie gilt für die Anmeldung im Browser, die Kontoverknüpfung und die Anmeldung über Karten. Für den ersten Abgleich benötigt die App Zugriff auf die Verzeichnis-E-Mail-Adressen der Mitglieder.",
+      "login_help": "Mitglieder können sich am angegebenen Teamzugang mit Feishu anmelden. Beim ersten Mal wird ein vorhandenes Teamkonto mit passender bestätigter E-Mail-Adresse verknüpft.",
+      "login_application_required": "Prüfen und aktivieren Sie die Feishu-App unter „Einrichtung prüfen“, bevor Sie die Anmeldung einschalten.",
+      "login_settings_changed": "Die Feishu-Anmeldeeinstellungen wurden geändert. Laden Sie die Seite neu und speichern Sie erneut.",
+      "login_save_failed": "Die Feishu-Anmeldeeinstellungen konnten nicht gespeichert werden. Laden Sie die Seite neu oder wenden Sie sich an die Systemadministration.",
+      "oauth_section": "OAuth-Autorisierung für Feishu",
+      "oauth_https_hint": "Richten Sie für die Anmeldung über Karten unter „Öffentlicher Zugriff“ in den Teameinstellungen eine HTTPS-Adresse ein, die der Feishu-Client erreichen kann. Speichern Sie anschließend die Verbindungseinstellungen erneut.",
+      "binding_url": "Weiterleitungs-URL für Feishu OAuth",
       "verified": "Bestätigt",
       "waiting": "Feishu-Bestätigung ausstehend",
       "starting": "Verbindung wird hergestellt",
@@ -7068,8 +7174,6 @@
       "enabled": "Aktiviert",
       "disabled": "Deaktiviert",
       "retry": "Verbindung erneut versuchen",
-      "copy": "Kopieren",
-      "copied": "Kopiert",
       "bindings_help": "Mitglieder verknüpfen ihr Konto über den Feishu-Bot.",
       "no_bindings": "Für diese Feishu-App gibt es keine Kontoverknüpfungen.",
       "unbind": "Konto trennen",
@@ -7420,7 +7524,6 @@
       },
       "eyebrow": "Team · Modelle",
       "title": "Modelle",
-      "subtitle": "Verbinden Sie Ihre eigenen Modellanbieter, wählen Sie ein Standardmodell für das gesamte Produkt und anschließend ein Vektormodell für die Wissensdatenbank. Alle Anfragen verwenden Ihre eigenen Schlüssel.",
       "loading": "Wird geladen…",
       "overview": {
         "external_test_failed_code": "Der Dienst hat ein unbekanntes Ergebnis geliefert ({code}, HTTP {status}). Prüfen Sie Modell und Aufrufprotokoll unter Konfiguration ändern.",
@@ -7643,7 +7746,6 @@
         "validation": "Konfigurationsprüfung",
         "validating": "Einstellungen und Auswirkungen Ihrer Änderungen werden geprüft…",
         "validation_ok": "Keine blockierenden Probleme. Dieser Entwurf kann angewendet werden.",
-        "connection_evidence": "Ergebnisse des Verbindungstests",
         "reindex_title": "Auswirkungen auf den Wissensdatenbankindex",
         "reindex_body": "Das Vektormodell wurde geändert. Beim Anwenden wird für {count} aktive Datei(en) ein neuer Index erstellt; bis zum Abschluss bleibt der alte Index aktiv.",
         "reindex_confirm": "Ich bestätige den Neuaufbau des Wissensdatenbankindex nach dem Anwenden.",
@@ -7871,7 +7973,6 @@
         "proto_hint_azure": "Für Azure OpenAI und Azure-kompatible Gateways.",
         "proto_hint_custom": "Für Modelldienste mit benutzerdefinierten Anfragen. Folgen Sie der Dienstedokumentation, um Anfragevorlagen auszufüllen und das passende Antwortformat auszuwählen.",
         "name": "Name",
-        "name_ph": "z. B. Unser OpenAI-Proxy",
         "base_url_hint": "Geben Sie die Basisadresse des kompatiblen Endpunkts einschließlich Anbieterpfad wie /v1 oder /openai ein. /chat/completions darf nicht angehängt werden.",
         "custom_base_url_hint": "Erforderlich, wenn die URL-Vorlage auf den Endpunkt verweist. Lassen Sie das Feld leer, wenn die Vorlage bereits die vollständige HTTPS-URL enthält.",
         "azure_endpoint_hint": "Geben Sie nur die Basisadresse des Endpunkts ein. /openai/deployments/.../chat/completions gehört nicht hierher. Legen Sie das Deployment für jedes Modell fest.",
@@ -7915,7 +8016,6 @@
         "messages_path_hint": "Benutzerdefinierter Anthropic-kompatibler Endpunkt (z. B. /messages für DeepSeek). Leer lassen, um den Standard zu verwenden.",
         "catalog": "Modellkatalog",
         "catalog_hint": "Fügen Sie die von diesem Dienst angebotenen Modelle hinzu und wählen Sie die benötigten Fähigkeiten aus.",
-        "auto_fill": "Modelle automatisch ausfüllen",
         "add_row": "Modell hinzufügen",
         "catalog_empty_title": "Der Katalog ist leer",
         "catalog_empty_body": "Wählen Sie ein Protokoll und eine Adresse aus und fügen Sie anschließend die gewünschten Modelle hinzu.",
@@ -7933,7 +8033,6 @@
         "image_probe_action": "Test ausführen",
         "pure_image_title": "Quelle nur mit Bildmodell kann gespeichert werden",
         "pure_image_note": ": Diese Quelle enthält nur ein Bildmodell und kein Chatmodell. Das Speichern ist trotzdem möglich.",
-        "test": "Verbindung testen",
         "protocol_hint_search": "Such-APIs unterscheiden sich beim Aufruf. Mit dem falschen Protokoll schlägt die Ausführung fehl. DashScope (Qwen) verwendet standardmäßig OpenAI-kompatible Aufrufe. Wählen Sie native Generierung, wenn Sie eine strukturierte Quellenliste benötigen.",
         "protocol_hint_rerank": "Verwenden Sie openai_compat für OpenAI-kompatible Rerank-Endpunkte und dashscope_native für native DashScope-Rerank-Endpunkte.",
         "pure_search_title": "Quelle nur mit Suchmodell kann gespeichert werden",
@@ -7949,7 +8048,6 @@
         "blocked_runtime_parameters_invalid": "Ein Anfrageparameter muss geprüft werden. Kontrollieren Sie Typ, JSON-Wert oder unvereinbare Reasoning-Regeln.",
         "blocked_overrides_invalid": "Die rohen Anfrageparameter sind kein gültiges JSON-Objekt.",
         "blocked_credit_rates_invalid": "Prüfen Sie die drei Credit-Faktoren jedes Modells.",
-        "blocked_test_required": "Testen Sie zuerst die Verbindung. Zum Speichern muss der Test erfolgreich sein.",
         "base_url_scope_local": "Öffentliche Domains, interne Adressen und reine IP-Adressen sind zulässig. Auch HTTP wird unterstützt.",
         "base_url_scope_saas": "Diese Bereitstellung akzeptiert nur öffentliche HTTPS-Adressen. Für interne Adressen muss Ihre Administration den Bereitstellungsmodus ändern.",
         "context_window_hint_unknown": "Behalten Sie im Zweifel den Standardwert; kennen Sie den genauen Wert, ändern Sie ihn laut Dokumentation des Anbieters.",
@@ -8054,7 +8152,8 @@
         "judge_same_warn": "Dasselbe wie das Hauptmodell — dadurch verliert die Bewertung ihren Sinn.",
         "adv_summary_follow_pending": "Einfach folgt dem Hauptmodell · Bewertung wird automatisch gewählt",
         "adv_summary_follow_same": "Einfach folgt dem Hauptmodell · Bewertung kann nur das Hauptmodell {model} nutzen",
-        "primary_required": "Für Gespräche erforderlich"
+        "primary_required": "Für Gespräche erforderlich",
+        "primary_effect_separator": " – "
       },
       "kb": {
         "title": "Modelle der Wissensdatenbank",
@@ -8085,8 +8184,6 @@
         "dim_label": "Dimension",
         "dim_hint": "Dimension des Embedding-Vektors für dieses Modell (muss mit dem Modell übereinstimmen).",
         "dim_required": "Geben Sie eine gültige Embedding-Dimension größer als 0 ein.",
-        "rebuild_confirm_check": "Ich bestätige die Neuerstellung des Indexes.",
-        "rebuild_confirm": "Bestätigen und neu erstellen",
         "source_description": "Quellenbeschreibungen",
         "source_description_opt": "Optional, standardmäßig deaktiviert. Nur neue Veröffentlichungen und ausdrückliche Generierung; Speichern verarbeitet keine vorhandenen Dateien."
       },
@@ -8338,7 +8435,8 @@
         "encryption_required": "Der Bowra-Import benötigt eine Verschlüsselung der Zugangsdaten. Bitten Sie einen Administrator, vor dem Verbinden einen gültigen BOWHEAD_FERNET_KEY zu konfigurieren.",
         "service_url_invalid": "Die Adresse des Bowra-Autorisierungsdienstes ist ungültig oder durch die Bereitstellungsrichtlinie gesperrt. Bitten Sie einen Administrator, BOWRA_URL zu korrigieren.",
         "start_failed": "Die Bowra-Autorisierung konnte nicht gestartet werden. Prüfen Sie Ihre Sitzung und Teamberechtigungen oder bitten Sie einen Administrator, BOWRA_URL und die Dienstverfügbarkeit zu prüfen."
-      }
+      },
+      "model_option": "{model} · {provider}"
     },
     "subagents": {
       "title": "Agents",
@@ -8899,7 +8997,29 @@
       "mk_ai": "KI",
       "mk_warn": "Prüfen",
       "mk_kept": "Bearbeitet",
-      "mk_done": "Übernommen"
+      "mk_done": "Übernommen",
+      "notes": {
+        "name_renamed": "Es gibt bereits eine Aufgabe mit diesem Namen; sie wurde in „{name}“ umbenannt.",
+        "workspace_selected": "Bereich „{space}“ anhand Ihrer Beschreibung ausgewählt.",
+        "provider_name_normalized": "Normalisiert zu {name}.",
+        "base_url_tail_removed": "Das abschließende {tail} wurde entfernt; base_url endet bei /v1.",
+        "workspace_intent_unresolved": "Kein eindeutiger Bereich heißt „{space}“; der aktuelle Bereich bleibt ausgewählt.",
+        "team_locked": "Die Team-Richtlinie sperrt dieses Feld; eine persönliche Einstellung wirkt sich nicht aus.",
+        "protocol_unknown": "protocol muss einer dieser Werte sein: {options}.",
+        "name_invalid": "name muss mit einem Buchstaben oder einer Ziffer beginnen und darf nur Buchstaben, Ziffern, _ . und - enthalten.",
+        "runtime_key_taken": "Ein vorhandener Anbieter verwendet diesen Namen bereits. Wählen Sie einen anderen.",
+        "base_url_required": "Geben Sie eine base_url ein.",
+        "base_url_invalid": "base_url muss mit http:// oder https:// beginnen.",
+        "api_version_required": "azure_openai benötigt eine api_version.",
+        "auth_type_unknown": "auth_type muss bearer, api_key, secret_header oder none sein.",
+        "auth_header_required": "Diese Authentifizierungsart benötigt einen Header-Namen.",
+        "model_required": "custom_http benötigt mindestens ein Modell.",
+        "model_id_required": "Modell {position} hat keine id.",
+        "cap_unsupported": "{protocol, select, none {Dieses Protokoll} other {{protocol}}} unterstützt diese Fähigkeiten nicht: {caps}.",
+        "override_key_invalid": "Die Schlüssel von request_body_overrides müssen Fähigkeitsnamen sein. Erhalten: {keys}.",
+        "secret_value_withheld": "Geben Sie diesen Wert selbst ein. Die KI kann geheime Werte nicht sehen.",
+        "redacted_placeholder": "Die KI hat einen Schwärzungsplatzhalter übernommen. Füllen Sie dieses Feld selbst aus."
+      }
     },
     "config_copilot_lite": {
       "membership": {
@@ -9157,6 +9277,7 @@
       "space_instructions_no_undo": "Zum Rückgängigmachen stellen Sie die vorige Version im Versionsverlauf der KI-Arbeitsanweisungen wieder her.",
       "space_instructions_forbidden": "Mit Ihrer aktuellen Berechtigung kann dieser Vorschlag nicht übernommen werden: Nur die Bereichs- und die Teamadministration können die KI-Arbeitsanweisungen ändern, und nur solange der Bereich nicht archiviert ist. Bitten Sie die Bereichsadministration, ihn zu übernehmen.",
       "reset_value": "Standard wiederherstellen ({value})",
+      "field_in_space": "{label} ({space})",
       "review_models": "In den Modelleinstellungen prüfen",
       "team_forbidden": "Nur Team-Eigentümer oder Administratoren können diesen Vorschlag anwenden. Bitte einen Team-Administrator, die aktuellen Einstellungen zu prüfen.",
       "form_unavailable": "Der Konfigurationsassistent ist für diese Einstellung nicht verfügbar. Öffne die ursprüngliche Einstellungsseite, um sie mit deinen aktuellen Berechtigungen zu prüfen oder zu ändern."
@@ -9458,7 +9579,14 @@
     "fields_need_fix": "{count, plural, one {# Feld muss} other {# Felder müssen}} geändert werden: {fields}",
     "list_separator": ", ",
     "saved": "Gespeichert",
-    "clear_selection": "Auswahl aufheben"
+    "clear_selection": "Auswahl aufheben",
+    "expandable_text": {
+      "expand": "Alles anzeigen",
+      "count": "· {count, number} Zeichen",
+      "collapse": "Weniger anzeigen"
+    },
+    "clause_separator": "; ",
+    "label_separator": ": "
   },
   "result_pins": {
     "pin": "Anheften",
@@ -9692,6 +9820,7 @@
     "pending_count": "{count} ausstehend",
     "refresh": "Aktualisieren",
     "reason": "Begründung",
+    "reason_write_needs_admin_approval": "Schreibende Aktionen erfordern die Genehmigung eines Administrators.",
     "arguments": "Argumente",
     "execution_ok": "Ausführung ✓ erfolgreich",
     "execution_failed": "Ausführung ✗ fehlgeschlagen",
@@ -10207,7 +10336,8 @@
         "unbound": "<b>{n}</b> Datei(en) aus der Tabelle entfernt",
         "bound": "<b>{n}</b> Datei(en) zu {label} hinzugefügt; Extraktion eingereiht",
         "bind_failed": "Extraktion in Tabelle fehlgeschlagen: {error}"
-      }
+      },
+      "table_label": "„{name}“"
     },
     "toast": {
       "undo": "Rückgängig",
@@ -10643,7 +10773,7 @@
     "rail_footer": "Bowhead v0.1 · Verified Intelligence",
     "rail_new_chat": "Neuer Chat",
     "rail_new_chat_title": "Neue Sitzung erstellen (Cmd+N)",
-    "rail_pinned_label": "angeheftet",
+    "rail_pinned_label": "Angeheftet",
     "rail_group_today": "Heute",
     "rail_group_yest": "Gestern",
     "rail_group_last7": "Letzte 7 Tage",
@@ -10699,6 +10829,7 @@
     "load_failed_gone": "Diese Unterhaltung existiert nicht mehr. Sie wurde möglicherweise gelöscht. Wählen Sie eine andere Unterhaltung aus der Liste.",
     "load_failed_network": "Ihre Verbindung wurde unterbrochen, daher konnte die Unterhaltung nicht geöffnet werden. Prüfen Sie Ihr Netzwerk und versuchen Sie es erneut.",
     "rail_empty_hint": "Starten Sie Ihre erste Analyse über „Neue Aufgabe“.",
+    "rail_empty_hint_home": "Starten Sie Ihre erste Analyse über die „Startseite“.",
     "rail_load_failed": "Sitzungen konnten nicht geladen werden",
     "rail_load_stalled_spaces": "Ihre Spaces laden zu lange, daher können Sitzungen noch nicht angezeigt werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
     "rail_load_stalled_sessions": "Sitzungen laden zu lange. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -10881,10 +11012,6 @@
     "last_run": "Letzter Durchlauf",
     "run_failed": "Ausführung fehlgeschlagen",
     "tab_chat": "Chat",
-    "tabs_aria": "Berichtsansichten",
-    "tab_report": "Bericht",
-    "tab_data": "Daten",
-    "tab_code": "Code",
     "tab_results": "Ergebnisse",
     "max_exit": "Vollbildmodus beenden",
     "max_enter": "Ergebnisse maximieren (Chat ausblenden)",
@@ -10999,7 +11126,6 @@
     "design_align_right_short": "R",
     "design_align_center_short": "M",
     "hdr_export": "Exportieren",
-    "hdr_close_to_chat_aria": "Bericht schließen und zur Chatansicht zurückkehren",
     "hdr_more_aria": "Weitere Aktionen",
     "report_wide_width": "Schmalere Ränder und breiteren Text verwenden",
     "report_standard_width": "Standardränder und Textbreite wiederherstellen",
@@ -11428,7 +11554,71 @@
     "select_file": "{name} auswählen",
     "preview_file": "{name} in der Vorschau öffnen"
   },
+  "my_results": {
+    "more_loaded": "Weitere {count} Ergebnisse geladen. Angezeigt werden {shown}.",
+    "short_deliverables": "Geliefert",
+    "short_shared": "Geteilt",
+    "delivered_at": "Zugestellt {date}",
+    "created_at": "Gespeichert {date}",
+    "versions_error": "Der Versionsverlauf konnte nicht geladen werden. Versuchen Sie es erneut oder schließen Sie das Fenster, um weiterzulesen.",
+    "more_error": "Weitere Ergebnisse konnten nicht geladen werden. Versuchen Sie es auf dieser Seite erneut.",
+    "edit_in_session": "Im Gespräch bearbeiten",
+    "related": "Zugehöriger Bericht",
+    "search_files": "Alle Dateien durchsuchen",
+    "error_reference": "{message} Anfrage-ID {reference}",
+    "title": "Meine Ergebnisse",
+    "all": "Alle",
+    "reports": "Berichte",
+    "deliverables": "Gelieferte Dateien",
+    "shared": "Mit mir geteilt",
+    "search_all": "Meine Ergebnisse durchsuchen",
+    "search_reports": "Berichte durchsuchen",
+    "search_deliverables": "Gelieferte Dateien durchsuchen",
+    "search_shared": "Geteilte Berichte durchsuchen",
+    "loading": "Ergebnisse werden geladen",
+    "filters": "Filter",
+    "scope": "Bereich",
+    "current": "Aktueller Bereich",
+    "all_spaces": "Alle Bereiche",
+    "order": "Sortierung",
+    "newest": "Neueste zuerst",
+    "oldest": "Älteste zuerst",
+    "state": "Berichtsstatus",
+    "active": "Nicht archiviert",
+    "archived": "Archiviert",
+    "content": "Berichtsinhalt",
+    "body": "Berichte mit Inhalt",
+    "include": "Leere Berichte anzeigen",
+    "empty_all": "Hier erscheinen Ihre Berichte und gelieferten Dateien",
+    "empty_reports": "Noch keine Berichte",
+    "empty_deliverables": "Noch keine gelieferten Dateien",
+    "empty_shared": "Noch keine geteilten Berichte",
+    "empty_report": "Dieser Bericht ist noch leer",
+    "no_match": "Keine passenden Ergebnisse",
+    "clear": "Suche und Filter löschen",
+    "new": "Neue Arbeit",
+    "back": "Zurück zur Liste",
+    "retry": "Erneut versuchen",
+    "file": "Datei",
+    "version": "Version {number}",
+    "versions": "Versionsverlauf",
+    "download": "Herunterladen",
+    "export": "Exportieren",
+    "manage": "In Dateien verwalten",
+    "open": "Im Gespräch öffnen",
+    "source": "Ursprüngliches Gespräch",
+    "view_all": "Alle anzeigen",
+    "preview_error": "Ergebnis nicht lesbar. Erneut versuchen oder zur Liste zurückkehren.",
+    "unavailable": "Ergebnis gelöscht oder nicht mehr zugänglich.",
+    "configuration": "Konfiguration unvollständig. Lassen Sie Dateien, Freigaben und Seitennavigation prüfen.",
+    "scope_error": "Zugriff nicht bestätigt. Erneut anmelden oder Bereich wechseln.",
+    "share_error": "Freigaben konnten nicht geprüft werden. Bitte erneut versuchen.",
+    "load_error": "Ergebnisse vorübergehend nicht verfügbar. Bitte erneut versuchen.",
+    "partial_reports": "Berichte nicht verfügbar. Nur gelieferte Dateien werden angezeigt.",
+    "partial_deliverables": "Dateien nicht verfügbar. Nur Berichte werden angezeigt."
+  },
   "results_workspace": {
+    "delivery_unavailable": "Lieferverlauf nicht verfügbar. Gruppen eventuell unvollständig. Bitte aktualisieren.",
     "choose_result_title": "Ergebnis auswählen",
     "choose_result_hint": "Öffnen Sie einen Dokumententwurf zur Prüfung oder wählen Sie eine Datei aus dieser Unterhaltung.",
     "title": "Ergebnisse",
@@ -12722,7 +12912,14 @@
     "document_meta": "Dokumententwurf",
     "document_continue": "Weiter generieren",
     "document_note": "Nach Ihrer Antwort bleiben die ursprüngliche Anfrage, die Vorlage und die Daten erhalten und werden erneut geprüft.",
-    "draft_save_failed": "Ihre letzten Änderungen konnten in diesem Tab nicht gespeichert werden. Wählen Sie vor dem Neuladen Weiter, um sie zu senden."
+    "draft_save_failed": "Ihre letzten Änderungen konnten in diesem Tab nicht gespeichert werden. Wählen Sie vor dem Neuladen Weiter, um sie zu senden.",
+    "heading": {
+      "rephrase": "Ich habe Ihre Frage nicht verstanden. Können Sie sie anders formulieren?",
+      "datarc_workspace_select": "Welchen Datarc-Arbeitsbereich soll diese Abfrage verwenden? Sie haben Zugriff auf {count}.",
+      "datarc_workspace_match": "Bestätigen Sie, welchen Datarc-Arbeitsbereich „{query}“ meint.",
+      "datarc_workspace_plan": "Wählen Sie den Datarc-Arbeitsbereich, den dieser Plan verwenden soll. Sie haben Zugriff auf {count}.",
+      "datarc_workspace_plan_running": "Der laufende Plan braucht eine Auswahl: Wählen Sie den Datarc-Arbeitsbereich, den er verwenden soll. Sie haben Zugriff auf {count}."
+    }
   },
   "admin": {
     "credits": {
@@ -13356,7 +13553,17 @@
     "start_failed_changed": "Der Bericht wurde gerade geändert, daher wurde der Export nicht gestartet. Wählen Sie nach dem Speichern Ihrer Änderungen erneut „Exportieren“.",
     "start_failed_page_stale": "Der Bericht auf dieser Seite stimmt nicht mit der gespeicherten Version überein (Bericht, Design oder Diagrammstil wurden möglicherweise an anderer Stelle geändert), daher wurde der Export nicht gestartet. Aktualisieren Sie die Seite, sobald Ihre Änderungen gespeichert sind, und wählen Sie erneut „Exportieren“.",
     "start_failed_capacity": "Momentan warten zu viele Exporte auf die Verarbeitung. Versuchen Sie es in einigen Minuten erneut.",
-    "start_retry_hint": "Wählen Sie „Erneut versuchen“, um es nochmals zu versuchen."
+    "start_retry_hint": "Wählen Sie „Erneut versuchen“, um es nochmals zu versuchen.",
+    "job_failed_unavailable": "Der Exportdienst konnte diesen Export nicht ausführen. Exportieren Sie erneut. Wenn es weiterhin fehlschlägt, bitten Sie Ihren Teamadministrator, den Exportdienst zu prüfen.",
+    "job_failed_interrupted": "Der Export wurde vor dem Abschluss unterbrochen. Exportieren Sie erneut.",
+    "job_failed_snapshot": "Die für diesen Export gespeicherte Kopie des Berichts ist nicht mehr verfügbar. Exportieren Sie erneut.",
+    "job_failed_check": "Die exportierte Datei hat die Vollständigkeitsprüfung nicht bestanden und wurde daher nicht bereitgestellt. Exportieren Sie erneut. Wenn es weiterhin fehlschlägt, wählen Sie ein anderes Format.",
+    "job_failed_environment": "Der Server konnte die Datei für diesen Export nicht vorbereiten. Versuchen Sie es in einigen Minuten erneut. Wenn es weiterhin fehlschlägt, bitten Sie Ihren Teamadministrator, den Exportdienst zu prüfen.",
+    "job_failed_options": "Die Exportoptionen waren ungültig. Wählen Sie erneut „Exportieren“.",
+    "job_failed_timeout": "Der Export hat zu lange gedauert und wurde abgebrochen. Exportieren Sie erneut. Wenn er weiterhin zu lange dauert, entfernen Sie einige Abschnitte oder wählen Sie ein anderes Format.",
+    "job_failed_report_missing": "Der Bericht wurde gelöscht, bevor der Export abgeschlossen war. Es gibt nichts zu exportieren.",
+    "job_failed_empty": "Der Bericht ist leer. Fügen Sie Inhalte hinzu und exportieren Sie dann erneut.",
+    "job_failed_template": "Die PowerPoint-Vorlage für diesen Export ist nicht mehr verfügbar. Wählen Sie die Vorlage erneut aus und exportieren Sie dann."
   },
   "chart_settings": {
     "figure_layout": "Abbildungslayout",
@@ -13452,7 +13659,6 @@
     "generic_title": "Quelle [{index}]",
     "checking_access": "Quellenzugriff wird erneut geprüft…",
     "open_in_results": "In Ergebnissen öffnen",
-    "open_in_data": "In Daten öffnen",
     "open_in_files": "In Dateien öffnen",
     "preview_truncated": "…(gekürzt)",
     "open_code": "Code und Ausführungen öffnen",
@@ -13823,6 +14029,9 @@
     "trust_note_use": "verwendet",
     "trust_note_post": " dieses Tool, sieht aber das Geheimnis niemals.",
     "not_openapi": "Dies scheint kein OpenAPI-Dokument zu sein.",
+    "route_away_mcp_url": "Dies sieht nach der Adresse eines MCP-Servers aus. Die Verbindung wird als MCP-Server hergestellt und seine Tools werden gelesen.",
+    "route_away_mcp_config": "Dies sieht nach einer MCP-Serverkonfiguration oder einer Protokollnachricht aus, nicht nach einem OpenAPI-Dokument. Fügen Sie stattdessen die Adresse des MCP-Servers ein (zum Beispiel https://…/mcp); seine Tools werden dann von dort gelesen.",
+    "route_away_repo": "Dies sieht nach einem Link zu einem Code-Repository aus. Fügen Sie stattdessen die Adresse des OpenAPI-Dokuments der API ein (meist …/openapi.json oder …/swagger.json), nicht die Startseite des Repositorys.",
     "re_enter": "Erneut eingeben",
     "tab_url": "API-Spezifikation (OpenAPI)",
     "tab_mcp": "MCP-Server",
@@ -13873,6 +14082,16 @@
     "preset_empty_body": "Für Ihr Team sind noch keine Voreinstellungskonnektoren freigegeben. Fügen Sie unten manuell eine OpenAPI- oder MCP-Adresse ein, um einen Konnektor zu verbinden.",
     "preset_no_match": "Keine Konnektoren entsprechen „{query}“. Versuchen Sie es mit einer manuellen Eingabe.",
     "preset_card_title": "„{name}“ vorbefüllen und konfigurieren",
+    "preset_blurb": {
+      "github": "Repos, Issues und PRs durchsuchen",
+      "notion": "Seiten und Datenbanken durchsuchen",
+      "linear": "Issues und Projektfortschritt",
+      "stripe": "Zahlungen, Kunden und Rechnungen",
+      "zapier": "Tausende Apps über Ihr Zapier-Konto",
+      "composio": "1.000+ Apps über Ihr Composio-Konto",
+      "deepwiki": "Fragen zur Doku von GitHub-Repos",
+      "context7": "API-Dokus von Open-Source-Bibliotheken durchsuchen"
+    },
     "preset_oauth_cue": "Beim Klicken werden Sie zur Autorisierung weitergeleitet.",
     "preset_pill_auth_oauth": "Autorisieren",
     "preset_pill_auth_key": "Schlüssel",
@@ -14041,10 +14260,49 @@
     },
     "proposalNote": "Bowhead bestätigt vor der Ausführung erforderliche Eingaben, Berechtigungen und verfügbare Tools.",
     "proposalsReadOnly": "Sie haben hier nur Lesezugriff und können daher keine neue Arbeit aus diesen Vorschlägen starten.",
-    "startProposal": "Starten: {title}",
+    "startProposal": "In das Eingabefeld übernehmen: {title}",
+    "proposalComposerOccupied": "Ihr noch nicht gesendeter Entwurf wurde beibehalten. Senden oder löschen Sie ihn und wählen Sie diese Karte dann erneut aus.",
     "footerScope": "„Zu bearbeiten“ sammelt Ihre Benachrichtigungen aus allen Bereichen. „In Bearbeitung“ und „Aktuelle Ergebnisse“ zeigen nur Ihre Arbeit in diesem Bereich.",
     "updated": "Aktualisiert: {time}",
     "justNow": "gerade eben"
+  },
+  "homeTimeline": {
+    "title": "Aus Ihrer letzten Arbeit",
+    "fact": {
+      "scheduled_result": "Geplante Aufgabe „{job}“ abgeschlossen: {summary}",
+      "agent_new_version": "{publisher} hat Version {sequence} von @{agent} veröffentlicht. Sie haben ihn {count} Mal verwendet, zuletzt {date}",
+      "agent_new_version_unnamed": "Version {sequence} von @{agent} ist verfügbar. Sie haben ihn {count} Mal verwendet, zuletzt {date}",
+      "shared_file": "{actor} hat „{name}“ mit Ihnen geteilt",
+      "shared_report": "{actor} hat den Bericht „{name}“ mit Ihnen geteilt",
+      "space_files": "{actor} hat {count, plural, one {# Datei} other {# Dateien}} zu „{space}“ hinzugefügt",
+      "repeat_task": "Du hast „{title}“ {count}-mal von Hand erledigt ({first}–{last})",
+      "continue_output": "Du hast „{name}“ erstellt"
+    },
+    "fixed": {
+      "scheduled_result": "Zum Ergebnis nachfragen",
+      "agent_new_version": "Neue Version ausprobieren",
+      "shared_file": "Öffnen",
+      "shared_report": "Bericht öffnen"
+    },
+    "fixedPrompt": {
+      "scheduled_result": "Erkläre diesen Lauf der geplanten Aufgabe „{job}“: Welche Veränderungen verdienen Aufmerksamkeit, und was könnte sie verursacht haben? Ergebnis: {summary}"
+    },
+    "fillAria": "In das Eingabefeld übernehmen: {label}",
+    "filled": "In das Eingabefeld übernommen",
+    "occupied": "Im Eingabefeld steht eine nicht gesendete Nachricht. Senden oder leeren Sie sie zuerst.",
+    "dismiss": "Nicht nötig",
+    "dismissAria": "Nicht nötig: {label}",
+    "dismissed": "Wird nicht mehr vorgeschlagen",
+    "undo": "Rückgängig",
+    "dismissFailed": "Der Vorschlag konnte nicht ausgeblendet werden und ist wieder da. Versuchen Sie es gleich noch einmal.",
+    "undoFailed": "Rückgängig machen ist fehlgeschlagen; der Vorschlag bleibt ausgeblendet. Versuchen Sie es gleich noch einmal.",
+    "titleWithFeed": "Aus Ihrer letzten Arbeit und dem Feed",
+    "seeInFeed": "Im Feed ansehen",
+    "more": "{count} weitere im Feed aus den letzten 7 Tagen: <names></names> und andere",
+    "moreAll": "{count} weitere im Feed aus den letzten 7 Tagen: <names></names>",
+    "moreCount": "{count} weitere im Feed aus den letzten 7 Tagen",
+    "viewFeed": "Feed ansehen",
+    "feedOccupied": "Im Eingabefeld steht eine nicht gesendete Nachricht, daher wurde der Schritt aus dem Feed nicht eingefügt. Senden oder leeren Sie sie und klicken Sie den Schritt im Feed erneut an."
   },
   "notifications": {
     "count_failed_notice": "Die Benachrichtigungsanzahl konnte nicht aktualisiert werden. Versuchen Sie es erneut.",
@@ -14055,6 +14313,7 @@
     "tab_action": "Aktionen",
     "tab_updates": "Aktualisierungen",
     "tab_all": "Alle",
+    "row_action_required": "Aktion nötig",
     "mark_read_failed": "Konnte nicht als gelesen markiert werden.",
     "archive_failed": "Archivieren fehlgeschlagen",
     "bell_title": "Benachrichtigungen",
@@ -14928,7 +15187,8 @@
       "preview_conflict": "Der Plan hat sich seit der Erstellung dieser Vorschau geändert, daher kann sie nicht angewendet werden. Verwerfen Sie sie, aktualisieren Sie die Seite und erstellen Sie eine neue.",
       "agent_choice_required": "Mehrere Agents können diesen Schritt ausführen und es wurde noch keiner ausgewählt. Wählen Sie einen Agent für den Schritt und speichern Sie Ihre Änderungen.",
       "agent_choice_stale": "Der für diesen Schritt ausgewählte Agent hat sich geändert oder ist nicht mehr verfügbar. Aktualisieren Sie die Seite, wählen Sie erneut einen Agent für den Schritt und speichern Sie."
-    }
+    },
+    "gap_line": "{text} – {note}"
   },
   "empty_workspace": {
     "title": "Willkommen bei Bowhead",
@@ -15902,7 +16162,9 @@
     "settled_undone": "<b>Rückgängig gemacht</b>: aus Ihrem Gedächtnis entfernt",
     "settled_not_remembered": "<b>Nicht gespeichert</b>: {reason}",
     "undo_failed_row": "<b>Rückgängigmachen fehlgeschlagen</b>. Der Eintrag ist noch gespeichert.",
-    "settled_disclosed_plain": "<b>Eine persönliche Präferenz gespeichert</b>"
+    "settled_disclosed_plain": "<b>Eine persönliche Präferenz gespeichert</b>",
+    "reason_nl_intent": "In Ihrer Nachricht erkannt",
+    "reason_nl_intent_confidence": "In Ihrer Nachricht erkannt (Konfidenz {confidence, number, percent})"
   },
   "inline_edit": {
     "click_to_edit": "Zum Bearbeiten klicken"
@@ -16424,7 +16686,9 @@
       "memory_write": {
         "name": "Gedächtniseintrag schreiben"
       }
-    }
+    },
+    "team_tool": "Team-Tool · {operation}",
+    "description_hidden": "Beschreibung ausgeblendet: Sie enthält Formulierungen, die die KI lenken sollen."
   },
   "workflow_solidify": {
     "shared": {
@@ -16759,6 +17023,11 @@
     "code_outputs_typed": "Erfolgreich · {count, plural, =1 {{count} Ausgabe} other {{count} Ausgaben}} ({types})",
     "type_separator": ", ",
     "arguments_retry": "Ungültige Argumente, neuer Versuch",
+    "return_sent_back": "Ergebnis zurückgewiesen",
+    "return_sent_back_reason": {
+      "return_format_invalid": "Rückgabe in ungültigem Format, wird überarbeitet",
+      "clarification_incomplete": "Rückfrage unvollständig, wird neu formuliert"
+    },
     "section": {
       "image": "Bild",
       "kpi_row": "KPI-Zeile",
@@ -16779,7 +17048,21 @@
       "invalid_artifact_id_format": "ungültige Daten-ID",
       "not_an_image": "kein Bild",
       "design_v2a_disabled": "Layout deaktiviert"
-    }
+    },
+    "image_attachment": "Bild",
+    "image_input": {
+      "model_reads": "Bild · vom Modell gelesen",
+      "model_without_image_input": "Bild · an ein Modell gesendet, das nicht als bildfähig markiert ist",
+      "format_unsupported": "Bild · dieses Format wird nicht an das Modell gesendet"
+    },
+    "query_value": "1 Abfrage · 1 erfolgreich · {column}: {value}",
+    "value_with_unit": "{value} {unit}",
+    "query_rows": "{count, plural, one {# Zeile} other {# Zeilen}}",
+    "query_batch_counts": "{queries, plural, one {# Abfrage} other {# Abfragen}} · {succeeded, number} erfolgreich",
+    "query_batch_failed": "{count, number} fehlgeschlagen",
+    "query_batch_no_data": "keine Daten",
+    "query_batch_empty_row": "leere Zeile",
+    "part_separator": " · "
   },
   "scheduled_job_card": {
     "eyebrow": "Geplante Aufgabe eingerichtet",
@@ -19449,6 +19732,553 @@
       "delete_body": "{n, plural, =0 {Diese Wissensdatenbank enthält keine Dateien.} one {Ihre # Datei verlässt die Wissensdatenbank; das Original bleibt unter „Dateien“.} other {Ihre # Dateien verlassen die Wissensdatenbank; die Originale bleiben unter „Dateien“.}}",
       "delete_not_allowed": "Nur der Inhaber oder eine automatische Verwaltung kann diese Wissensdatenbank löschen.",
       "delete_default": "Eine Standard-Wissensdatenbank kann nicht gelöscht werden."
+    }
+  },
+  "kb_seed": {
+    "template": {
+      "contract_review": {
+        "name": "Vertragsprüfung",
+        "description": "Lieferantenverträge gesammelt prüfen: Lieferant, Betrag, Daten, Zahlungsbedingungen und Wettbewerbsverbote",
+        "fields": {
+          "supplier_name": {
+            "label": "Lieferant",
+            "description": "Wie heißt der Lieferant bzw. die Vertragspartei?"
+          },
+          "contract_amount": {
+            "label": "Vertragssumme",
+            "description": "Wie hoch ist die gesamte Vertragssumme?"
+          },
+          "signing_date": {
+            "label": "Unterzeichnungsdatum",
+            "description": "An welchem Datum wurde der Vertrag unterzeichnet?"
+          },
+          "expiry_date": {
+            "label": "Ablaufdatum",
+            "description": "An welchem Datum läuft der Vertrag ab oder endet er?"
+          },
+          "payment_terms": {
+            "label": "Zahlungsbedingungen",
+            "description": "Welche Zahlungsbedingungen legt der Vertrag fest?"
+          },
+          "non_compete_clause": {
+            "label": "Wettbewerbsverbot",
+            "description": "Enthält der Vertrag ein Wettbewerbsverbot oder eine Exklusivitätsklausel? Was genau ist vereinbart?"
+          }
+        }
+      },
+      "bank_statement_reconciliation": {
+        "name": "Kontoauszugsabgleich",
+        "description": "Kontoauszugsbuchungen einzeln prüfen: Gegenpartei, Betrag, Datum, Verwendungszweck und Auffälligkeiten",
+        "fields": {
+          "counterparty": {
+            "label": "Gegenpartei",
+            "description": "Wer ist die Gegenpartei dieser Buchung?"
+          },
+          "amount": {
+            "label": "Betrag",
+            "description": "Wie hoch ist der Buchungsbetrag?"
+          },
+          "transaction_date": {
+            "label": "Buchungsdatum",
+            "description": "An welchem Datum fand die Buchung statt?"
+          },
+          "memo": {
+            "label": "Verwendungszweck",
+            "description": "Was ist der Buchungstext bzw. Verwendungszweck dieser Buchung?"
+          },
+          "exception_note": {
+            "label": "Auffälligkeiten",
+            "description": "Ist an dieser Buchung etwas auffällig?"
+          }
+        }
+      },
+      "invoice_register": {
+        "name": "Rechnungsverzeichnis",
+        "description": "Ein Rechnungsverzeichnis führen: Verkäufer, Betrag, Steuer, Datum und Rechnungsnummer",
+        "fields": {
+          "seller": {
+            "label": "Verkäufer",
+            "description": "Wie heißt der Verkäufer auf der Rechnung?"
+          },
+          "amount": {
+            "label": "Betrag",
+            "description": "Wie hoch ist der Rechnungsbetrag ohne Steuer?"
+          },
+          "tax_amount": {
+            "label": "Steuerbetrag",
+            "description": "Wie hoch ist der Steuerbetrag der Rechnung?"
+          },
+          "invoice_date": {
+            "label": "Rechnungsdatum",
+            "description": "An welchem Datum wurde die Rechnung ausgestellt?"
+          },
+          "invoice_number": {
+            "label": "Rechnungsnummer",
+            "description": "Wie lautet die Rechnungsnummer?"
+          }
+        }
+      },
+      "competitor_coverage_analysis": {
+        "name": "Analyse von Wettbewerberberichten",
+        "description": "Berichte und Tests zu Wettbewerbern auswerten: Wettbewerber, Kanal, Kernaussagen, Preis, Tonalität und Zitate",
+        "fields": {
+          "competitor_name": {
+            "label": "Wettbewerber",
+            "description": "Um welchen Wettbewerber bzw. welches Unternehmen geht es in diesem Material?"
+          },
+          "channel": {
+            "label": "Veröffentlichungskanal",
+            "description": "Über welchen Kanal bzw. in welchem Medium wurde das Material veröffentlicht?"
+          },
+          "core_claim": {
+            "label": "Kernaussagen",
+            "description": "Was sind die Kernaussagen bzw. Verkaufsargumente des Wettbewerbers?"
+          },
+          "mentioned_price": {
+            "label": "Genannter Preis",
+            "description": "Welche Preisangaben nennt das Material?"
+          },
+          "sentiment": {
+            "label": "Tonalität",
+            "description": "Wie ist die Tonalität des Materials gegenüber dem Wettbewerber (positiv, neutral oder negativ)?"
+          },
+          "representative_quote": {
+            "label": "Typisches Zitat",
+            "description": "Welches wörtliche Zitat im Material ist am aussagekräftigsten?"
+          }
+        }
+      },
+      "user_interview_synthesis": {
+        "name": "Auswertung von Nutzerinterviews",
+        "description": "Interviewnotizen verdichten: Rolle, Probleme, Wünsche, Grundhaltung und Zitate",
+        "fields": {
+          "interviewee_role": {
+            "label": "Rolle der befragten Person",
+            "description": "Welche Rolle bzw. Position hat die befragte Person?"
+          },
+          "core_pain_point": {
+            "label": "Zentrale Probleme",
+            "description": "Welche zentralen Probleme hat die befragte Person geschildert?"
+          },
+          "feature_requests": {
+            "label": "Funktionswünsche",
+            "description": "Welche Funktionen wünscht sich die befragte Person?"
+          },
+          "sentiment": {
+            "label": "Grundhaltung",
+            "description": "Wie ist die Grundhaltung der befragten Person insgesamt?"
+          },
+          "representative_quote": {
+            "label": "Typisches Zitat",
+            "description": "Welche Aussage aus dem Interview ist am aussagekräftigsten (wörtlich zitiert)?"
+          }
+        }
+      }
+    },
+    "doc_type": {
+      "detail_ledger": {
+        "name": "Buchungsjournal",
+        "description": "Buchungen nach Datum und Belegnummer, ein Beleg pro Zeile. Auch Grundbuch oder Journal genannt.",
+        "fields": {
+          "date": {
+            "label": "Datum",
+            "description": "Belegdatum"
+          },
+          "voucher_number": {
+            "label": "Belegnummer",
+            "description": "Nummer des Buchungsbelegs"
+          },
+          "summary": {
+            "label": "Buchungstext",
+            "description": "Buchungstext des Belegs"
+          },
+          "account_code": {
+            "label": "Kontonummer",
+            "description": "Nummer des Sachkontos"
+          },
+          "account_name": {
+            "label": "Kontobezeichnung",
+            "description": "Bezeichnung des Sachkontos"
+          },
+          "debit_amount": {
+            "label": "Sollbetrag",
+            "description": "Im Soll gebuchter Betrag"
+          },
+          "credit_amount": {
+            "label": "Habenbetrag",
+            "description": "Im Haben gebuchter Betrag"
+          },
+          "currency": {
+            "label": "Währung",
+            "description": "Währung (RMB, USD, …)"
+          },
+          "direction": {
+            "label": "Soll/Haben",
+            "description": "Soll oder Haben"
+          }
+        }
+      },
+      "general_ledger": {
+        "name": "Hauptbuch",
+        "description": "Nach Konten zusammengefasstes Hauptbuch mit Anfangs- und Endsalden sowie den Bewegungen der Periode. Ein Konto pro Zeile.",
+        "fields": {
+          "account_code": {
+            "label": "Kontonummer",
+            "description": "Nummer des Sachkontos"
+          },
+          "account_name": {
+            "label": "Kontobezeichnung",
+            "description": "Bezeichnung des Sachkontos"
+          },
+          "opening_balance": {
+            "label": "Anfangssaldo",
+            "description": "Saldo zu Beginn der Periode"
+          },
+          "period_debit": {
+            "label": "Soll-Umsatz der Periode",
+            "description": "Soll-Bewegungen in der Periode"
+          },
+          "period_credit": {
+            "label": "Haben-Umsatz der Periode",
+            "description": "Haben-Bewegungen in der Periode"
+          },
+          "closing_balance": {
+            "label": "Endsaldo",
+            "description": "Saldo am Ende der Periode"
+          }
+        }
+      },
+      "trial_balance": {
+        "name": "Summen- und Saldenliste",
+        "description": "Kontensalden, zusammengefasst nach Buchungsperiode",
+        "fields": {
+          "accounting_period": {
+            "label": "Buchungsperiode",
+            "description": "Zum Beispiel 2024-Q1"
+          },
+          "account_code": {
+            "label": "Kontonummer"
+          },
+          "account_name": {
+            "label": "Kontobezeichnung"
+          },
+          "opening_debit": {
+            "label": "Anfangssaldo Soll"
+          },
+          "opening_credit": {
+            "label": "Anfangssaldo Haben"
+          },
+          "period_debit": {
+            "label": "Soll-Umsatz der Periode"
+          },
+          "period_credit": {
+            "label": "Haben-Umsatz der Periode"
+          },
+          "closing_debit": {
+            "label": "Endsaldo Soll"
+          },
+          "closing_credit": {
+            "label": "Endsaldo Haben"
+          }
+        }
+      },
+      "income_statement": {
+        "name": "Gewinn- und Verlustrechnung",
+        "description": "Gewinn- und Verlustrechnung: Erlöse, Kosten und Gewinn der Periode in einer Tabelle.",
+        "fields": {
+          "reporting_period": {
+            "label": "Berichtszeitraum",
+            "description": "Zum Beispiel 2024-01, 2024-Q1 oder Geschäftsjahr 2024"
+          },
+          "operating_revenue": {
+            "label": "Umsatzerlöse"
+          },
+          "operating_cost": {
+            "label": "Umsatzkosten"
+          },
+          "administrative_expenses": {
+            "label": "Verwaltungskosten"
+          },
+          "selling_expenses": {
+            "label": "Vertriebskosten"
+          },
+          "finance_costs": {
+            "label": "Finanzaufwand"
+          },
+          "operating_profit": {
+            "label": "Betriebsergebnis"
+          },
+          "total_profit": {
+            "label": "Ergebnis vor Steuern"
+          },
+          "net_profit": {
+            "label": "Nettogewinn"
+          }
+        }
+      },
+      "asset_valuation_report": {
+        "name": "Bewertungsgutachten",
+        "description": "Das gesetzlich vorgeschriebene Gutachten einer Sach- oder Beteiligungsbewertung",
+        "fields": {
+          "report_number": {
+            "label": "Gutachtennummer"
+          },
+          "valuation_firm": {
+            "label": "Bewertungsgesellschaft"
+          },
+          "valuation_date": {
+            "label": "Bewertungsstichtag"
+          },
+          "valuation_subject": {
+            "label": "Bewertungsgegenstand"
+          },
+          "valued_entity": {
+            "label": "Bewertetes Unternehmen"
+          },
+          "appraised_value": {
+            "label": "Ermittelter Wert"
+          },
+          "report_date": {
+            "label": "Gutachtendatum"
+          }
+        }
+      },
+      "tax_payment_certificate": {
+        "name": "Steuerzahlungsnachweis",
+        "description": "Steuerzahlungsbescheinigung oder Umsatzsteuerbeleg",
+        "fields": {
+          "tax_payment_number": {
+            "label": "Nachweisnummer"
+          },
+          "taxpayer": {
+            "label": "Steuerpflichtiger"
+          },
+          "taxpayer_id": {
+            "label": "Steuernummer"
+          },
+          "tax_period": {
+            "label": "Steuerzeitraum"
+          },
+          "tax_paid": {
+            "label": "Gezahlte Steuer"
+          },
+          "payment_date": {
+            "label": "Zahlungsdatum"
+          },
+          "tax_authority": {
+            "label": "Zuständige Steuerbehörde"
+          }
+        }
+      },
+      "balance_sheet": {
+        "name": "Bilanz",
+        "description": "Vermögen, Schulden und Eigenkapital eines Unternehmens zu einem Stichtag. Eine Periode pro Tabelle; End- und Anfangsbestände werden oft verglichen.",
+        "fields": {
+          "reporting_period": {
+            "label": "Berichtszeitraum",
+            "description": "Zum Beispiel 2024-12-31"
+          },
+          "total_current_assets": {
+            "label": "Umlaufvermögen gesamt"
+          },
+          "total_non_current_assets": {
+            "label": "Anlagevermögen gesamt"
+          },
+          "total_assets": {
+            "label": "Summe Aktiva"
+          },
+          "total_current_liabilities": {
+            "label": "Kurzfristige Verbindlichkeiten gesamt"
+          },
+          "total_non_current_liabilities": {
+            "label": "Langfristige Verbindlichkeiten gesamt"
+          },
+          "total_liabilities": {
+            "label": "Verbindlichkeiten gesamt"
+          },
+          "paid_in_capital": {
+            "label": "Eingezahltes Kapital"
+          },
+          "retained_earnings": {
+            "label": "Gewinnvortrag"
+          },
+          "total_equity": {
+            "label": "Eigenkapital gesamt"
+          },
+          "total_liabilities_and_equity": {
+            "label": "Summe Passiva"
+          }
+        }
+      },
+      "cash_flow_statement": {
+        "name": "Kapitalflussrechnung",
+        "description": "Zahlungsströme eines Unternehmens in einer Periode: Zuflüsse, Abflüsse und Nettobeträge aus laufender Geschäfts-, Investitions- und Finanzierungstätigkeit.",
+        "fields": {
+          "reporting_period": {
+            "label": "Berichtszeitraum",
+            "description": "Zum Beispiel 2024-Q3"
+          },
+          "operating_cash_inflows": {
+            "label": "Zuflüsse aus laufender Geschäftstätigkeit"
+          },
+          "operating_cash_outflows": {
+            "label": "Abflüsse aus laufender Geschäftstätigkeit"
+          },
+          "net_operating_cash_flow": {
+            "label": "Cashflow aus laufender Geschäftstätigkeit"
+          },
+          "investing_cash_inflows": {
+            "label": "Zuflüsse aus Investitionstätigkeit"
+          },
+          "investing_cash_outflows": {
+            "label": "Abflüsse aus Investitionstätigkeit"
+          },
+          "net_investing_cash_flow": {
+            "label": "Cashflow aus Investitionstätigkeit"
+          },
+          "financing_cash_inflows": {
+            "label": "Zuflüsse aus Finanzierungstätigkeit"
+          },
+          "financing_cash_outflows": {
+            "label": "Abflüsse aus Finanzierungstätigkeit"
+          },
+          "net_financing_cash_flow": {
+            "label": "Cashflow aus Finanzierungstätigkeit"
+          },
+          "net_increase_in_cash": {
+            "label": "Nettozunahme der Zahlungsmittel und Zahlungsmitteläquivalente"
+          }
+        }
+      },
+      "government_grant_certificate": {
+        "name": "Förderbescheinigung",
+        "description": "Bescheinigung über eine staatliche Förderung oder Qualifikation (zum Beispiel die Anerkennung als Hightech-Unternehmen)",
+        "fields": {
+          "certificate_number": {
+            "label": "Bescheinigungsnummer"
+          },
+          "company_name": {
+            "label": "Unternehmensname"
+          },
+          "approving_authority": {
+            "label": "Bewilligende Behörde"
+          },
+          "issue_date": {
+            "label": "Ausstellungsdatum"
+          },
+          "validity_period": {
+            "label": "Gültigkeitsdauer"
+          }
+        }
+      }
+    }
+  },
+  "feed": {
+    "title": "Feed",
+    "description": "Was zuletzt in Ihren Spaces und Ihrem Team passiert ist",
+    "newWork": "Neue Aufgabe",
+    "loading": "Feed wird geladen",
+    "someone": "Jemand",
+    "listSeparator": ", ",
+    "filter": {
+      "label": "Anzeigen",
+      "all": "Alle",
+      "mine": "Über mich",
+      "capabilities": "Neue Funktionen",
+      "files": "Neue Dateien",
+      "people": "Kollegen"
+    },
+    "day": {
+      "today": "Heute",
+      "yesterday": "Gestern",
+      "earlier": "Früher in dieser Woche"
+    },
+    "card": {
+      "scheduled_run": "Geplante Aufgabe „{job}“ ist fertig: {summary}",
+      "scheduled_alert": "Geplante Aufgabe „{job}“ hat etwas für Sie markiert",
+      "shared_file": "{actor} hat „{name}“ mit Ihnen geteilt",
+      "shared_report": "{actor} hat den Bericht „{name}“ mit Ihnen geteilt",
+      "agent_version": "{actor} hat Version {sequence} von @{agent} veröffentlicht",
+      "agent_release": "{actor} hat @{agent} veröffentlicht",
+      "skill": "{actor} hat den Skill „{name}“ für das Team hinzugefügt",
+      "tool": "{actor} hat das Tool „{name}“ für das Team verbunden",
+      "plugin": "{actor} hat das Plugin „{name}“ für das Team hinzugefügt",
+      "space_files": "{actor} hat {count, plural, one {# Datei} other {# Dateien}} zu „{space}“ hinzugefügt",
+      "kb_shared": "{actor} hat die Wissensdatenbank „{name}“ mit „{space}“ geteilt",
+      "member_joined": "{actor} ist „{space}“ beigetreten"
+    },
+    "why": {
+      "label": "Warum Sie das sehen",
+      "separator": ": ",
+      "your_task": "Ihre geplante Aufgabe",
+      "shared_with_you": "mit Ihnen geteilt",
+      "used_agent": "Sie haben ihn {count, plural, one {# Mal} other {# Mal}} verwendet",
+      "in_space": "Sie sind in „{space}“",
+      "shared_to_space": "mit Ihrem Space „{space}“ geteilt",
+      "team_available": "Sie können ihn in Ihrem Team verwenden",
+      "in_team": "für Ihr Team verbunden"
+    },
+    "action": {
+      "scheduled_run": "Zu diesem Ergebnis fragen",
+      "scheduled_alert": "Ansehen",
+      "shared_file": "Öffnen",
+      "shared_report": "Bericht öffnen",
+      "agent_new_version": "Neue Version ausprobieren",
+      "try": "Ausprobieren",
+      "space_files": "Zu diesen Dateien fragen",
+      "kb_shared_to_space": "Diese Wissensdatenbank fragen"
+    },
+    "prompt": {
+      "scheduled_run": "Erklären Sie diesen Lauf der geplanten Aufgabe „{job}“: Welche Änderungen verdienen Aufmerksamkeit, und was könnte sie verursacht haben? Ergebnis: {summary}",
+      "space_files": "Sehen Sie sich die Dateien an, die {actor} gerade zu „{space}“ hinzugefügt hat: {files}. Sagen Sie mir, worum es darin geht und wofür ich sie nutzen kann.",
+      "kb_shared": "Was enthält die Wissensdatenbank „{name}“? Geben Sie mir einen Überblick und schlagen Sie vor, was ich sie fragen könnte."
+    },
+    "followed": "Weitergeführt",
+    "openConversation": "Unterhaltung öffnen",
+    "loadMore": "Ältere Einträge laden",
+    "loadMoreFailed": "Ältere Einträge konnten nicht geladen werden.",
+    "end": "Keine älteren Einträge",
+    "empty": {
+      "title": "Hier ist noch nichts",
+      "body": "Ergebnisse Ihrer geplanten Aufgaben, mit Ihnen geteilte Inhalte, neue Dateien in diesem Space, neue Agents und Skills des Teams sowie neue Kollegen erscheinen hier."
+    },
+    "emptyFilter": {
+      "title": "Unter diesem Filter ist noch nichts",
+      "body": "Andere Einträge finden Sie eventuell unter Alle."
+    },
+    "failed": {
+      "title": "Feed wurde nicht geladen",
+      "body": "Feed wurde nicht geladen."
+    },
+    "partial": "Einige Einträge sind gerade nicht lesbar: {kinds}. Alles andere wird wie gewohnt angezeigt.",
+    "kind": {
+      "scheduled_run": "Ergebnisse geplanter Aufgaben",
+      "scheduled_alert": "Hinweise geplanter Aufgaben",
+      "shared_to_you": "Freigaben",
+      "agent_new_version": "neue Agent-Versionen",
+      "space_files": "Space-Dateien",
+      "kb_shared_to_space": "geteilte Wissensdatenbanken",
+      "team_agent_or_skill": "Team-Agents und -Skills",
+      "team_tool": "Team-Tools",
+      "member_joined": "neue Kollegen"
+    },
+    "unavailable": {
+      "file_deleted": "Dieser Eintrag ist nicht mehr verfügbar: Die Datei wurde gelöscht.",
+      "left_space": "Dieser Eintrag ist nicht mehr verfügbar: Sie sind nicht mehr in „{space}“.",
+      "left_space_unnamed": "Dieser Eintrag ist nicht mehr verfügbar: Sie sind nicht mehr in diesem Space.",
+      "share_revoked": "Dieser Eintrag ist nicht mehr verfügbar: Die Freigabe wurde zurückgezogen.",
+      "not_found": "Dieser Eintrag ist nicht mehr verfügbar: Er ist älter als 14 Tage oder wurde entfernt."
+    },
+    "rail": {
+      "label": "Feed-Übersicht",
+      "week": "Diese Woche in „{space}“",
+      "popular": "Beliebt im Team",
+      "people": "{count, plural, one {# Person} other {# Personen}}",
+      "popularEmpty": "Ein Agent erscheint hier, sobald ihn mindestens 5 Personen verwenden.",
+      "yours": "Was Sie erstellt haben",
+      "yoursUses": "Andere haben Ihre Agents {count, plural, one {# Mal} other {# Mal}} verwendet",
+      "yoursEval": "Abgeschlossene Eval-Läufe: {count}",
+      "yoursCoach": "Offene Coach-Vorschläge: {count}"
     }
   }
 }

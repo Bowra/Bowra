@@ -760,6 +760,10 @@
     inset 0 0 0 1px var(--c-accent),
     0 0 0 3px var(--c-accent-soft);
 }
+:root:root .reports-search > input:enabled::placeholder {
+  color: var(--c-ink-2);
+  opacity: 1;
+}
 /* SearchField `disabled`: the same dimmed look as a disabled Input */
 :root:root .reports-search:has(> input:disabled) {
   background: var(--c-fill-1);
@@ -2928,9 +2932,10 @@
 :root:root .ui-table.ui-table tbody tr.ui-table-row--openable {
   cursor: pointer;
 }
-/* Group rows (TableGroupRow): one spanning header cell on the page background like the Tools page's group rows (the
-   --c-surface-2 fill reads accent-blue in light palettes); title, then kind · count · note in
-   small ink-3, actions at the end. A collapsible group's title is a plain button with the disclosure chevron. */
+/* Group rows (TableGroupRow): a header cell on the page background (the --c-surface-2 fill reads accent-blue in
+   light palettes), so each group starts with a band across the table; title, then kind · count · note in
+   small ink-3, actions at the end. A collapsible group's title is a plain button with the disclosure chevron. Cells
+   after the header cell (`cells`) share the band. */
 :root:root .ui-table.ui-table tbody tr.ui-table-group-row > th {
   height: 40px;
   padding: 0 12px;
@@ -2939,6 +2944,11 @@
   font-size: var(--fs-md);
   font-weight: 400;
   white-space: normal;
+}
+:root:root .ui-table.ui-table tbody tr.ui-table-group-row > td {
+  height: 40px;
+  padding: 4px 12px;
+  background: var(--c-bg);
 }
 :root:root .ui-table.ui-table tbody tr.ui-table-group-row:hover {
   background: transparent;
@@ -3368,18 +3378,6 @@
 }
 :root:root .f-tools {
   border-bottom: var(--hairline) solid var(--c-separator);
-}
-:root:root :is(.ui-empty, .people-pending-empty) {
-  padding: 22px 16px;
-  border: 0;
-  border-radius: var(--r-4);
-  background: var(--c-surface);
-  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: 0.78125rem;
-  line-height: 1.5;
-  text-align: center;
 }
 
 /* ── Composer: prioritize input, reduce tool prominence; existing editing/sending behavior retained ── */
@@ -5031,6 +5029,70 @@
 }
 :root:root[data-theme-motion="reduced"] .ui-disclosure__chevron {
   transition: none;
+}
+
+/* ── ExpandableText (components/ui/expandable-text.tsx; long typed or pasted text in chat) ──
+ * Keeps line breaks. Folded: the text is cut to its folded height (set by the control in px) and its last two lines
+ * fade out; "Show all · N characters" follows. Expanded: the same plain button reads "Show less", sticks 12px above
+ * the bottom of the scrolling view while the end of the text is below it, and floats on the overlay material only
+ * while stuck. The toggle's label inset is pulled back so its text lines up with the text edge. */
+:root:root .ui-expandable-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+:root:root .ui-expandable-text[data-align="end"] {
+  align-items: flex-end;
+}
+:root:root .ui-expandable-text__body {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root:root .ui-expandable-text__body[data-folded="true"] {
+  max-height: var(--ui-expandable-text-max);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, var(--c-ink) calc(100% - var(--ui-expandable-text-fade)), transparent);
+  mask-image: linear-gradient(to bottom, var(--c-ink) calc(100% - var(--ui-expandable-text-fade)), transparent);
+}
+:root:root .ui-expandable-text__toggle {
+  margin-top: var(--space-1);
+  margin-inline: -9px;
+}
+:root:root .ui-expandable-text__toggle[aria-expanded="true"] {
+  position: sticky;
+  bottom: var(--space-3);
+  z-index: 1;
+}
+:root:root .ui-expandable-text__toggle[data-stuck="true"] {
+  --ui-btn-bg: var(--ui-material-bg);
+  --ui-btn-bg-hover: var(--ui-material-bg);
+  -webkit-backdrop-filter: var(--ui-material-filter);
+  backdrop-filter: var(--ui-material-filter);
+  box-shadow: var(--shadow-overlay);
+}
+:root:root .ui-expandable-text__count {
+  margin-inline-start: 0.25em;
+  color: var(--c-ink-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+:root:root .ui-expandable-text__end {
+  display: block;
+  height: 1px;
+  margin-top: -1px;
+}
+@media print {
+  :root:root .ui-expandable-text__body[data-folded="true"] {
+    max-height: none;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  :root:root .ui-expandable-text__toggle {
+    display: none;
+  }
 }
 
 /* ── BackLink (components/ui/back-link.tsx; controls standard 页面结构 · 返回链接) ──

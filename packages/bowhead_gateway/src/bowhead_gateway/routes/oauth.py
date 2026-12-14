@@ -230,8 +230,10 @@ async def _consume_state_snapshot(
     db_path: str,
     state: str,
     provider: str,
+    *,
+    server_continuation: bool = False,
 ) -> tuple[bool, str | None, str | None, str, str | None, str | None]:
-    """P4.5.15: verify + delete state (one-shot use)."""
+    """Consume state once. Server continuations must validate any return path before redirecting."""
     from datetime import datetime
 
     now = datetime.now(UTC).isoformat()
@@ -244,7 +246,7 @@ async def _consume_state_snapshot(
         await db.commit()
         if not row or row[0] != provider or row[1] < now:
             return False, None, None, "normal", None, None
-        next_path = _safe_next_path(row[2])
+        next_path = row[2] if server_continuation else _safe_next_path(row[2])
         public_entry_id = str(row[3]) if row[3] else None
         flow_kind = str(row[4] or "normal")
         invite_intent_hash = str(row[5]) if row[5] else None

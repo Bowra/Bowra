@@ -151,7 +151,6 @@ afterEach(() => {
 
 function Harness({
   onNewSession = () => "created",
-  archiveEnabled = false,
   navigationPending,
   sessions,
 }: {
@@ -161,7 +160,6 @@ function Harness({
     | "cancelled"
     | "navigating"
     | Promise<"created" | "cancelled" | "navigating">;
-  archiveEnabled?: boolean;
   sessions?: UnifiedSidebarSessions;
 }) {
   return (
@@ -170,7 +168,6 @@ function Harness({
       <SessionsDrawer
         onNewSession={onNewSession}
         navigationPending={navigationPending}
-        archiveEnabled={archiveEnabled}
         sessions={sessions}
       />
     </SessionsDrawerProvider>
@@ -612,7 +609,7 @@ describe("SessionsDrawer", () => {
 
   it("replaces the current deep link after a fallback archive", async () => {
     drawerNavigationState.search = "session=s_1";
-    render(<Harness archiveEnabled />);
+    render(<Harness />);
     fireEvent.click(screen.getByTestId("open-btn"));
     const row = await screen.findByText("Q3 营收分析");
     const item = row.closest(".unified-work-item");
@@ -652,7 +649,7 @@ describe("SessionsDrawer", () => {
 
   it("offers Rename first in the phone row menu and saves through the sessions API", async () => {
     vi.mocked(renameSession).mockResolvedValue({ id: "s_1", title: "Q3 复盘" });
-    render(<Harness archiveEnabled />);
+    render(<Harness />);
     fireEvent.click(screen.getByTestId("open-btn"));
     const row = await screen.findByText("Q3 营收分析");
     const item = row.closest(".unified-work-item");

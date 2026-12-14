@@ -6,8 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
-import { apiJson } from "@/lib/api-client";
+import { ApiError, apiJson } from "@/lib/api-client";
 import { teamSettingsPath } from "@/lib/team-settings-paths";
 import { useAppRouter } from "@/lib/use-app-router";
 import layout from "./feishu-team-connection.module.css";
@@ -45,6 +46,9 @@ type Connection = {
   event_url?: string;
   card_url?: string;
   binding_callback_url?: string;
+  login_public_base?: string | null;
+  login_allowed?: boolean;
+  login_revision?: number;
   long_connection?: {
     phase?: "starting" | "connected" | "reconnecting" | "failed" | "stopped" | "stopping";
     start_error?: string;
@@ -198,8 +202,33 @@ function ConnectionEditor({ config, onChange }: { config: Connection; onChange: 
     }, t("saved"));
   }
 
+  async function changeLoginStatus(allowed: boolean) {
+    await run(async () => {
+      try {
+        return await mutate<Connection>(endpoint + "/login", "PATCH", {
+          revision: config.revision,
+          login_revision: config.login_revision,
+          allowed,
+        });
+      } catch (failure) {
+        const code = failure instanceof ApiError ? failure.code : null;
+        switch (code) {
+          case "feishu_login_application_disabled":
+            throw new Error(t("login_application_required"));
+          case "feishu_login_https_required":
+            throw new Error(t("oauth_https_hint"));
+          case "feishu_login_settings_changed":
+            throw new Error(t("login_settings_changed"));
+          default:
+            throw new Error(t("login_save_failed"));
+        }
+      }
+    }, t("saved"));
+  }
+
   const phase = config.long_connection?.phase ?? "stopped";
   const canEnable = config.api_verified && (config.event_ingress === "long_connection" || (config.event_verified && config.card_verified));
+  const canEnableLogin = Boolean(config.enabled && config.api_verified && config.login_public_base);
   return (
     <div className={styles.page}>
       <Button
@@ -238,6 +267,7 @@ function ConnectionEditor({ config, onChange }: { config: Connection; onChange: 
         <TabList appearance="underline" className="team-openapi-tabs" aria-label={t("title")}>
           <Tab value="configuration">{t("configuration")}</Tab>
           <Tab value="verification">{t("verification")}</Tab>
+          {config.revision > 0 ? <Tab value="login">{t("login_section")}</Tab> : null}
           {config.revision > 0 ? <Tab value="bindings">{t("bindings")}</Tab> : null}
         </TabList>
         <TabPanel value="configuration" keepMounted>
@@ -382,12 +412,16 @@ function ConnectionEditor({ config, onChange }: { config: Connection; onChange: 
                   ) : null}
                 </div>
               </section>
-              {config.binding_callback_url ? (
-                <section className={layout.card} aria-labelledby="feishu-authorization">
-                  <h2 id="feishu-authorization">{t("bindings")}</h2>
-                  <CopyValue label={t("binding_url")} value={config.binding_callback_url} />
-                </section>
-              ) : null}
+              <section className={layout.card} aria-labelledby="feishu-authorization">
+                <h2 id="feishu-authorization">{t("oauth_section")}</h2>
+                {config.binding_callback_url ? (
+                  <>
+                    <p className={layout.note}>{t("login_setup_help")}</p>
+                    <FeishuSetupValue label={t("binding_url")} value={config.binding_callback_url} />
+                  </>
+                ) : null}
+                {config.binding_callback_url?.startsWith("https://") ? null : <p className={layout.note}>{t("oauth_https_hint")}</p>}
+              </section>
               <section className={layout.card} aria-labelledby="feishu-status">
                 <h2 id="feishu-status">{t("status_section")}</h2>
                 <div className={layout.row}>
@@ -407,6 +441,39 @@ function ConnectionEditor({ config, onChange }: { config: Connection; onChange: 
             </div>
           )}
         </TabPanel>
+        {config.revision > 0 ? (
+          <TabPanel value="login">
+            <div className={layout.stack}>
+              <section className={layout.card} aria-labelledby="feishu-login-setup">
+                <h2 id="feishu-login-setup">{t("login_section")}</h2>
+                <p className={layout.note}>{t("login_setup_help")}</p>
+                {config.login_public_base && config.binding_callback_url ? (
+                  <>
+                    <FeishuSetupValue label={t("login_entry")} value={config.login_public_base} />
+                    <FeishuSetupValue label={t("binding_url")} value={config.binding_callback_url} />
+                  </>
+                ) : (
+                  <p className={layout.note}>{t("oauth_https_hint")}</p>
+                )}
+              </section>
+              <section className={layout.card} aria-labelledby="feishu-login-allow">
+                <div className={layout.row}>
+                  <h2 id="feishu-login-allow">{t("login_allow")}</h2>
+                  <Switch
+                    checked={config.login_allowed === true}
+                    aria-labelledby="feishu-login-allow"
+                    aria-describedby="feishu-login-help"
+                    busy={busy}
+                    disabled={!config.login_allowed && !canEnableLogin}
+                    onCheckedChange={(allowed) => void changeLoginStatus(allowed)}
+                  />
+                </div>
+                <p id="feishu-login-help" className={layout.note}>{t("login_help")}</p>
+                {!config.enabled || !config.api_verified ? <p className={layout.note}>{t("login_application_required")}</p> : null}
+              </section>
+            </div>
+          </TabPanel>
+        ) : null}
         {config.revision > 0 ? (
           <TabPanel value="bindings">
             <section className={`${layout.card} ${layout.bindingCard}`}>
@@ -441,31 +508,6 @@ function FeishuSetupValue({ label, value, status }: { label: string; value: stri
         {status ? <p className={layout.note}>{status}</p> : null}
       </div>
       <CopyButton text={value} fallbackPrompt={label} size="sm" aria-describedby={labelId} />
-    </div>
-  );
-}
-
-function CopyValue({ label, value }: { label: string; value?: string }) {
-  const t = useTranslations("settings.feishu_team");
-  const [copied, setCopied] = useState(false);
-  if (!value) return null;
-  return (
-    <div className={layout.copyValue}>
-      <div className={layout.copyRow}>
-        <Field label={label}>
-          <input readOnly value={value} onFocus={(event) => event.currentTarget.select()} />
-        </Field>
-        <Button
-          onClick={() =>
-            void navigator.clipboard
-              .writeText(value)
-              .then(() => setCopied(true))
-              .catch(() => setCopied(false))
-          }
-        >
-          {t(copied ? "copied" : "copy")}
-        </Button>
-      </div>
     </div>
   );
 }

@@ -378,7 +378,6 @@ describe("业务徽标与 chip（第二批徽标外形）", () => {
   it("矩阵：值 chip 20 高全圆角、计数徽标 11px（最小字号）、失败筛选 chip 26 高 r2", () => {
     expect(ruleWith(".mx-chipval, .mx-more")).toMatchObject({ height: "20px", "border-radius": "999px", border: "0", background: "var(--c-fill-2)" });
     expect(exact(".mx-cbadge .num")["font-size"]).toBe("0.6875rem");
-    expect(ruleWith(".mx-fchip")).toMatchObject({ height: "26px", "border-radius": "var(--r-2)", color: "var(--c-err-ink)" });
   });
 
   it("工作表标签按下划线标签：13px、选中正文色 600 + 2px 强调色下划线、列表底发丝线", () => {

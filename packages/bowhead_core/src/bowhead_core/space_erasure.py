@@ -106,7 +106,7 @@ async def freeze_space_rows(
                 parent = "scheduled_jobs"
             if column == "snapshot_id" and not table.startswith("canvas_export_"):
                 continue
-            if column == "record_id" and table != "llm_request_changes":
+            if column == "record_id" and table not in {"llm_request_changes", "trace_model_decisions", "trace_tool_actions", "trace_observations"}:
                 continue
             if column == "group_id" and table != "group_memberships":
                 continue

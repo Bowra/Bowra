@@ -258,6 +258,10 @@ export interface PendingCandidate {
   selected_target?: CandidateScope | null;
   display_value?: string | null;
   display_reason?: string | null;
+  /** A reason the page words itself: `nl_intent` (found in the user's own message); `reason` is then null. */
+  reason_code?: string | null;
+  /** The classifier's confidence (0–1) that comes with `reason_code: "nl_intent"`. */
+  reason_confidence?: number | null;
   /** Memory id written after approval: chat-card Undo uses it to locate its target. */
   approved_entry_id?: string | null;
   /** Candidate pool of origin; only `feedback_draft` supports Revise. */

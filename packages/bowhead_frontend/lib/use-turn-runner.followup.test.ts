@@ -181,6 +181,29 @@ describe("use-turn-runner · turn.follow_up steer 续跑接流", () => {
     expect(arch.length).toBeGreaterThanOrEqual(1);
   });
 
+  // 2026-12-11 English run: buffered instructions were joined with a Chinese "；". The backend merges them with a
+  // blank line (`turn_started.user_text`), so the placeholder now matches it in every language.
+  it("joins several buffered instructions like the backend merge, not with a Chinese semicolon", async () => {
+    const hook = renderRunner();
+    await waitFor(() => expect(FakeEventSource.instances.length).toBe(1));
+    const es0 = FakeEventSource.instances[0];
+    act(() => es0.emit("turn_started", { seq: 1, session_id: "s_1", user_text: "Check sales" }));
+    act(() => es0.emit("emoji_ack", { seq: 2, card_id: "t_1", target_msg_id: "m1", emoji: "🤝", text: "Split by region" }));
+    act(() => es0.emit("emoji_ack", { seq: 3, card_id: "t_1", target_msg_id: "m2", emoji: "🤝", text: "Add a chart" }));
+    act(() =>
+      es0.emit("turn.follow_up", {
+        seq: 4,
+        follow_up_turn_id: "t_2",
+        follow_up_stream_url: "/api/v1/chat/stream/t_2",
+        reason: "steer_drain",
+        buffered_count: 2,
+      }),
+    );
+    act(() => es0.emit("done", { seq: 5, turn_id: "t_1", status: "completed" }));
+    await waitFor(() => expect(hook.result.current.turnId).toBe("t_2"));
+    expect(hook.result.current.user).toBe("Split by region\n\nAdd a chart");
+  });
+
   it("user 为空时 turn_started.user_text 补权威值(不覆盖已有 user)", async () => {
     const hook = renderRunner();
     await waitFor(() => expect(FakeEventSource.instances.length).toBe(1));

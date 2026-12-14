@@ -527,11 +527,130 @@ async def test_ch2_tool_context_sentinel_forwards_tool_discriminator(
         assert payload["tool"] == "datarc"
         assert payload["kind"] == "tool_context_select"
         assert payload["remember_default"] is False
+        # A sentinel without a heading code (stored before codes existed) keeps its text.
+        assert payload["fallback_text"] == "你在北极九章有 2 个可访问的工作区，这次查询用哪个？"
+        assert "fallback_kind" not in payload
         pending = await store.get_pending_for_turn("t_ch2_tool")
         assert len(pending) == 1
         assert pending[0].tool == "datarc"
         assert pending[0].kind == "tool_context_select"
         assert result.status == TurnStatus.CLARIFICATION_PENDING
+
+
+@pytest.mark.asyncio
+async def test_ch2_coded_heading_reaches_the_event_as_a_code_and_the_store_as_english(
+    monkeypatch,
+    _stream_env,
+):
+    """english-run-audit S4: the Datarc picker's heading reaches the card as a code each surface words in its
+    own language; the stored rationale (read by model-facing resume paths) keeps the English text."""
+    import tempfile
+
+    from bowhead_core.agents.clarification_tool import clarification_heading
+    from bowhead_core.clarification_store import ClarificationStore
+
+    heading = clarification_heading("datarc_workspace_select", count=2)
+    bus = _FakeBus()
+    with tempfile.TemporaryDirectory() as td:
+        store = ClarificationStore(db_path=Path(td) / "c.db")
+        await store.initialize()
+        picker = {
+            "ok": False,
+            "error_kind": "needs_clarification",
+            "clarification": {
+                "kind": "tool_context_select",
+                "tool": "datarc",
+                "prompt": heading["text"],
+                "prompt_kind": heading["fallback_kind"],
+                "prompt_params": heading["fallback_params"],
+                "options": [{"value": "42", "label": "Retail group"}, {"value": "7", "label": "East region"}],
+                "remember_option": True,
+            },
+            "rows": [],
+        }
+        sub_result = SubagentResult(
+            profile="lead",
+            subagent_id="sub_m",
+            ok=True,
+            final_answer="(not used)",
+            tokens_input=10,
+            tokens_output=5,
+            tool_invocations=[_inv("bi_query", picker)],
+        )
+        runtime = LeadRuntime(
+            router=SimpleNamespace(),
+            tool_registry=ToolRegistry(),
+            parent_bus=bus,
+            parent_ctx=_make_ctx(clarification_store=store),
+            subagent_runner=_FakeSubagentRunner(result=sub_result),
+        )
+        await _lead_loop(_make_sctx(turn_id="t_ch2_coded"), "this year's gross margin", runtime)
+
+        [event] = bus.find_all("clarification_required")
+        assert event.payload["fallback_text"] is None
+        assert (event.payload["fallback_kind"], event.payload["fallback_params"]) == ("datarc_workspace_select", {"count": 2})
+        [pending] = await store.get_pending_for_turn("t_ch2_coded")
+        assert pending.rationale == "You have 2 accessible Datarc workspaces. Which one should this query use?"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("language", "heading"),
+    [
+        ("en-US", "Which Datarc workspace should this query use? You have access to 2:"),
+        ("zh-CN", "你有 2 个可访问的北极九章工作区，这次查询用哪个？"),
+    ],
+)
+async def test_ch2_coded_heading_without_a_store_is_written_in_the_answer_language(
+    monkeypatch,
+    _stream_env,
+    language,
+    heading,
+):
+    """english-run-audit S4 follow-up: with no clarification store the card is dropped and its heading becomes
+    a line of the answer, worded in the answer language instead of the stored English text."""
+    from bowhead_core.agents.clarification_tool import clarification_heading
+    from bowhead_core.language_context import LanguageContext
+
+    coded = clarification_heading("datarc_workspace_select", count=2)
+    picker = {
+        "ok": False,
+        "error_kind": "needs_clarification",
+        "clarification": {
+            "kind": "tool_context_select",
+            "tool": "datarc",
+            "prompt": coded["text"],
+            "prompt_kind": coded["fallback_kind"],
+            "prompt_params": coded["fallback_params"],
+            "options": [{"value": "42", "label": "Retail group"}, {"value": "7", "label": "East region"}],
+            "remember_option": True,
+        },
+        "rows": [],
+    }
+    sub_result = SubagentResult(
+        profile="lead",
+        subagent_id="sub_m",
+        ok=True,
+        final_answer="",
+        tokens_input=10,
+        tokens_output=5,
+        tool_invocations=[_inv("bi_query", picker)],
+    )
+    ctx = _make_ctx(clarification_store=None)
+    ctx.language_context = LanguageContext(ui_language=language, output_language=language)
+    bus = _FakeBus()
+    runtime = LeadRuntime(
+        router=SimpleNamespace(),
+        tool_registry=ToolRegistry(),
+        parent_bus=bus,
+        parent_ctx=ctx,
+        subagent_runner=_FakeSubagentRunner(result=sub_result),
+    )
+    result = await _lead_loop(_make_sctx(turn_id="t_ch2_coded_prose"), "gross margin", runtime)
+
+    assert bus.find_all("clarification_required") == []
+    assert result.final_answer.splitlines()[0] == heading
+    assert coded["text"] not in result.final_answer
 
 
 @pytest.mark.asyncio

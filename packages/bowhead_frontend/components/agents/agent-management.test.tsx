@@ -32,10 +32,10 @@ vi.mock("./builtin-agents-list", async (importOriginal) => ({
 }));
 
 const push = vi.fn();
-const directUse = vi.hoisted(() => ({ enabled: false, drafting: false, manualDrafting: false, teamAdmin: false, creator: false, handoff: vi.fn() }));
+const directUse = vi.hoisted(() => ({ enabled: false, manualDrafting: false, teamAdmin: false, handoff: vi.fn() }));
 const spaceState = vi.hoisted(() => ({ activeId: "ws_current" as string | null, loading: false, error: null as string | null }));
 vi.mock("@/lib/use-space", () => ({ useSpaceSelection: () => spaceState }));
-vi.mock("@/lib/auth/auth-session-context", () => ({ useOptionalAuthSession: () => ({ me: { id: "usr_current", team_id: "team_current", is_team_admin: directUse.teamAdmin, capabilities: { subagent_creator: directUse.creator, composer: { agent_start_use: directUse.enabled }, subagent_authoring: { authoring: directUse.drafting, unified_draft: directUse.manualDrafting } } } }) }));
+vi.mock("@/lib/auth/auth-session-context", () => ({ useOptionalAuthSession: () => ({ me: { id: "usr_current", team_id: "team_current", is_team_admin: directUse.teamAdmin, capabilities: { composer: { agent_start_use: directUse.enabled }, subagent_authoring: { unified_draft: directUse.manualDrafting } } } }) }));
 vi.mock("@/lib/subagent-drafts-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/subagent-drafts-api")>();
   return { SubagentDraftApiError: actual.SubagentDraftApiError, listSubagentDrafts: vi.fn(), listManualSubagentDrafts: vi.fn() };
@@ -179,10 +179,8 @@ describe("AgentManagement", () => {
     cleanup();
     vi.clearAllMocks();
     directUse.enabled = false;
-    directUse.drafting = false;
     directUse.manualDrafting = false;
     directUse.teamAdmin = false;
-    directUse.creator = false;
     push.mockReset();
     Object.assign(spaceState, { activeId: "ws_current", loading: false, error: null });
   });
@@ -197,7 +195,6 @@ describe("AgentManagement", () => {
   }
 
   it("shows Continue creating only after resumable drafts have loaded", async () => {
-    directUse.drafting = true;
     directUse.manualDrafting = true;
     window.history.replaceState({}, "", "/agents/manage/created/");
     vi.mocked(listManagedAgents).mockResolvedValue(collection("created", []));
@@ -215,7 +212,6 @@ describe("AgentManagement", () => {
   });
 
   it("offers an owner's active AI draft in the created view", async () => {
-    directUse.drafting = true;
     window.history.replaceState({}, "", "/agents/manage/created/");
     vi.mocked(listManagedAgents).mockResolvedValue(collection("created", []));
     vi.mocked(listSubagentDrafts).mockResolvedValue([{
@@ -234,7 +230,6 @@ describe("AgentManagement", () => {
   });
 
   it("explains temporarily unavailable drafts without an alert while keeping the created view", async () => {
-    directUse.drafting = true;
     window.history.replaceState({}, "", "/agents/manage/created/");
     vi.mocked(listManagedAgents).mockResolvedValue(collection("created", []));
     vi.mocked(listSubagentDrafts).mockRejectedValue(
@@ -248,7 +243,6 @@ describe("AgentManagement", () => {
   });
 
   it("alerts when drafts fail to load for another reason", async () => {
-    directUse.drafting = true;
     window.history.replaceState({}, "", "/agents/manage/created/");
     vi.mocked(listManagedAgents).mockResolvedValue(collection("created", []));
     vi.mocked(listSubagentDrafts).mockRejectedValue(new SubagentDraftApiError(500, "internal_error", "boom"));
@@ -258,7 +252,6 @@ describe("AgentManagement", () => {
   });
 
   it("lists a space-bound manual draft beside the owner's AI drafts", async () => {
-    directUse.drafting = true;
     directUse.manualDrafting = true;
     window.history.replaceState({}, "", "/agents/manage/created/");
     vi.mocked(listManagedAgents).mockResolvedValue(collection("created", []));
@@ -278,7 +271,6 @@ describe("AgentManagement", () => {
   });
 
   it("waits for the resolved Space before reading Space-bound manual drafts", async () => {
-    directUse.drafting = true;
     directUse.manualDrafting = true;
     Object.assign(spaceState, { activeId: null, loading: true });
     window.history.replaceState({}, "", "/agents/manage/created/");
@@ -295,7 +287,6 @@ describe("AgentManagement", () => {
   });
 
   it("does not ask for manual drafts when the account has no Space", async () => {
-    directUse.drafting = true;
     directUse.manualDrafting = true;
     Object.assign(spaceState, { activeId: null, loading: false });
     window.history.replaceState({}, "", "/agents/manage/created/");
@@ -358,7 +349,6 @@ describe("AgentManagement", () => {
 
   it("opens 内置智能体 on its own route for a team admin, after 团队智能体, without reading a My Agents list", async () => {
     directUse.teamAdmin = true;
-    directUse.creator = true;
     window.history.replaceState({}, "", "/agents/manage/builtin/");
     renderIntl(<AgentManagement />);
 
@@ -377,12 +367,7 @@ describe("AgentManagement", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it.each([
-    ["a member", false, true],
-    ["a team admin without Agent authoring", true, false],
-  ])("explains 内置智能体 to %s who opens it directly, and loads nothing", async (_who, teamAdmin, creator) => {
-    directUse.teamAdmin = teamAdmin;
-    directUse.creator = creator;
+  it("explains 内置智能体 to a member who opens it directly, and loads nothing", async () => {
     window.history.replaceState({}, "", "/agents/manage/builtin/");
     renderIntl(<AgentManagement />);
 
@@ -398,7 +383,6 @@ describe("AgentManagement", () => {
 
   it("hides 内置智能体 with the Team group when the list says the user no longer administers the Team", async () => {
     directUse.teamAdmin = true;
-    directUse.creator = true;
     window.history.replaceState({}, "", "/agents/manage/hired/");
     renderIntl(<AgentManagement />);
     expect(screen.getByRole("link", { name: "内置智能体" })).toBeTruthy();
@@ -408,7 +392,6 @@ describe("AgentManagement", () => {
 
   it("shows the team tab and Create Agent from the session, then follows the list answer", async () => {
     directUse.teamAdmin = true;
-    directUse.creator = true;
     window.history.replaceState({}, "", "/agents/manage/hired/");
     let answer!: (value: ReturnType<typeof collection>) => void;
     vi.mocked(listManagedAgents).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
@@ -427,7 +410,6 @@ describe("AgentManagement", () => {
 
   it("keeps the tab bar and header while switching tabs, and shows a revisited view's rows at once", async () => {
     directUse.teamAdmin = true;
-    directUse.creator = true;
     window.history.replaceState({}, "", "/agents/manage/hired/");
     const created = { ...ITEM, agent_id: "osa_2", display_name: "Sales Partner" };
     let revalidate!: (value: ReturnType<typeof collection>) => void;
@@ -463,7 +445,6 @@ describe("AgentManagement", () => {
   });
 
   it("keeps the created view's drafts on a revisit while they reload", async () => {
-    directUse.drafting = true;
     window.history.replaceState({}, "", "/agents/manage/created/");
     vi.mocked(listManagedAgents).mockImplementation(async (requested) => collection(requested, []));
     const draft = {

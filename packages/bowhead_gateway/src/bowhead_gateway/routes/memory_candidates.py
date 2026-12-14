@@ -40,11 +40,13 @@ from bowhead_core.user_memory import (
     MemoryScopeConflictError,
 )
 from bowhead_memory.candidates import (
+    NL_INTENT_REASON_CODE,
     ORIGIN_DREAMING,
     ORIGIN_FEEDBACK_DRAFT,
     REDRAFT_ACTOR,
     humanize_memory_ids,
     memory_ids_in,
+    nl_intent_confidence,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
@@ -127,6 +129,7 @@ def candidate_to_dto(
         default_target = None
         allowed_targets = []
         capability_reason = "candidate_policy_unavailable"
+    nl_confidence = nl_intent_confidence(c.reason)
     return MemoryCandidateDTO(
         origin=str(getattr(c, "origin", ORIGIN_DREAMING) or ORIGIN_DREAMING),
         approved_entry_id=getattr(c, "approved_resource_id", None),
@@ -135,7 +138,7 @@ def candidate_to_dto(
         kind=c.kind,
         key=c.key,
         value=c.value,
-        reason=c.reason,
+        reason=None if nl_confidence is not None else c.reason,
         sourceTurnId=c.source_turn_id,
         status=c.status,
         decidedBy=c.decided_by,
@@ -144,9 +147,10 @@ def candidate_to_dto(
         updatedAt=c.updated_at,
         source_space=source_space,
         source_turn=(
+            # No page shows this label (`availability` is the fact); it is English for other API readers.
             MemoryCandidateSourceTurnDTO(
                 availability="unavailable",
-                label="来源对话暂不可用",
+                label="Source conversation unavailable",
             )
             if c.source_turn_id
             else None
@@ -155,7 +159,9 @@ def candidate_to_dto(
         allowed_targets=allowed_targets,
         display_value=display_value,
         # Never a memory id: older rows kept the id the model copied; name the memory by its text instead.
-        display_reason=humanize_memory_ids(c.reason, memory_texts),
+        display_reason=None if nl_confidence is not None else humanize_memory_ids(c.reason, memory_texts),
+        reason_code=NL_INTENT_REASON_CODE if nl_confidence is not None else None,
+        reason_confidence=nl_confidence,
         expires_at=_candidate_expires_at(c.created_at),
         canonical_state=c.status,
         capabilities=MemoryCandidateCapabilitiesDTO(

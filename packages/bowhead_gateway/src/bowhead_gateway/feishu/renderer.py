@@ -166,6 +166,11 @@ def file_fallback_card(filename: str, *, locale: object, web_url: str | None, to
     return _card(title=label, template="yellow", elements=elements)
 
 
+def answer_text(text: str) -> str:
+    """Remove literal leading line-break markers from Feishu answer prose."""
+    return re.sub(r"\A(?:[ \t]*\r?\n)*(?: {0,3}<newline>[ \t]*(?:\r?\n|\Z)(?:[ \t]*\r?\n)*)+", "", text, flags=re.IGNORECASE)
+
+
 def answer_card(
     text: str,
     *,
@@ -179,13 +184,14 @@ def answer_card(
     locale: object = None,
     answer_locale: object = None,
     result_url: str | None = None,
+    has_report: bool = False,
 ) -> dict[str, Any]:
     """The Feishu answer card. The optional title comes from the answer itself.
     The empty-answer fallback follows ``answer_locale``; notes and source headings follow ``locale``.
     ``trust_line`` / ``caveat`` / ``sources_lines`` are populated from the canvas section tree on a report turn and omitted (silent) on a
     casual chat turn. The answer text is run through ``resolve_markers`` so ``[cite:N]`` / ``[num:…]``
     never leak into the card (R-1, §4.4 — the prior #1 Feishu defect)."""
-    resolved = resolve_markers(text or "", locale=normalize_im_locale(locale))
+    resolved = resolve_markers(answer_text(text or ""), locale=normalize_im_locale(locale))
     lines, code_lines = answer_lines(resolved)
     heading = (title or "").strip() or None
 
@@ -211,7 +217,8 @@ def answer_card(
             elements.append(_hr())
             elements.append(_markdown(f"**{sources_heading or im_interface_message('sources', locale)}**\n" + "\n".join(sources_lines)))
         if result_url:
-            elements.append(_markdown_component(f"[{im_interface_message('view_full_results', locale)}]({result_url})"))
+            label = im_interface_message("view_full_report" if has_report else "open_conversation", locale)
+            elements.append({"tag": "action", "actions": [_url_button(label, result_url)]})
         return _card(title=heading, template="green", elements=elements)
 
     # Keep the text and link while replacing trailing visual content that does not fit.

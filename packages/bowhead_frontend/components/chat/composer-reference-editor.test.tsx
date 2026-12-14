@@ -6,11 +6,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextIntlClientProvider } from "next-intl";
 import type { Editor, TiptapEditorHTMLElement } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import fixtures from "../../../../contracts/chat-references/catalog-v1.json";
 import en from "@/messages/en-US.json";
 import zh from "@/messages/zh-CN.json";
@@ -890,5 +891,83 @@ describe("「@」补全列表的键盘提示条", () => {
     expect(hints).not.toBeNull();
     expect(hints!.getAttribute("aria-hidden")).toBe("true");
     expect(hints!.textContent).toBe("↑↓选择↵确认esc关闭");
+  });
+});
+
+describe("Pasted text block preview (long-user-input S3)", () => {
+  const survey = Array.from({ length: 25 }, (_, index) => `第 ${index + 1} 节`).join("\n");
+  async function pasteText(text: string) {
+    const current = await editor();
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { types: ["text/plain"], getData: () => text } });
+    await act(async () => {
+      current.view.dom.dispatchEvent(event);
+    });
+  }
+
+  it("shows the whole text from the block and turns it back into editable text", async () => {
+    // Mutation: drop the convert action → the dialog closes but the block stays.
+    const onChange = vi.fn();
+    render(ui({ ...defaults(), onChange }));
+    await pasteText(survey);
+    const block = document.querySelector<HTMLElement>(".composer-paste-block")!;
+    expect(block.textContent).toContain("粘贴的文本");
+    expect(block.textContent).toContain("25 行");
+    expect(onChange).toHaveBeenLastCalledWith(inputDocumentFromText(survey), expect.anything());
+
+    fireEvent.click(block);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("region", { name: "粘贴的文本内容" }).textContent).toBe(survey);
+    fireEvent.click(within(dialog).getByRole("button", { name: "转为普通文本" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.querySelector(".composer-paste-block")).toBeNull();
+    expect(onChange).toHaveBeenLastCalledWith(inputDocumentFromText(survey), expect.anything());
+  });
+
+  it("removes the block from the message with Enter on the block, then the remove action", async () => {
+    const onChange = vi.fn();
+    render(ui({ ...defaults(), onChange }));
+    await pasteText(survey);
+    fireEvent.keyDown(document.querySelector(".composer-paste-block")!, { key: "Enter", keyCode: 13 });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "从消息中删除" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.querySelector(".composer-paste-block")).toBeNull();
+    expect(onChange.mock.lastCall?.[0]).toEqual({ schema_version: 1, nodes: [] });
+  });
+
+  it.each([
+    ["转为普通文本", survey.length],
+    ["从消息中删除", 0],
+  ])("leaves a caret, not selected text, after %s once focus is back in the input", async (action, caretShift) => {
+    // Mutation: drop placeCaretOnReturn → the page selection that wrapped the block now spans the rewritten text,
+    // and the input reads it as selected text that the next keystroke would replace.
+    render(ui(defaults()));
+    await type("请看：");
+    await pasteText(survey);
+    await type("谢谢");
+    const current = await editor();
+    const blockAt = 1 + "请看：".length;
+    await act(async () => {
+      current.view.focus();
+      current.view.dispatch(current.state.tr.setSelection(NodeSelection.create(current.state.doc, blockAt)));
+    });
+    fireEvent.keyDown(document.querySelector(".composer-paste-block")!, { key: "Enter", keyCode: 13 });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: action }));
+    // Chrome rewrites the text node in place, which stretches the page selection that wrapped the block over the whole
+    // text, and reports that selection to the input a task after focus comes back (seen on a live input). jsdom does
+    // neither, so stretch it here and read the page selection at the moment focus comes back.
+    const paragraph = current.view.dom.firstElementChild!;
+    document.getSelection()!.setBaseAndExtent(paragraph.firstChild!, 0, paragraph, 1);
+    let selectedOnReturn: string | null = null;
+    current.view.dom.addEventListener("focus", () => {
+      selectedOnReturn = String(document.getSelection());
+    }, { once: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(current.view.dom));
+    expect(selectedOnReturn).toBe("");
+    const caret = blockAt + caretShift;
+    expect(current.state.selection.toJSON()).toEqual({ type: "text", anchor: caret, head: caret });
   });
 });

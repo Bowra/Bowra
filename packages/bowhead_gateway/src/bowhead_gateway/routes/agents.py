@@ -1949,7 +1949,8 @@ async def _system_items(request: Request, *, user: User, store: UserStore) -> li
         has_display_name_override = "display_name" in overridden_fields and bool(
             str(item["display_name"] or "").strip(),
         )
-        has_description_override = "description" in overridden_fields
+        # A legacy override the Lead filter hid keeps the listing's own summary.
+        has_description_override = "description" in overridden_fields and not item.get("description_hidden")
         display_name = str(item["display_name"]) if has_display_name_override else str(listing["display_name"])
         summary = str(item["description"]) if has_description_override else str(listing["summary"])
         effective_listing_safety = scan_agent_listing(

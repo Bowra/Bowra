@@ -18,6 +18,8 @@ from bowhead_gateway.feishu.config import FeishuAppConfig, FeishuEventIngress
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+RESULT_OPEN = "/api/v1/integrations/feishu/result/open"
+
 
 @dataclass(frozen=True)
 class StaticFeishuConfig:
@@ -37,6 +39,8 @@ class FeishuConnection:
     card_verified: bool
     api_verified: bool
     public_base: str | None
+    login_allowed: bool = False
+    login_revision: int = 0
 
     def resolve(self, tenant_key: str | None = None) -> FeishuAppConfig:
         return self.config
@@ -57,6 +61,33 @@ class FeishuConnections:
             async with db.execute(f"SELECT * FROM feishu_connections WHERE {field}=?", (value,)) as result:
                 row = await result.fetchone()
         return _decode(row) if row else None
+
+    async def login_connection(self, public_base: str, team_id: str | None) -> FeishuConnection | None:
+        async with open_shared_ctx(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """SELECT c.* FROM feishu_connections c JOIN teams t ON t.id=c.team_id
+                   WHERE c.public_base=? AND (? IS NULL OR c.team_id=?) AND t.status='active'
+                     AND c.enabled=1 AND c.api_verified=1 AND c.login_allowed=1 LIMIT 2""",
+                (public_base, team_id, team_id),
+            ) as cursor:
+                rows = await cursor.fetchall()
+        return _decode(rows[0]) if len(rows) == 1 else None
+
+    async def set_login_allowed(self, connection: FeishuConnection, allowed: bool) -> FeishuConnection:
+        async with open_shared_ctx(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """UPDATE feishu_connections SET login_allowed=?, login_revision=login_revision+(login_allowed<>?)
+                   WHERE id=? AND revision=? AND login_revision=? AND (?=0 OR (enabled=1 AND api_verified=1))
+                   RETURNING *""",
+                (allowed, allowed, connection.id, connection.revision, connection.login_revision, allowed),
+            ) as cursor:
+                row = await cursor.fetchone()
+            await db.commit()
+        if row is None:
+            raise ConnectionConflict("The Feishu login settings changed. Reload the page and apply your changes again.")
+        return _decode(row)
 
     async def legacy_config(self, team_id: str) -> FeishuAppConfig | None:
         async with open_shared_ctx(self.db_path) as db:
@@ -200,60 +231,46 @@ class FeishuConnections:
         payload = encrypt_llm_config({**body, "_binding_version": version})
         async with open_shared_ctx(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            for index, email in enumerate(emails):
-                async with db.execute(
-                    """SELECT u.id FROM users u
-                       JOIN team_members tm ON tm.user_id=u.id JOIN teams t ON t.id=tm.team_id
-                       WHERE u.email=? AND u.email_verified=1 AND u.status='active'
-                         AND tm.team_id=? AND tm.status='active' AND t.status='active'""",
-                    (email, connection.team_id),
-                ) as result:
-                    account = await result.fetchone()
-                if account is not None:
-                    checked = emails[: index + 1]
-                    break
-            else:
-                await db.rollback()
-                return None, emails
-            user_id = account[0]
-            result = await db.execute(
-                """INSERT INTO feishu_user_bindings
-                   (tenant_key,open_id,bowhead_user_id,binding_method,created_at,updated_at,space_intro_pending)
-                   SELECT ?,?,?,'email_match',?,?,1
-                   FROM feishu_connections c
-                   JOIN feishu_inbox i ON i.connection_id=c.id AND i.event_key=? AND i.app_id=c.app_id
-                   WHERE c.id=? AND c.team_id=? AND c.revision=? AND c.enabled=1 AND i.user_id IS NULL AND i.payload IS NOT NULL
-                     AND NOT EXISTS (SELECT 1 FROM feishu_user_bindings b WHERE b.tenant_key=?
-                                     AND (b.open_id=? OR b.bowhead_user_id=?))
-                     AND NOT EXISTS (SELECT 1 FROM feishu_binding_revocations r WHERE r.tenant_key=?
-                                     AND (r.open_id=? OR r.user_id=?))""",
-                (
-                    tenant_key,
-                    open_id,
-                    user_id,
-                    version,
-                    version,
-                    event_key,
-                    connection.id,
-                    connection.team_id,
-                    connection.revision,
-                    tenant_key,
-                    open_id,
-                    user_id,
-                    tenant_key,
-                    open_id,
-                    user_id,
-                ),
+            user_id, checked = await _matching_email_account(db, connection.team_id, emails)
+            if user_id is None:
+                return None, checked
+            adopted = await db.execute(
+                """UPDATE feishu_inbox SET user_id=?,payload=? WHERE connection_id=? AND event_key=?
+                   AND app_id=? AND user_id IS NULL AND payload IS NOT NULL""",
+                (user_id, payload, connection.id, event_key, connection.config.app_id),
             )
-            if result.rowcount != 1:
+            if adopted.rowcount != 1 or not await _insert_email_binding(db, connection, tenant_key, open_id, user_id, version):
                 await db.rollback()
                 return None, checked
-            await db.execute(
-                "UPDATE feishu_inbox SET user_id=?,payload=? WHERE connection_id=? AND event_key=?",
-                (user_id, payload, connection.id, event_key),
-            )
             await db.commit()
         return version, checked
+
+    async def bind_login_email(
+        self, connection: FeishuConnection, *, tenant_key: str, open_id: str, emails: tuple[str, ...]
+    ) -> tuple[str | None, str | None]:
+        version = datetime.now(tz=UTC).isoformat(timespec="microseconds")
+        async with open_shared_ctx(self.db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute(
+                """SELECT 1 FROM feishu_connections
+                   WHERE id=? AND revision=? AND login_revision=? AND login_allowed=1 AND enabled=1 AND api_verified=1""",
+                (connection.id, connection.revision, connection.login_revision),
+            ) as cursor:
+                if await cursor.fetchone() is None:
+                    return None, "feishu_login_unavailable"
+            user_id, _ = await _matching_email_account(db, connection.team_id, emails)
+            if user_id is None:
+                return None, "feishu_login_email_unmatched"
+            if not await _insert_email_binding(db, connection, tenant_key, open_id, user_id, version):
+                # A matching link can be created by the bot while the browser reads the directory.
+                async with db.execute(
+                    "SELECT 1 FROM feishu_user_bindings WHERE tenant_key=? AND open_id=? AND bowhead_user_id=?",
+                    (tenant_key, open_id, user_id),
+                ) as cursor:
+                    if await cursor.fetchone() is None:
+                        return None, "feishu_login_binding_conflict"
+            await db.commit()
+        return user_id, None
 
     async def next_event(self) -> tuple[str, str, str, dict[str, Any], int] | None:
         now = int(time.time())
@@ -304,6 +321,52 @@ class FeishuConnections:
             await db.commit()
 
 
+async def _matching_email_account(db: aiosqlite.Connection, team_id: str, emails: tuple[str, ...]) -> tuple[str | None, tuple[str, ...]]:
+    for index, email in enumerate(emails):
+        async with db.execute(
+            """SELECT u.id FROM users u
+               JOIN team_members tm ON tm.user_id=u.id JOIN teams t ON t.id=tm.team_id
+               WHERE u.email=? AND u.email_verified=1 AND u.status='active'
+                 AND tm.team_id=? AND tm.status='active' AND t.status='active'""",
+            (email, team_id),
+        ) as cursor:
+            if row := await cursor.fetchone():
+                return row[0], emails[: index + 1]
+    return None, emails
+
+
+async def _insert_email_binding(
+    db: aiosqlite.Connection, connection: FeishuConnection, tenant_key: str, open_id: str, user_id: str, version: str
+) -> bool:
+    result = await db.execute(
+        """INSERT INTO feishu_user_bindings
+           (tenant_key,open_id,bowhead_user_id,binding_method,created_at,updated_at,space_intro_pending)
+           SELECT ?,?,?,'email_match',?,?,1 FROM feishu_connections c
+           WHERE c.id=? AND c.team_id=? AND c.revision=? AND c.enabled=1
+             AND NOT EXISTS (SELECT 1 FROM feishu_user_bindings b WHERE b.tenant_key=?
+                             AND (b.open_id=? OR b.bowhead_user_id=?))
+             AND NOT EXISTS (SELECT 1 FROM feishu_binding_revocations r WHERE r.tenant_key=?
+                             AND (r.open_id=? OR r.user_id=?))""",
+        (
+            tenant_key,
+            open_id,
+            user_id,
+            version,
+            version,
+            connection.id,
+            connection.team_id,
+            connection.revision,
+            tenant_key,
+            open_id,
+            user_id,
+            tenant_key,
+            open_id,
+            user_id,
+        ),
+    )
+    return result.rowcount == 1
+
+
 def _decode(row: aiosqlite.Row) -> FeishuConnection:
     secrets = decrypt_llm_config(row["credentials"])
     ingress: FeishuEventIngress = "long_connection" if row["event_ingress"] == "long_connection" else "webhook"
@@ -325,4 +388,6 @@ def _decode(row: aiosqlite.Row) -> FeishuConnection:
         card_verified=bool(row["card_verified"]),
         api_verified=bool(row["api_verified"]),
         public_base=row["public_base"],
+        login_allowed=bool(row["login_allowed"]),
+        login_revision=row["login_revision"],
     )

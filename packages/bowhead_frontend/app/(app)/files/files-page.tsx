@@ -39,6 +39,7 @@ import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { useAppRouter } from "@/lib/use-app-router";
 import { appPath } from "@/lib/base-path";
 import { handoffAttachmentsToNewChat } from "@/lib/composer-handoff";
+import { legacyResultHref } from "@/lib/results-library";
 import { fetchMe } from "@/lib/auth-api";
 import { ListTime } from "@/components/ui/list-time";
 import {
@@ -124,11 +125,20 @@ function CheckIcon() {
 export function FilesPage({ page }: { page: FileLibraryPage }) {
   const t = useTranslations("file_library");
   const f = useTranslations("files_page");
+  const [unified, setUnified] = useState(false);
+  const router = useAppRouter();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   useEffect(() => {
     let current = true;
     void fetchMe()
-      .then((me) => { if (current) setEnabled(Boolean(me.capabilities?.file_library)); })
+      .then((me) => {
+        if (!current) return;
+        const unified = Boolean(me.capabilities?.my_results);
+        const redirect = page === "files" && unified && legacyResultHref("files", new URLSearchParams(window.location.search));
+        if (redirect) { router.replace(redirect); return; }
+        setUnified(unified);
+        setEnabled(Boolean(me.capabilities?.file_library));
+      })
       .catch(() => { if (current) setEnabled(false); });
     return () => { current = false; };
   }, []);
@@ -143,10 +153,10 @@ export function FilesPage({ page }: { page: FileLibraryPage }) {
       </PageFrame>
     );
   }
-  return <FilesPageContent modern={enabled} page={page} />;
+  return <FilesPageContent unified={unified} modern={enabled} page={page} />;
 }
 
-function FilesPageContent({ modern, page: libraryPage }: { modern: boolean; page: FileLibraryPage }) {
+function FilesPageContent({ modern, unified, page: libraryPage }: { modern: boolean; unified: boolean; page: FileLibraryPage }) {
   const router = useAppRouter();
   const [revision, setRevision] = useState(0);
   const t = useTranslations("files_page");
@@ -933,7 +943,7 @@ function FilesPageContent({ modern, page: libraryPage }: { modern: boolean; page
       }
     >
       {modern ? <>
-        {spacesLoading ? <p role="status">{t("loading")}</p> : <LibraryBrowser page={libraryPage} selectionTrigger={selectionTrigger} key={activeSpaceId ?? ""} selecting={selecting} onSelecting={setSelecting} revision={revision} onPage={setItems} onTab={setTab} selected={sel} onSelection={selectLibraryFiles}
+        {spacesLoading ? <p role="status">{t("loading")}</p> : <LibraryBrowser unified={unified} page={libraryPage} selectionTrigger={selectionTrigger} key={activeSpaceId ?? ""} selecting={selecting} onSelecting={setSelecting} revision={revision} onPage={setItems} onTab={setTab} selected={sel} onSelection={selectLibraryFiles}
           onUpload={()=>uploadRef.current?.click()} onRestore={doRestore} onPurge={id => askPurge([id])} renderFile={libraryDrawer} />}
         {pending.map(p=><div key={p.localId} role="status">{p.name} · {p.error ?? (p.pct ? p.pct+"%" : t("upload_uploading"))}
           <button onClick={()=>p.error?retryUpload(p):p.ctrl.abort()}>{p.error?t("state.retry"):t("bulk.cancel")}</button></div>)}

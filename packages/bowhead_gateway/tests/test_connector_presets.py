@@ -74,6 +74,19 @@ def test_https_deployment_restores_the_oauth_presets():
     """Positive control for the filter above: HTTPS brings the OAuth entries back."""
     ids = {p["id"] for p in presets_for(mcp_licensed=True, oauth_callback_https=True)}
     assert {"notion", "linear", "stripe"} <= ids
+    assert {"zapier", "composio"} <= {p["id"] for p in presets_for(mcp_licensed=True, oauth_callback_https=True, personal=True)}
+
+
+def test_account_wide_services_are_offered_under_my_connections_only():
+    """A Zapier or Composio grant acts as the signing-in person's own account and app connections, so
+    a team source would let every member act through one member's accounts."""
+    account_wide = {"zapier", "composio"}
+    team = {p["id"] for p in presets_for(mcp_licensed=True)}
+    personal = presets_for(mcp_licensed=True, personal=True)
+    assert not account_wide & team
+    assert account_wide <= {p["id"] for p in personal}
+    assert {p["id"] for p in personal} - account_wide == team
+    assert all("personal_only" not in p for p in personal)
 
 
 def test_github_is_a_static_credential_preset_so_http_deployments_keep_it():

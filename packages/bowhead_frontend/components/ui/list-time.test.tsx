@@ -37,6 +37,11 @@ describe("ListTime", () => {
     expect(screen.getByText("9月25日")).toBeTruthy();
   });
 
+  it("uses the page's time zone when it passes one, so a date agrees with its day heading", () => {
+    renderIntl(<ListTime value="2026-09-29T18:30:00Z" timeZone="Asia/Shanghai" />, { locale: "zh-CN" });
+    expect(screen.getByText("9月30日")).toBeTruthy();
+  });
+
   it("shows the empty placeholder for a missing value", () => {
     renderIntl(<ListTime value={null} />, { locale: "en-US" });
     expect(screen.getByText("—")).toBeTruthy();

@@ -1,17 +1,25 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import json
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import respx
 from bowhead_core._db import open_shared_ctx
+from bowhead_core.sqlite_capacity import SQLiteCapacityError
 from bowhead_gateway.feishu.bridge import parse_message_event
 from bowhead_gateway.feishu.channel import FeishuChannel
 from bowhead_gateway.feishu.config import FeishuAppConfig
 from bowhead_gateway.feishu.store import FeishuEventStore
+from bowhead_gateway.public_entry_context import PublicEntryContextMiddleware
+from bowhead_gateway.routes import auth
 from bowhead_gateway.routes import feishu_connections as routes
 from cryptography.fernet import Fernet
 from fastapi import FastAPI, Request
@@ -34,12 +42,15 @@ def channel_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
             *import_module("bowhead_core.migrations.versions.0244_feishu_connections").DDL,
             *import_module("bowhead_core.migrations.versions.0245_feishu_binding_revocations").DDL,
             *import_module("bowhead_core.migrations.versions.0247_im_space_intro").FEISHU_DDL,
+            *import_module("bowhead_core.migrations.versions.0256_feishu_login").DDL,
         )
         async with open_shared_ctx(path) as db:
             await db.executescript("""
                 CREATE TABLE teams(id TEXT PRIMARY KEY, status TEXT);
                 CREATE TABLE users(id TEXT PRIMARY KEY, display_name TEXT, status TEXT, email TEXT UNIQUE, email_verified INTEGER);
                 CREATE TABLE team_members(team_id TEXT, user_id TEXT, status TEXT);
+                CREATE TABLE oauth_state(state TEXT PRIMARY KEY, provider TEXT, next_path TEXT, public_entry_id TEXT,
+                    expires_at TEXT, created_at TEXT, flow_kind TEXT, invite_intent_hash TEXT, redirect_uri TEXT);
                 INSERT INTO teams VALUES ('team_one','active'), ('team_two','active');
                 INSERT INTO users VALUES ('user_one','One','active','one@example.test',1), ('user_two','Two','active','two@example.test',1),
                     ('user_unverified','Unverified','active','unverified@example.test',0);
@@ -313,10 +324,15 @@ async def test_bot_binding_proof_requires_original_sender_active_membership_and_
 
 
 def test_feishu_authorization_uses_the_saved_prefix_and_consumes_state_once(channel_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
-    from urllib.parse import parse_qs, urlsplit
-
     app = channel_app
     app.dependency_overrides[routes._current_user] = lambda: SimpleNamespace(id="user_one")
+
+    async def current_user(request: Request):
+        if request.headers.get("x-test-signed-in") != "yes":
+            raise routes.HTTPException(401)
+        return SimpleNamespace(id="user_one")
+
+    monkeypatch.setattr(routes, "_current_user", current_user)
 
     async def membership(user_id, team_id):
         return (user_id, team_id) == ("user_one", "team_one")
@@ -364,12 +380,305 @@ def test_feishu_authorization_uses_the_saved_prefix_and_consumes_state_once(chan
         authorization = client.post(endpoint, json={"method": "oauth"}).json()["authorization_url"]
         query = parse_qs(urlsplit(authorization).query)
         callback = "/api/v1/integrations/feishu/binding/oauth"
+        assert query["redirect_uri"] == [f"https://team-one.example.test/app{callback}"]
         state = query["state"][0]
-        result = client.get(callback, params={"state": state, "code": "from-feishu"}, follow_redirects=False)
+        params = {"state": state, "code": "from-feishu"}
+        signed_in = {"x-test-signed-in": "yes"}
+        assert client.get(callback, params=params, follow_redirects=False).status_code == 401
+        rejected = client.get(callback, params={**params, "state": f"result.{state}"}, headers=signed_in, follow_redirects=False)
+        assert rejected.headers["x-bowhead-error-code"] == "feishu_result_expired"
+        assert not received
+        result = client.get(callback, params=params, headers=signed_in, follow_redirects=False)
         assert result.status_code == 303
         assert result.headers["location"].startswith("https://team-one.example.test/app/me/integrations/feishu/bind/")
         assert received == [("cli_one", query["redirect_uri"][0], "from-feishu")]
-        assert client.get(callback, params={"state": state, "code": "replayed"}, follow_redirects=False).status_code == 400
+        assert client.get(callback, params=params, headers=signed_in, follow_redirects=False).status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("prefix", "report", "failure"),
+    [
+        ("", False, None),
+        ("/bowhead", True, None),
+        ("/bowhead", True, "identity"),
+        ("/bowhead", True, "tenant"),
+        ("/bowhead", True, "binding"),
+        ("/bowhead", False, "access"),
+        ("/bowhead", False, "denied"),
+        ("/bowhead", True, "connection_changed"),
+        ("/bowhead", False, "binding_revoked"),
+        ("/bowhead", False, "capacity"),
+    ],
+)
+def test_result_sign_in_preserves_destination_and_checks_live_access(
+    channel_app: FastAPI, monkeypatch: pytest.MonkeyPatch, prefix: str, report: bool, failure: str | None
+) -> None:
+    app = channel_app
+    app.add_middleware(PublicEntryContextMiddleware)
+    origin = "https://team-one.example.test"
+    base = origin + prefix
+    user = SimpleNamespace(id="user_one", team_id="team_one", status="active", email="one@example.test", tier="pro", email_verified=True)
+    app.state.user_store = SimpleNamespace(get_user=AsyncMock(return_value=user), record_refresh_token=AsyncMock(), revoke_refresh_token=AsyncMock())
+    session = SimpleNamespace(user_id=user.id, workspace_id="ws_sales", deleted_at=None)
+    app.state.orchestrator = SimpleNamespace(session_store=SimpleNamespace(get_session=AsyncMock(return_value=session)))
+    monkeypatch.setenv("BOWHEAD_JWT_SECRET", "test-only-feishu-result-sign-in-secret")
+    binding_auth = AsyncMock(side_effect=routes.HTTPException(401))
+    monkeypatch.setattr(routes, "_current_user", binding_auth)
+    hooks = AsyncMock()
+    monkeypatch.setattr(routes, "schedule_post_login_hooks", hooks)
+    access = AsyncMock(side_effect=routes.HTTPException(403) if failure == "access" else None)
+    monkeypatch.setattr(routes, "build_access_context_for_user_from_request", access)
+    store = app.state.feishu_event_store
+
+    async def seed():
+        connection = await app.state.feishu_channel.connections.save(
+            user.team_id, FeishuAppConfig(enabled=True, app_id="cli_team", app_secret="app-secret"), base, None
+        )
+        tenant_key = f"{routes.scope(connection)}tenant"
+        await store.upsert_binding(
+            tenant_key=tenant_key, open_id="ou_one", union_id=None, email=None, bowhead_user_id=user.id, binding_method="verified"
+        )
+        binding = await store.get_binding(tenant_key=tenant_key, open_id="ou_one")
+        assert binding is not None
+        await store.upsert_turn_link(
+            turn_id="t_result",
+            session_id="s_result",
+            tenant_key=tenant_key,
+            chat_id="oc_chat",
+            sender_open_id="ou_one",
+            source_message_id="om_result",
+            meta={"binding_version": "revoked" if failure == "binding" else binding.created_at},
+        )
+        return connection
+
+    connection = asyncio.run(seed())
+
+    async def record_refresh(**kwargs):
+        if failure == "connection_changed":
+            await app.state.feishu_channel.connections.save(
+                connection.team_id, FeishuAppConfig(enabled=False, app_id="cli_team", app_secret="app-secret"), base, connection
+            )
+        if failure == "binding_revoked":
+            bindings = await store.list_team_bindings(connection.team_id, routes.scope(connection))
+            assert await store.unbind_team_member(routes.scope(connection), user.id, bindings[0][3])
+
+    app.state.user_store.record_refresh_token.side_effect = record_refresh
+    with TestClient(app, base_url=origin, root_path=prefix, follow_redirects=False) as client, respx.mock:
+        if failure == "capacity":
+            with monkeypatch.context() as scoped:
+                scoped.setattr(store, "get_turn_link", AsyncMock(side_effect=SQLiteCapacityError))
+                unavailable = client.get(f"{prefix}{routes.RESULT_OPEN}", params={"turn": "t_result", "report": int(report)})
+                assert unavailable.status_code == 503
+                assert unavailable.headers["x-bowhead-error-code"] == "feishu_result_service"
+        start = client.get(f"{prefix}{routes.RESULT_OPEN}", params={"turn": "t_result", "report": int(report)})
+        assert start.status_code == 303, start.text
+        authorize = urlsplit(start.headers["location"])
+        assert authorize.netloc == "accounts.feishu.cn"
+        query = parse_qs(authorize.query)
+        callback_path = "/api/v1/integrations/feishu/binding/oauth"
+        callback_url = f"{base}{callback_path}"
+        assert query["redirect_uri"] == [callback_url]
+        assert query["client_id"] == ["cli_team"]
+        assert query["target_tenant"] == ["tenant"]
+        assert query["code_challenge_method"] == ["S256"]
+        state = query["state"][0]
+        verifier = start.cookies[f"bowhead_feishu_result_{state}"]
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        assert query["code_challenge"] == [challenge]
+        assert f"Path={prefix}{callback_path}" in start.headers["set-cookie"]
+        assert "HttpOnly" in start.headers["set-cookie"] and "Secure" in start.headers["set-cookie"]
+
+        callback_params = {"state": state, "code": "" if failure == "denied" else "issued-by-feishu"}
+        with TestClient(app, base_url=origin, root_path=prefix, follow_redirects=False) as other_browser:
+            rejected = other_browser.get(callback_url, params=callback_params, headers={"accept-language": "zh-CN, en;q=0.8"})
+            assert rejected.status_code == 400
+            assert rejected.headers["x-bowhead-error-code"] == "feishu_result_expired"
+            assert "请回到飞书聊天重新点击卡片按钮" in rejected.text
+
+        if failure != "denied":
+            token = respx.post("https://open.feishu.cn/open-apis/authen/v2/oauth/token").respond(json={"access_token": "feishu-token"})
+            respx.get("https://open.feishu.cn/open-apis/authen/v1/user_info").respond(
+                json={
+                    "data": {
+                        "open_id": "ou_forwarded" if failure == "identity" else "ou_one",
+                        "tenant_key": "foreign" if failure == "tenant" else "tenant",
+                    }
+                }
+            )
+        if failure == "capacity":
+            app.state.orchestrator.session_store.get_session.side_effect = SQLiteCapacityError
+        result = client.get(callback_url, params=callback_params)
+        if failure != "denied":
+            assert json.loads(token.calls.last.request.content)["code_verifier"] == verifier
+            assert json.loads(token.calls.last.request.content)["redirect_uri"] == callback_url
+        if failure is None:
+            assert result.status_code == 303, result.text
+            assert result.headers["location"] == f"{base}/s/s_result/" + ("?report=1" if report else "")
+            assert result.cookies.get("bowhead_jwt")
+            assert result.cookies.get("bowhead_refresh")
+            assert any(f"Path={prefix}/api/v1/auth" in cookie for cookie in result.headers.get_list("set-cookie"))
+            assert access.await_args.kwargs["expected_team_id"] == "team_one"
+            hooks.assert_awaited_once()
+        else:
+            assert result.status_code == {"denied": 401, "connection_changed": 409, "capacity": 503}.get(failure, 403)
+            error = {"tenant": "identity", "connection_changed": "entry", "binding_revoked": "binding", "capacity": "service"}.get(failure, failure)
+            assert result.headers["x-bowhead-error-code"] == f"feishu_result_{error}"
+            assert result.cookies.get("bowhead_jwt") is None
+            assert result.cookies.get("bowhead_refresh") is None
+            if failure in {"binding_revoked", "connection_changed"}:
+                app.state.user_store.revoke_refresh_token.assert_awaited_once()
+            hooks.assert_not_awaited()
+        assert client.get(callback_url, params=callback_params).status_code == 400
+        binding_auth.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("case", "error"),
+    [
+        ("bound", None),
+        ("email", None),
+        ("long_next", None),
+        ("concurrent_binding", None),
+        ("intro_while_issuing", None),
+        ("no_email", "feishu_login_email_missing"),
+        ("directory", "feishu_login_directory"),
+        ("unverified", "feishu_login_email_unmatched"),
+        ("outside_team", "feishu_login_email_unmatched"),
+        ("conflict", "feishu_login_binding_conflict"),
+        ("revoked", "feishu_login_binding_conflict"),
+        ("disabled", "feishu_login_unavailable"),
+        ("disabled_while_lookup", "feishu_login_unavailable"),
+        ("disabled_while_issuing", "feishu_login_unavailable"),
+    ],
+)
+def test_team_feishu_login_uses_shared_callback_and_verified_member_identity(
+    channel_app: FastAPI, monkeypatch: pytest.MonkeyPatch, case: str, error: str | None
+) -> None:
+    app = channel_app
+    app.add_middleware(PublicEntryContextMiddleware)
+    app.include_router(auth.router, prefix="/api/v1/auth")
+    monkeypatch.setenv("BOWHEAD_JWT_SECRET", "test-only-team-feishu-login-secret")
+    monkeypatch.setattr(routes, "schedule_post_login_hooks", AsyncMock())
+    user = SimpleNamespace(id="user_one", team_id="team_one", status="active", email="one@example.test", tier="pro", email_verified=True)
+    app.state.user_store = SimpleNamespace(
+        get_user=AsyncMock(return_value=user),
+        user_has_active_team_membership=AsyncMock(return_value=True),
+        record_refresh_token=AsyncMock(),
+        revoke_refresh_token=AsyncMock(),
+    )
+    runtime = app.state.feishu_channel
+    store = app.state.feishu_event_store
+    base = "https://team-one.example.test/bowhead"
+    next_path = "/team/?q=" + "%E4%B8%AD" * 170 if case == "long_next" else "/team/"
+
+    async def seed():
+        connection = await runtime.connections.save(
+            user.team_id, FeishuAppConfig(enabled=True, app_id="cli_team", app_secret="app-secret"), base, None
+        )
+        await runtime.connections.verify(connection, "api", verified=True)
+        connection = await runtime.connections.get(team_id=user.team_id)
+        tenant_key = f"{routes.scope(connection)}tenant"
+        if case in {"bound", "conflict"}:
+            await store.upsert_binding(
+                tenant_key=tenant_key,
+                open_id="ou_one" if case == "bound" else "ou_other",
+                union_id=None,
+                email=None,
+                bowhead_user_id=user.id,
+                binding_method="verified",
+            )
+        if case == "revoked":
+            async with open_shared_ctx(runtime.connections.db_path) as db:
+                await db.execute("INSERT INTO feishu_binding_revocations VALUES (?,?,?)", (tenant_key, "ou_one", user.id))
+                await db.commit()
+        return connection, tenant_key
+
+    connection, tenant_key = asyncio.run(seed())
+
+    async def record_refresh(*args, **kwargs):
+        if case == "intro_while_issuing":
+            binding = await store.get_binding(tenant_key=tenant_key, open_id="ou_one")
+            assert binding and binding.space_intro_pending
+            assert await store.take_space_intro(tenant_key=tenant_key, open_id="ou_one", user_id=user.id, binding_version=binding.created_at)
+        if case == "disabled_while_issuing":
+            current = await runtime.connections.get(team_id=user.team_id)
+            await runtime.connections.set_login_allowed(current, False)
+
+    app.state.user_store.record_refresh_token.side_effect = record_refresh
+
+    async def lookup(*, open_id: str, tenant_key: str) -> tuple[str, ...]:
+        if case == "directory":
+            raise routes.FeishuAPIError("directory failure")
+        if case == "concurrent_binding":
+            await store.upsert_binding(
+                tenant_key=tenant_key, open_id=open_id, union_id=None, email=None, bowhead_user_id=user.id, binding_method="verified"
+            )
+        if case == "disabled_while_lookup":
+            current = await runtime.connections.get(team_id=user.team_id)
+            await runtime.connections.set_login_allowed(current, False)
+        return {
+            "no_email": (),
+            "unverified": ("unverified@example.test",),
+            "outside_team": ("two@example.test",),
+        }.get(case, ("two@example.test", user.email))
+
+    lookup_emails = AsyncMock(side_effect=lookup)
+    monkeypatch.setattr(runtime.bridge(connection).client, "get_user_emails", lookup_emails)
+    access = "/bowhead/api/v1/auth/login-capabilities"
+    callback = f"{base}/api/v1/integrations/feishu/binding/oauth"
+    admin = "/bowhead/api/v1/integrations/feishu/admin/connection/login"
+    admin_headers = {"x-test-team": "team_one"}
+    browser_headers = {"x-bowhead-public-base": base}
+    with TestClient(app, base_url="https://team-one.example.test", root_path="/bowhead", follow_redirects=False) as client, respx.mock:
+        assert not client.get(access, headers=browser_headers).json().get("team_feishu")
+        enabled = client.patch(admin, headers=admin_headers, json={"revision": connection.revision, "login_revision": 0, "allowed": True})
+        assert enabled.status_code == 200, enabled.text
+        assert enabled.json()["login_allowed"] is True and enabled.json()["login_revision"] == 1
+        assert client.get(access, headers=browser_headers).json()["team_feishu"] is True
+        start = client.post("/bowhead/api/v1/integrations/feishu/login/start", params={"next": next_path}, headers=browser_headers)
+        assert start.status_code == 200, start.text
+        query = parse_qs(urlsplit(start.json()["redirect_url"]).query)
+        assert query["redirect_uri"] == [callback]
+        assert query["client_id"] == ["cli_team"]
+        assert query["code_challenge_method"] == ["S256"]
+        state = query["state"][0]
+        params = {"state": state, "code": "from-feishu"}
+        with TestClient(app, base_url="https://team-one.example.test", root_path="/bowhead", follow_redirects=False) as other:
+            assert "oauth_state_invalid" in other.get(callback, params=params).headers["location"]
+        if case == "disabled":
+            stopped = client.patch(admin, headers=admin_headers, json={"revision": connection.revision, "login_revision": 1, "allowed": False})
+            assert stopped.status_code == 200
+            assert not client.get(access, headers=browser_headers).json().get("team_feishu")
+        else:
+            token = respx.post("https://open.feishu.cn/open-apis/authen/v2/oauth/token").respond(json={"access_token": "feishu-token"})
+            respx.get("https://open.feishu.cn/open-apis/authen/v1/user_info").respond(json={"data": {"open_id": "ou_one", "tenant_key": "tenant"}})
+        result = client.get(callback, params=params)
+        assert result.status_code == 303
+        if case != "disabled":
+            assert json.loads(token.calls.last.request.content)["code_verifier"] == start.cookies[f"bowhead_feishu_login_{state}"]
+        if error:
+            assert parse_qs(urlsplit(result.headers["location"]).query)["oauth_error"] == [error]
+            assert urlsplit(result.headers["location"]).path == "/bowhead/login/"
+            assert not result.cookies.get("bowhead_jwt")
+            assert not result.cookies.get("bowhead_refresh")
+            if case == "disabled_while_issuing":
+                app.state.user_store.revoke_refresh_token.assert_awaited_once()
+            else:
+                assert asyncio.run(store.get_binding(tenant_key=tenant_key, open_id="ou_one")) is None
+        else:
+            assert result.headers["location"] == f"{base}{next_path}"
+            assert result.cookies.get("bowhead_jwt") and result.cookies.get("bowhead_refresh")
+            binding = asyncio.run(store.get_binding(tenant_key=tenant_key, open_id="ou_one"))
+            assert binding and binding.bowhead_user_id == user.id
+            if case == "concurrent_binding":
+                assert binding.binding_method == "verified"
+            if case == "intro_while_issuing":
+                assert not binding.space_intro_pending
+        if case in {"bound", "disabled"}:
+            lookup_emails.assert_not_awaited()
+        else:
+            lookup_emails.assert_awaited_once_with(open_id="ou_one", tenant_key=tenant_key)
+        assert "oauth_state_invalid" in client.get(callback, params=params).headers["location"]
 
 
 @pytest.mark.parametrize(

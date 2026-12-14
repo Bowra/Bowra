@@ -95,6 +95,14 @@ class _SnapshotPayload(_TokenModel):
     presentation_high_water: int = Field(default=0, ge=0)
 
 
+class _LibraryPage(_TokenModel):
+    kind: Literal["library-v1"] = "library-v1"
+    issued_at: int
+    expires_at: int
+    binding: str
+    boundary: tuple[str, str, str]
+
+
 class _PagePayload(_TokenModel):
     version: Literal[1, 2] = _TOKEN_VERSION
     kind: Literal["page"] = "page"
@@ -155,6 +163,18 @@ class ResultsCursorCodec:
         if root_key is None:
             raise ResultsCursorUnavailable("BOWHEAD_FERNET_KEY unavailable")
         return cls(root_key, now=now)
+
+    def issue_library(self, binding: str, boundary: tuple[str, str, str]) -> str:
+        now = int(self._now())
+        page = _LibraryPage(issued_at=now, expires_at=now + _MAX_TTL_SECONDS, binding=binding, boundary=boundary)
+        return self._fernet.encrypt(_canonical_json(page)).decode("ascii")
+
+    def read_library(self, token: str, binding: str) -> tuple[str, str, str]:
+        page = self._read_payload(token, _LibraryPage)
+        self._validate_time(page.issued_at, page.expires_at)
+        if page.binding != binding:
+            raise ResultsCursorTokenError("binding_mismatch")
+        return page.boundary
 
     def issue_snapshot(
         self,

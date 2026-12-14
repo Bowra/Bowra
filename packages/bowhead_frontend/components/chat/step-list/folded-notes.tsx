@@ -31,7 +31,7 @@ import { LucideGlyph } from "@/components/icon-refresh";
 import type { TurnBeat } from "@/lib/turn-store";
 
 import { LeadNarrative, stripInternalMarkers } from "./LeadNarrative";
-import { humanLabel } from "./running-band-model";
+import { stepDisplayName } from "./step-name";
 import { ThinkingGlyph, ThinkingText, thinkingDoneLabel } from "./ThinkingBlock";
 import type { StepView } from "./types";
 
@@ -156,7 +156,7 @@ export function foldNarrative(beats: readonly TurnBeat[], steps: readonly StepVi
       if (target.kind === "step") {
         const step = stepById.get(target.stepId);
         if (!answer.settled && step?.toolName !== "review_delivery") return null;
-        const label = step ? humanLabel(step, false) : "";
+        const label = step ? stepDisplayName(step, false) : "";
         return { beforeStepId: target.stepId, ...(label ? { leadsTo: { kind: "step" as const, label } } : {}) };
       }
       if (target.kind === "answer") {

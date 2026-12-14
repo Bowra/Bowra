@@ -192,8 +192,7 @@ async def init_export_jobs(db_path: str) -> None:
         await db.execute(_EXPORT_JOBS_IDEMPOTENCY_INDEX)
         await db.execute(_EXPORT_JOBS_STATUS_PHASE_INDEX)
         cur = await db.execute(
-            "UPDATE canvas_export_jobs SET status='failed', "
-            "error='export interrupted by server restart — please retry', "
+            "UPDATE canvas_export_jobs SET status='failed', error=NULL, error_code='worker_lost', "
             "updated_at=? WHERE contract_version=1 AND status IN ('queued','running')",
             (_now(),),
         )
@@ -337,10 +336,10 @@ async def enqueue_export(
                 fmt,
                 EXPORT_TIMEOUT_SEC,
             )
-            _fail(job, f"export timed out after {EXPORT_TIMEOUT_SEC}s")
+            _fail(job, "export_timed_out", f"timed out after {EXPORT_TIMEOUT_SEC}s")
         except Exception as e:
             logger.exception("canvas_export.unhandled jid=%s canvas=%s fmt=%s", jid, canvas_id, fmt)
-            _fail(job, f"unhandled: {type(e).__name__}: {e}")
+            _fail(job, "renderer_failed", f"unhandled: {type(e).__name__}: {e}")
 
     asyncio.create_task(_run_with_guard())
     return job
@@ -718,23 +717,23 @@ async def _run_export(
             )
         except Exception as e:
             logger.exception("canvas_export.clone_failed jid=%s", job.id)
-            _fail(job, f"clone render failed: {type(e).__name__}: {e}")
+            _fail(job, "renderer_failed", f"clone render failed: {type(e).__name__}: {e}")
         return
 
     try:
         skill_name = _FMT_SKILL[job.fmt]
         spec = catalog.get(skill_name)
         if spec is None:
-            _fail(job, f"skill '{skill_name}' not installed in catalog")
+            _fail(job, "export_runner_unavailable", f"skill '{skill_name}' not installed in catalog")
             return
 
         canvas = await store.get_canvas(job.canvas_id)
         if canvas is None:
-            _fail(job, f"canvas {job.canvas_id} not found")
+            _fail(job, "report_not_found", f"canvas {job.canvas_id} not found")
             return
         sections = await store.list_sections(job.canvas_id)
         if not sections:
-            _fail(job, "canvas is empty")
+            _fail(job, "report_empty", "canvas is empty")
             return
 
         # i18n v1 R4: check quarantined sections (historical LLM numeric errors, off-by-N scales, etc.).
@@ -744,6 +743,7 @@ async def _run_export(
             reasons = [f"  - section {s.id} ({s.kind}): {s.quarantine_reason or 'flagged'}" for s in quarantined[:5]]
             _fail(
                 job,
+                "quarantined_sections",
                 (
                     f"export rejected: {len(quarantined)} canvas section(s) are quarantined "
                     f"due to known data quality issues (e.g. off-by-N scale errors in legacy "
@@ -808,7 +808,7 @@ async def _run_export(
                     owner_user_id=canvas.user_id,
                 )
                 if art is None:
-                    _fail(job, "template artifact missing_or_forbidden")
+                    _fail(job, "template_unavailable", "template artifact missing_or_forbidden")
                     return
 
                 import tempfile
@@ -825,7 +825,7 @@ async def _run_export(
                 )
             except Exception as e:
                 logger.warning("canvas_export.explicit_template_failed jid=%s err=%s", job.id, e)
-                _fail(job, "template artifact missing_or_forbidden")
+                _fail(job, "template_unavailable", "template artifact missing_or_forbidden")
                 return
 
         # Scenario A (legacy): if the session has a PPT attachment, automatically use it as the PPTX export template (style inheritance).
@@ -870,7 +870,7 @@ async def _run_export(
             input_data=payload,
         )
         if not result.ok:
-            _fail(job, result.error or f"exit_code={result.exit_code}; stderr={result.stderr[-400:]}")
+            _fail(job, "export_runner_failed", result.error or f"exit_code={result.exit_code}; stderr={result.stderr[-400:]}")
             return
 
         # Find the output file by the format's extension.
@@ -880,7 +880,7 @@ async def _run_export(
                 out = p
                 break
         if out is None:
-            _fail(job, f"no .{job.fmt} produced by skill (outputs={[p.name for p in result.outputs]})")
+            _fail(job, "export_output_missing", f"no .{job.fmt} produced by skill (outputs={[p.name for p in result.outputs]})")
             return
 
         mime = _FMT_MIME[job.fmt]
@@ -917,14 +917,21 @@ async def _run_export(
             art.size,
         )
     except Exception as e:
-        _fail(job, f"unexpected: {type(e).__name__}: {e}")
+        _fail(job, "renderer_failed", f"unexpected: {type(e).__name__}: {e}")
 
 
-def _fail(job: ExportJob, error: str) -> None:
+def _fail(job: ExportJob, code: str, detail: str) -> None:
+    """Fail the job with a stable code the export pages word in the reader's language.
+
+    English run audit follow-up: the job used to store ``detail`` (raw English or Chinese runtime text) as its
+    error, which the pages showed verbatim. The detail now goes to the log only; jobs failed before this keep
+    their stored text.
+    """
     job.status = "failed"
-    job.error = error
+    job.error = None
+    job.error_code = code
     job.updated_at = _now()
-    logger.error("canvas_export.failed jid=%s canvas=%s fmt=%s err=%s", job.id, job.canvas_id, job.fmt, error)
+    logger.error("canvas_export.failed jid=%s canvas=%s fmt=%s code=%s err=%s", job.id, job.canvas_id, job.fmt, code, detail)
     _persist_nowait(job)
 
 
@@ -943,16 +950,16 @@ async def _run_clone_render(
 ) -> None:
     """clone 模式: 用 render_filled_pptx 把 canvas section 填进用户母版."""
     if not template_artifact_id:
-        _fail(job, "clone mode 需 template_artifact_id")
+        _fail(job, "invalid_options", "clone mode requires template_artifact_id")
         return
 
     canvas = await store.get_canvas(job.canvas_id)
     if canvas is None:
-        _fail(job, f"canvas {job.canvas_id} not found")
+        _fail(job, "report_not_found", f"canvas {job.canvas_id} not found")
         return
     sections = await store.list_sections(job.canvas_id)
     if not sections:
-        _fail(job, "canvas is empty")
+        _fail(job, "report_empty", "canvas is empty")
         return
 
     # W0-B: silently deny by Canvas owner before reading the user's uploaded .pptx master.
@@ -962,7 +969,7 @@ async def _run_clone_render(
         owner_user_id=canvas.user_id,
     )
     if art is None:
-        _fail(job, "template artifact missing_or_forbidden")
+        _fail(job, "template_unavailable", "template artifact missing_or_forbidden")
         return
 
     import tempfile
@@ -1010,7 +1017,7 @@ async def _run_clone_render(
     )
 
     if not out_path.exists() or out_path.stat().st_size == 0:
-        _fail(job, "clone render produced empty output")
+        _fail(job, "export_output_missing", "clone render produced empty output")
         return
 
     saved = await _persist_legacy_export_pair(

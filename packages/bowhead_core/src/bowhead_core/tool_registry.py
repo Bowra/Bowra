@@ -1166,6 +1166,7 @@ class ToolExecutionContext:
     session_id: str = ""
     # Set only by the actual user-entry runner dispatch; helper runs clear it.
     answer_card_entry: bool = False
+    interactive_answer_entry: bool = False
     artifact_presentation_entry: bool = False
     artifact_presentation_call: tuple[str, str] | None = field(default=None, repr=False)
     # Set per call by SubagentRunner._execute_tool on its private copy of the context.
@@ -2243,6 +2244,9 @@ class ToolRegistry:
             from bowhead_core.knowledge_source_runtime import finish_source_read, prepare_source_read
 
             handler_ctx = await prepare_source_read(handler_ctx, name)
+            from bowhead_core.trace_capture import handler_entered
+
+            handler_entered(self, name, arguments)
             result = await spec.handler(arguments, handler_ctx)
             result = await finish_source_read(handler_ctx, name, result)
             from bowhead_core.tool_delivery_review import delivery_review_enabled
@@ -3780,13 +3784,19 @@ def build_default_registry() -> ToolRegistry:
                 }
             object.__setattr__(ctx, "_switch_clar_emitted", True)
             _switch_metric("clarification")
+            from bowhead_core.agents.clarification_tool import clarification_heading
+
+            # The model reads the English prompt; display surfaces word the code in their own language.
+            heading = clarification_heading(f"{binding.connector}_workspace_match", query=query[:80], count=len(sub_hits))
             return {
                 "ok": False,
                 "error_kind": "needs_clarification",
                 "clarification": {
                     "kind": "tool_context_select",
                     "tool": binding.connector,
-                    "prompt": f"「{query}」匹配到 {len(sub_hits)} 个工作区，请确认用哪个：",
+                    "prompt": heading["text"],
+                    "prompt_kind": heading["fallback_kind"],
+                    "prompt_params": heading["fallback_params"],
                     "options": [{"value": str(w["id"]), "label": str(w.get("name") or w["id"])} for w in sub_hits],
                     "remember_option": True,
                     "remember_default": remember,

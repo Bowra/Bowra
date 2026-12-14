@@ -378,23 +378,11 @@
    Edges
    ───────────────────────────────────────────── */
 .gwrap .ge { fill: none; stroke: var(--c-line); stroke-width: 1.5; stroke-linecap: round; }
-.gwrap .ge-head {
-  fill: none;
-  stroke: var(--c-line);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.gwrap .ge.is-done,
-.gwrap .ge-head.is-done { stroke: var(--c-pos-soft); }
-.gwrap .ge.is-active,
-.gwrap .ge-head.is-active { stroke: var(--c-accent); stroke-width: 2; }
+.gwrap .ge.is-done { stroke: var(--c-pos-soft); }
+.gwrap .ge.is-active { stroke: var(--c-accent); stroke-width: 2; }
 .gwrap .ge.is-active { stroke-dasharray: 5 5; animation: gflow 1.1s linear infinite; }
 @keyframes gflow { to { stroke-dashoffset: -20; } }
-.gwrap .ge.is-broken,
-.gwrap .ge-head.is-broken { stroke: var(--c-err); stroke-width: 1.75; stroke-dasharray: 4 4; }
-.gwrap .gbreak circle { fill: var(--c-surface); stroke: var(--c-err); stroke-width: 1.5; }
-.gwrap .gbreak path { stroke: var(--c-err); stroke-width: 1.6; fill: none; stroke-linecap: round; }
+.gwrap .ge.is-broken { stroke: var(--c-err); stroke-width: 1.75; stroke-dasharray: 4 4; }
 
 /* ─────────────────────────────────────────────
    Node detail card (desktop hover / keyboard focus / tap)

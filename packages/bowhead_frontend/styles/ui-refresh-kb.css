@@ -63,32 +63,6 @@
     min-height: var(--control-h-touch);
   }
 }
-
-/* ═══ 3 · File preview (viewer) ═══
- * Same viewer frame as the result preview: solid surface, --r-4, overlay shadow, --c-scrim without blur, a 48 header
- * with a hairline under it, title 15/650 on one line, 28 close button (44 on touch); the document fills the rest. */
-:root:root .kb-preview-overlay {
-  background: var(--c-scrim);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-:root:root .kb-preview-panel {
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-4);
-  background: var(--c-surface);
-  box-shadow: var(--shadow-overlay);
-  color: var(--c-ink);
-  font-family: var(--font-control);
-}
-:root:root .kb-preview-head {
-  flex: none;
-  gap: 8px;
-  min-height: 48px;
-  margin: 0;
-  padding: 0 10px 0 16px;
-  border-bottom: var(--hairline) solid var(--c-separator);
-}
 :root:root .kb-preview-title {
   overflow: hidden;
   font-size: var(--fs-dialog-title);
@@ -96,24 +70,6 @@
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-:root:root .kb-preview-close {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: var(--control-h-md);
-  min-width: 0;
-  height: var(--control-h-md);
-  min-height: 0;
-  padding: 0;
-  border-radius: var(--r-2);
-  color: var(--c-ink-3);
-  font-size: 0.9375rem;
-  line-height: 1;
-}
-:root:root .kb-preview-close:hover {
-  background: var(--c-fill-1);
-  color: var(--c-ink);
 }
 :root:root .kb-preview-body {
   border: 0;
@@ -133,10 +89,6 @@
   font-size: var(--fs-xs);
 }
 @media (pointer: coarse) {
-  :root:root .kb-preview-close {
-    width: 44px;
-    height: 44px;
-  }
 }
 
 /* ═══ 4 · Dialog and drawer interiors ═══
@@ -337,11 +289,6 @@
 }
 :root:root .kb-modal .otpl-body-lead.otpl-body-note {
   font-size: var(--fs-sm);
-}
-/* File details drawer body: 28 close, metadata labels --c-ink-3, section labels 11/600 (no mono capitals),
- * chunk list and state blocks as filled groups at --r-3 */
-:root:root .kb-drawer-panel .dr-hd {
-  padding: 14px 12px 12px 18px;
 }
 :root:root .kb-drawer-panel .dr-bd {
   gap: 16px;

@@ -357,11 +357,10 @@ function EvidenceBlockRender({
       <div
         style={{
           background: "var(--c-accent-tint)",
-          borderLeft: "3px solid var(--c-accent)",
           padding: "10px 14px",
           fontSize: "0.8125rem",
           color: "var(--c-ink)",
-          borderRadius: "0 8px 8px 0",
+          borderRadius: "8px",
         }}
       >
         <div style={{ fontWeight: 500 }}>{ev.callout_text}</div>

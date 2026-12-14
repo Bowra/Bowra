@@ -77,6 +77,7 @@ async def run_memory_gc_once(
     anchors_store: Any | None = None,  # MemoryNoteAnchorsStore | None (V4 PRD-D-4-1)
     notification_service: Any | None = None,  # NotificationService | None (review-fix P1: badge resolve)
     destructive_operation_store: Any | None = None,
+    home_timeline_store: Any | None = None,  # HomeTimelineStore | None
     trash_max_age_days: int = 30,
     candidate_max_age_days: int = 30,
     expiring_warn_days: int = 23,  # S2 C3: pending expiry warning threshold (< candidate_max_age_days).
@@ -180,6 +181,14 @@ async def run_memory_gc_once(
             logger.warning("memory_gc.metrics_trim_failed: %s", e)
             stats["metrics_log_trimmed"] = 0
 
+    # 6b. Home timeline: model text older than 30 days, item state unchanged for 90 days.
+    if home_timeline_store is not None:
+        try:
+            stats["home_timeline_pruned"] = await home_timeline_store.prune()
+        except Exception as e:
+            logger.warning("memory_gc.home_timeline_prune_failed: %s", e)
+            stats["home_timeline_pruned"] = 0
+
     # 7/8. Content-bearing 180-day retention uses durable resource receipts.
     auxiliary_result: dict[str, int] = {}
     if destructive_operation_store is not None and (snapshots_store is not None or anchors_store is not None):
@@ -227,6 +236,7 @@ async def memory_gc_loop(
     anchors_store: Any | None = None,  # V4 PRD-D-4-1
     notification_service: Any | None = None,  # review-fix P1: badge resolve
     destructive_operation_store: Any | None = None,
+    home_timeline_store: Any | None = None,
     initial_delay_seconds: float = 60.0,
     interval_seconds: int = 24 * 3600,
     cron_name: str = "memory_gc_daily",
@@ -256,6 +266,7 @@ async def memory_gc_loop(
                         anchors_store=anchors_store,
                         notification_service=notification_service,
                         destructive_operation_store=(destructive_operation_store),
+                        home_timeline_store=home_timeline_store,
                     )
                     if any(v for v in stats.values()):
                         logger.info("memory_gc.run_done %s", stats)

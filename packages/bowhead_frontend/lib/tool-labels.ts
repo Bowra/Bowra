@@ -209,6 +209,14 @@ interface ResultPhrases {
   done: string;
 }
 
+/**
+ * A connected service's tool description as shown to people. When the server's filter hid the description
+ * (`description_hidden`), the interface says so in its own language instead of showing the model-facing placeholder.
+ */
+export function toolDescriptionText(tool: { description: string; description_hidden?: boolean }, locale?: Locale): string {
+  return tool.description_hidden ? staticTranslator("tool_text", locale)("description_hidden") : tool.description;
+}
+
 // Copy lives in messages `tool_text.action` / `tool_text.result`.
 // V5 PRD-E1: separator ` │ ` matches Kimi chip visuals.
 function _action(): ActionPhrases {

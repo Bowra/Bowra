@@ -55,6 +55,8 @@ export type ResultItemDTO = {
   key: string;
   object_type: "report" | "artifact" | "code";
   title: string;
+  /** A report with no heading or title: `title` is an English placeholder, worded by `resultDisplayTitle`. */
+  title_is_default?: boolean;
   primary_group: "deliverables" | "evidence";
   secondary_group: "data" | "code" | "input" | null;
   viewer_profile: "report" | "html" | "image" | "video" | "table" | "text" | "document" | "unsupported" | "code";
@@ -121,6 +123,7 @@ export type ResultsQueryResponse = {
   previous_cursor: string | null;
   has_more: boolean;
   projection_status: {
+    delivery_evidence?: "ready" | "unavailable";
     report_relations: "ready" | "unavailable";
     execution_relations: "ready" | "unavailable";
     export_relations: "ready" | "degraded";

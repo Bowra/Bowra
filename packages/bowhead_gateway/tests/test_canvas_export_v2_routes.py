@@ -41,6 +41,7 @@ from bowhead_core.export_visual_identity import (
 from bowhead_core.installation import community_setup_token, initialize_installation, setup_community_owner
 from bowhead_core.print_theme import PRINT_PAPER, build_print_theme_snapshot, current_print_theme_snapshot
 from bowhead_core.session_store import SessionStore
+from bowhead_core.sqlite_domains import domain_database_path
 from bowhead_core.team_settings_store import TeamSettingsStore
 from bowhead_core.theme_compiler import compile_theme_scheme
 from bowhead_core.user_settings_store import UserSettingsStore
@@ -1146,3 +1147,31 @@ async def test_composed_chart_receipt_compares_screen_before_export_freeze(env: 
         rejected = await client.post(f"/api/v1/canvas/{env.canvas.id}/exports", json=body, headers={"Idempotency-Key": "forged-composed-screen"})
         assert rejected.status_code == 409, rejected.text
         assert rejected.json()["detail"]["code"] == "surface_projection_conflict"
+
+
+@pytest.mark.integration
+async def test_failed_job_exposes_its_code_and_keeps_old_stored_text(env: V2RouteEnvironment) -> None:
+    """A failed export carries `error_code` for the frontend to word; jobs failed before codes keep their text."""
+    transport = httpx2.ASGITransport(app=env.app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://gw") as client:
+        body = await _prepared_body(client, env.canvas.id)
+        created = await client.post(f"/api/v1/canvas/{env.canvas.id}/exports", headers={"Idempotency-Key": "route-fail"}, json=body)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+        assert created.json()["error_code"] is None
+
+        async def mark_failed(error: str | None) -> dict[str, object]:
+            async with open_shared_ctx(domain_database_path(env.db_path, "content")) as db:
+                await db.execute(
+                    "UPDATE canvas_export_jobs SET status='failed', phase='terminal', error_code='snapshot_unavailable', error=? WHERE id=?",
+                    (error, job_id),
+                )
+                await db.commit()
+            response = await client.get(f"/api/v1/canvas/{env.canvas.id}/exports/{job_id}")
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        failed = await mark_failed(None)
+        assert (failed["status"], failed["error_code"], failed["error"]) == ("failed", "snapshot_unavailable", None)
+        legacy = await mark_failed("导出快照不可用，请重新导出")
+        assert (legacy["error_code"], legacy["error"]) == ("snapshot_unavailable", "导出快照不可用，请重新导出")

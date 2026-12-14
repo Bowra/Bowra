@@ -1,16 +1,15 @@
-"""i18n v1 · 生成 prompt 末尾的"输出语言 + 术语 + tool 调用"约束段.
+"""Output language, terminology and Tool-call rules appended to the end of Agent prompts.
 
 Shared output-language constraints for Agent and session-title prompts.
 
-策略：
-- prompt 主体（中文）保持不变，吃满现有 prompt cache
-- 末尾追加新增段（一次 cache miss，~200-400 token）
-- glossary 子集按 agent 类型筛，避免全表注入
+- The block is appended after the prompt body, so the body's prompt cache is unaffected.
+- The block is written in English for every answer language; it names the target language explicitly.
+- The glossary subset is selected per Agent type instead of injecting the whole table.
 
-输出语言 vs data_language 行为:
-- output_language → LLM 给用户看的 prose
-- data_language  → LLM 调 datarc 工具时 entity 应该用的语言
-- 专有名词（医院名/产品名）保留 data_language 原文，不在 output prose 里二次翻译
+Output language versus data_language:
+- output_language: the prose the model writes for the user.
+- data_language: the spelling of entities in Datarc / BI Tool arguments.
+- Proper names from the data (hospitals, products) keep their data_language spelling and are not translated in prose.
 """
 
 from __future__ import annotations
@@ -32,6 +31,29 @@ _LANGUAGE_LABELS: Final[dict[str, dict[str, str]]] = {
     "es-ES": {"zh": "西班牙语", "en": "Spanish"},
 }
 
+# Model-written display text (english-run-audit 2026-12-11): these strings are identical for every
+# Turn and language, so they add no per-request variation to the cached prompt tail.
+_DISPLAYED_FIELDS_FACT: Final = (
+    "- Users see these Tool arguments as written: the `intent` of a code run (the step name and its source "
+    "label), chart titles and subtitles, the names of delivered files, and question-card text (questions, options "
+    "and `fallback_text`, the card heading). They are written in the same language as the answer. Values copied "
+    "from tool results, such as names, labels and category values, keep the data's spelling."
+)
+_MAGNITUDE_WORDS_FACT: Final = (
+    "- Amounts are written with the magnitude words of the answer language: English thousand / million / billion; "
+    "Chinese 万 (10^4) / 亿 (10^8); German Tsd. / Mio. / Mrd.; French mille / million / milliard; Spanish mil / "
+    "millón / mil millones. The words change, the amount does not: 9.67 亿 = 967 million = 967 Mio. = 967 millions "
+    "= 967 millones. An amount scaled in code keeps the word of the factor it was divided by: ÷10^8 gives 亿, "
+    "÷10^6 million, ÷10^9 billion. Another language's word on that figure changes the amount (9.67 亿 is 967 "
+    "million, not 9.67 billion), so code divides by the factors of the answer language's words, and later returns "
+    "and answers keep each figure with its word."
+)
+_PERIOD_WORDING_FACT: Final = (
+    '- Periods in display text are worded in the answer language, for example "Jan–Dec 2025" in English and '
+    '"2025年1-12月" in Chinese. A period phrase inside a tool result, such as the query parser\'s, is tool data; '
+    "display text states that period in the answer language instead of copying the phrase."
+)
+
 
 def build_language_directive(
     ctx: LanguageContext | None,
@@ -40,18 +62,18 @@ def build_language_directive(
     catalog: ProductTermsCatalog | None = None,
     include_tool_constraint: bool = True,
 ) -> str:
-    """生成 prompt 末尾的输出语言 + 术语 + tool 调用约束段.
+    """Build the output-language, terminology and Tool-call block appended to a prompt.
 
     Args:
-        ctx: 当前 turn 的 LanguageContext. None 时返空字符串（兼容老路径）.
-        agent: agent 名（"lead" / "analyst" / "compute"）。决定 glossary 子集.
-        catalog: 产品术语 catalog. None 时跳过 glossary 段.
-        include_tool_constraint: 是否包含 "调 tool 时 entity 用 data_language" 约束.
-                                 仅 lead / analyst 这种会调 datarc 的 agent 需要;
-                                 session_title 这种纯文本生成的不需要.
+        ctx: The Turn's LanguageContext. None returns an empty string (older call paths).
+        agent: Agent name ("lead" / "analyst" / "compute"); selects the glossary subset.
+        catalog: Product terms catalog. None skips the glossary.
+        include_tool_constraint: Whether to include the rule that Tool-call entities use data_language.
+            Only Agents that call Datarc (lead / analyst) need it; plain text generation such as
+            session titles does not.
 
     Returns:
-        以双换行开头、末尾不带换行的 prompt 段落; ctx=None 时返空串.
+        A block that starts with two newlines and has no trailing newline; an empty string when ctx is None.
     """
     if ctx is None:
         return ""
@@ -60,7 +82,7 @@ def build_language_directive(
     data_label = _label(ctx.data_language)
 
     parts: list[str] = []
-    parts.append("\n\n## 输出语言与术语规范")
+    parts.append("\n\n## Output language and terminology")
     if agent == "lead":
         parts.append(
             "- If the current user request explicitly names an answer language, use that language for all visible prose "
@@ -69,18 +91,23 @@ def build_language_directive(
         )
     else:
         parts.append(
-            f"- 用 **{output_label}** 回答用户（output_language={ctx.output_language}）",
+            f"- Answer the user in **{output_label}** (output_language={ctx.output_language}).",
         )
     parts.append(
-        f"- 数据库内容是 **{data_label}**（data_language={ctx.data_language}）；"
-        f"当回答中需要引用数据库列值（机构名 / 产品名 / 部门名 / 人名 / 商品名等），"
-        f"**保留原文不翻译**",
+        f"- The database content is in **{data_label}** (data_language={ctx.data_language}). When the answer "
+        "quotes database values (names of organizations, products, departments, people or items), keep them "
+        "**as written, untranslated**.",
     )
+    # Facts about which model-written fields users see, stated once here rather than per Tool.
+    # Tool names are deliberately not named: this block is shared by Agents with different Tools.
+    parts.append(_DISPLAYED_FIELDS_FACT)
     parts.append(
-        f"- 数字、日期、货币按 {ctx.output_language} 习惯格式化（不在 prose 里手算单位换算）",
+        f"- Numbers, dates and currency follow {ctx.output_language} conventions; do not convert currencies or units of measure by hand in prose.",
     )
+    parts.append(_MAGNITUDE_WORDS_FACT)
+    parts.append(_PERIOD_WORDING_FACT)
     parts.append(
-        f"- 时间分组的\u201c周\u201d以 **{ctx.week_start_day}** 为起点",
+        f"- A week in time groupings starts on **{ctx.week_start_day}**.",
     )
 
     # Inject glossary subset.
@@ -91,7 +118,7 @@ def build_language_directive(
         )
         if glossary_section:
             parts.append(
-                "- 产品术语严格使用以下对照表（左侧 stable key，右侧目标语言译法）：",
+                "- Use product terms exactly as in this table (stable key on the left, the term in the answer language on the right):",
             )
             # Indent the glossary table for easier visual parsing by the LLM.
             indented = "\n".join("  " + line for line in glossary_section.split("\n"))
@@ -100,14 +127,15 @@ def build_language_directive(
     # Tool-call constraints (only for datarc-calling agents such as lead / analyst)
     if include_tool_constraint:
         parts.append("")  # Blank line for visual separation
-        parts.append("## Tool 调用约束（涉及 BI 查询时）")
+        parts.append("## Tool-call rules (BI queries)")
         parts.append(
-            f"- 调 datarc / BI 工具时，参数中的 entity（机构 / 产品 / 部门 / 人名）必须用 data_language={ctx.data_language} 的写法",
+            f"- In Datarc / BI Tool arguments, entities (organizations, products, departments, people) MUST use the "
+            f"data_language={ctx.data_language} spelling.",
         )
         parts.append(
-            '- 例：用户问"sales for Beijing Tongren Hospital"，data_language=zh-CN '
-            '→ 你的 tool 调用应传 hospital_name="北京同仁医院"'
-            '（不是 "Beijing Tongren Hospital"）',
+            '- Example: the user asks "sales for Beijing Tongren Hospital" and data_language=zh-CN '
+            '→ the Tool call passes hospital_name="北京同仁医院" '
+            '(not "Beijing Tongren Hospital").',
         )
         parts.append(
             f"- If an entity's spelling in data_language={ctx.data_language} is uncertain, verify it with an available "
@@ -123,7 +151,7 @@ def build_language_directive(
             "If that capability is unavailable, state the missing schema information instead of inventing columns.",
         )
         parts.append(
-            "- 给用户的 prose 仍保持 data_language entity 原文，不在 output prose 里二次翻译",
+            "- Prose for the user still keeps entities in their data_language spelling; do not translate them again.",
         )
 
     # citation-audit M3-3 (§4.5 i18n inline-numbers v1 retirement): this previously taught
@@ -136,7 +164,11 @@ def build_language_directive(
     return "\n".join(parts)
 
 
+def language_name_in_english(language: str) -> str:
+    """English display name of a supported language code, for English model-facing text; unknown codes pass through."""
+    return _LANGUAGE_LABELS.get(language, {}).get("en", language)
+
+
 def _label(language: str) -> str:
-    """生成给 LLM 看的语言显示名（用 LLM 当前 prompt 主体语言匹配，提高遵循率）."""
-    # Prompt body is currently Chinese; Chinese labels are more intuitive for the LLM.
-    return _LANGUAGE_LABELS.get(language, {}).get("zh", language)
+    """Language name for the model, in English like the rest of the block."""
+    return language_name_in_english(language)

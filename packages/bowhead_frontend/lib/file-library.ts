@@ -12,12 +12,16 @@ export type FileLibraryPage = keyof typeof FILE_LIBRARY_PATHS;
 export const libraryViews = ["deliverables", "uploads", "run", "all"] as const;
 export type LibraryView = (typeof libraryViews)[number] | "trash";
 
-export function fileLibraryListHref(view: (typeof libraryViews)[number]): string {
-  return view === "deliverables" ? FILE_LIBRARY_PATHS.files : `${FILE_LIBRARY_PATHS.files}?view=${view}`;
+export function fileLibraryListHref(view: (typeof libraryViews)[number], sort?: "size"): string {
+  const params = new URLSearchParams();
+  if (view !== "deliverables") params.set("view", view);
+  if (sort) params.set("sort", sort);
+  return FILE_LIBRARY_PATHS.files + (params.size ? "?" + params.toString() : "");
 }
 
 export interface LibraryFile extends FileDTO {
   delivered_at: string | null;
+  version_delivered_at?: string | null;
   recover_until: string | null;
   views: LibraryView[];
   lineage_id: string;

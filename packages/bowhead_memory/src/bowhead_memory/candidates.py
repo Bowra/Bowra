@@ -153,6 +153,30 @@ SYSTEM_TRIAGE_ACTOR = "system_triage"
 #: this identifies **who made the decision and its category**, not who clicked the button.
 REDRAFT_ACTOR = "system_redraft"
 
+# ── Reason of a candidate found in the user's own words ──────────────────────────────────────
+#: ``capture_nl_intent`` has no reasoning to show, only the classifier's confidence. It stores this code with the
+#: number instead of a sentence: the API sends ``reason_code="nl_intent"`` with ``reason_confidence`` and the
+#: interface words it in the viewer's language. Candidates stored before 2026-12-12 keep their stored sentence.
+NL_INTENT_REASON_CODE = "nl_intent"
+_NL_INTENT_REASON_PREFIX = f"{NL_INTENT_REASON_CODE}:"
+
+
+def nl_intent_reason(confidence: float) -> str:
+    """The stored reason for a candidate the classifier found in the user's message."""
+    return f"{_NL_INTENT_REASON_PREFIX}{confidence:.2f}"
+
+
+def nl_intent_confidence(reason: object) -> float | None:
+    """The confidence in a reason written by ``nl_intent_reason``; None for every other reason."""
+    if not isinstance(reason, str) or not reason.startswith(_NL_INTENT_REASON_PREFIX):
+        return None
+    try:
+        value = float(reason[len(_NL_INTENT_REASON_PREFIX) :])
+    except ValueError:
+        return None
+    return value if 0.0 <= value <= 1.0 else None
+
+
 # ── User-facing reasons never carry memory ids ────────────────────────────────────────────────
 #: Canonical memory entry id (`mem_` + hex). Dreaming sees existing memories as `[mem_xxx] key = value`
 #: and copies the id into the reason it writes for people (116: 「…与已有记忆 mem_7c729bd92a5c 矛盾」).

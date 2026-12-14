@@ -125,8 +125,8 @@ def test_spanish_reminder_uses_the_recipients_saved_language(env):
     _tick(env)
     ((to, subject, body),) = env.sent
     assert to == "admin@example.com"
-    assert subject == f"[{product_name()}] Tienes una aprobación pendiente: crm_update"
-    assert "lleva más de 30 minutos esperando tu aprobación" in body
+    assert subject == f"[{product_name()}] Tiene una aprobación pendiente: crm_update"
+    assert "lleva más de 30 minutos esperando su aprobación" in body
 
 
 @pytest.mark.parametrize(

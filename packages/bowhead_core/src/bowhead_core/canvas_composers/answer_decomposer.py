@@ -25,6 +25,7 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
+from bowhead_core.magnitude_words import AMOUNT_NUMBER, MAGNITUDE_WORD, WORD_GAP, amount_value
 from bowhead_core.types import ToolInvocation
 
 if TYPE_CHECKING:
@@ -445,8 +446,7 @@ _EN_UNITS = {
     "MN": 1e6,
     "million": 1e6,
     "Million": 1e6,
-    "mil": 1e6,
-    "Mil": 1e6,
+    # No `mil`: the language directive makes it the Spanish thousand (`magnitude_words`).
     # billion
     "b": 1e9,
     "B": 1e9,
@@ -502,6 +502,9 @@ _CURRENCY_PREFIX = re.compile(
 # standard BI-report notation, affecting prose and tables alike.
 # `(?!\d)` permits only a nondigit afterward; malformed groups (`1,2345` / `12,34`) remain unrecognized as thousands grouping.
 _THOUSAND_SEP = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+# A number followed by a magnitude word of a product language (`967 million`, `5,96 Mrd.`, `9,67 mil millones`);
+# the words and their separator rules live in `magnitude_words`, shared with verification.
+_WORD_AMOUNT_FULL_RE = re.compile(rf"([+-]?(?:{AMOUNT_NUMBER})){WORD_GAP}({MAGNITUDE_WORD})")
 
 # Pre-built ordered list of (suffix, multiplier) — longest-first so `percent`
 # wins over `t`, `million` over `m`, `亿元` over `元`. Built once at import.
@@ -650,6 +653,11 @@ def _parse_value_to_float(
     if not v_str:
         return None
     s = _CURRENCY_PREFIX.sub("", v_str.strip())
+    # Magnitude words (`967 million`, `5,96 Mrd.`) are read before the thousands-comma strip: a German
+    # decimal comma is not a thousands separator. An unreadable separator gives None (no binding).
+    word_amount = _WORD_AMOUNT_FULL_RE.fullmatch(s.strip())
+    if word_amount:
+        return amount_value(word_amount.group(1), word_amount.group(2))
     s = _THOUSAND_SEP.sub("", s)
 
     # Range detection: look for an internal `-` that separates two numbers
@@ -730,25 +738,27 @@ def _precision_window(v_str: str | None, canonical_v: float) -> float:
     # but the numeric scan below stops at the first nonnumeric character. Without stripping, every `¥…` yields no number and falls back to ±2%,
     # denying precision windows to currency-prefixed numbers (self-check: `¥1,234` had a 2% window versus `1,234` at 0.04%).
     s = _CURRENCY_PREFIX.sub("", v_str.strip()).lstrip("+-").lstrip()
+    # Only the written digits matter, not which separator is the decimal mark: the last digit is worth
+    # canonical_v / (all written digits read as one integer), for `13.9亿` (139 → 0.1亿), `108,350万`
+    # (108350 → 1万) and `5,96 Mrd.` (596 → 0.01 Mrd.) alike. A space or no-break space between digits
+    # groups thousands (`1 234,5 millions`).
     digits = ""
-    for ch in s:
-        if ch.isdigit() or ch in ".,":
+    for i, ch in enumerate(s):
+        if ch.isdigit():
             digits += ch
+        elif ch in ".," or (ch in " \u00a0\u202f" and s[i + 1 : i + 2].isdigit()):
+            continue
         else:
             break
-    digits = digits.replace(",", "").rstrip(".")
     try:
-        written = abs(float(digits))
+        written_digits = int(digits)
     except ValueError:
         return abs(canonical_v) * 0.02
-    if written == 0:
+    if written_digits == 0:
         return abs(canonical_v) * 0.02
-    dot = digits.find(".")
-    decimals = 0 if dot < 0 else len(digits) - dot - 1
-    # canonical_v = written number × scale (ten thousand/hundred million/% …). The written-unit last digit is 10^-decimals;
-    # multiplying by scale gives its canonical size, and half that is the rounding radius.
-    scale = abs(canonical_v) / written
-    return 0.5 * (10.0**-decimals) * scale
+    # canonical_v = written number × scale (ten thousand/hundred million/% …), so the written last digit is
+    # canonical_v / written_digits in canonical units; half of it is the rounding radius.
+    return 0.5 * abs(canonical_v) / written_digits
 
 
 def _resolve_value(
@@ -808,7 +818,12 @@ _AUTOWRAP_PLAIN_RAW = re.compile(
     # inserting the citation inside the number. Both lookbehinds are fixed-width and valid together.
     r"(?<![:.\dA-Za-z_])(?<!\d,)"  # not mid marker / decimal / ASCII word / thousand-sep
     r"("
-    r"[¥$€£]\s?\d[\d,]*(?:\.\d+)?"  # currency-prefixed
+    rf"[¥$€£]\s?\d[\d,]*(?:\.\d+)?(?:{WORD_GAP}{MAGNITUDE_WORD})?"  # currency-prefixed, optionally `$1.2 billion`
+    r"|"
+    # Magnitude words of the answer language (`967 million`, `5,96 Mrd.`, `967 millions`, `967 millones`): the language
+    # directive writes amounts this way instead of `9.67亿`, so they bind like the CN scales below. A German/French/Spanish
+    # decimal comma is read by `magnitude_words`, not taken for a thousands separator.
+    rf"[+-]?(?:{AMOUNT_NUMBER}){WORD_GAP}{MAGNITUDE_WORD}"
     r"|"
     # ★ Permit whitespace between numbers and units: verification's `_MARK_NUM_RE` has always used `\s*`, but rejecting it here
     # makes `108,350 万元` / `2.44 亿元` visible to verification but invisible to binding, adding only to the unverified denominator
@@ -836,7 +851,9 @@ _AUTOWRAP_PLAIN_RAW = re.compile(
     # e2-r1 dry run found `¥1,588.2M` backtracking to the partial match `¥1` (excluding trailing M makes it retreat digit by digit
     # until before the comma), rendering the citation inside the number as `¥1 [1],588.2M`. Add `,\d` exclusion:
     # matches cannot end before a thousands-group continuation; prefer leaving this whole form unbound.
-    r"(?![A-Za-z0-9_%‰.]|,\d)"  # not followed by ASCII word/digit/decimal/thousand-sep continuation
+    # A point ends a match only when a digit follows it (a decimal continuation); a sentence-final point does not:
+    # English prose ends sentences with `.`, so `Revenue was 967 million.` and `grew 17.8%.` still bind.
+    r"(?![A-Za-z0-9_%‰]|[.,]\d)"  # not followed by ASCII word/digit or a decimal/thousand-sep continuation
     # Feishu 07.06 #11: a numeric value immediately followed by [N] is already explicitly cited by the writer (registry
     # owns integer numbering). Wrapping again in [num:…:src:…] stacks two marker generations on one number
     # (prod: `[num:4.18%:src:call_…][3]`), causing double frontend decoration and double trust counting.

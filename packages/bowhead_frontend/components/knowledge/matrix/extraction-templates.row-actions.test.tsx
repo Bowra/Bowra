@@ -1,4 +1,6 @@
 /** Extraction-template card “⋯” menu: View Records, Edit and Delete live in the menu. */
+import "@testing-library/jest-dom/vitest";
+
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -36,5 +38,51 @@ describe("ExtractionTemplateGroup 卡片操作", () => {
     expect(handlers.onEdit).toHaveBeenCalledWith(DOC_TYPE, screen.getByRole("button", { name: "采购合同 的更多操作" }));
     await chooseRowAction("采购合同 的更多操作", "删除…", { danger: true });
     expect(handlers.onDelete).toHaveBeenCalledWith(DOC_TYPE);
+  });
+});
+
+describe("seeded extraction table card", () => {
+  const SEEDED = {
+    doc_type_id: "dt_seed",
+    name: "利润表",
+    description: "损益表 / 利润表, 单表呈现期间内总收入/成本/利润数据.",
+    fields: [
+      { name: "报告期", required: true },
+      { name: "净利润", required: false },
+      { name: "我加的字段", required: false },
+    ],
+    created_by: "system_catalog_seed",
+    record_count: 0,
+    seed_copy: {
+      group: "doc_type",
+      key: "income_statement",
+      description: true,
+      fields: {
+        报告期: { key: "reporting_period", description: true, extraction_hint: false },
+        净利润: { key: "net_profit", description: false, extraction_hint: false },
+      },
+    },
+  } as unknown as KbDocTypeDTO;
+
+  function renderSeeded(locale: "en-US" | "zh-CN") {
+    renderIntl(
+      <ExtractionTemplateGroup items={[SEEDED]} recordCounts={{}} uid={null} isAdmin={false} busy={false} onEdit={vi.fn()} onDelete={vi.fn()} onViewRecords={vi.fn()} />,
+      { locale },
+    );
+  }
+
+  it("names the seeded table and its fields in the interface language, keeping a user's own field", () => {
+    renderSeeded("en-US");
+    const card = screen.getByTestId("kb-tpl-extraction-dt_seed");
+    expect(card).toHaveTextContent("Income statement");
+    expect(card).toHaveTextContent("Reporting period* · Net profit · 我加的字段");
+    expect(screen.getByRole("button", { name: /Income statement/ })).toBeTruthy();
+  });
+
+  it("keeps the seeded Chinese text in a Chinese interface", () => {
+    renderSeeded("zh-CN");
+    const card = screen.getByTestId("kb-tpl-extraction-dt_seed");
+    expect(card).toHaveTextContent("利润表");
+    expect(card).toHaveTextContent("报告期* · 净利润 · 我加的字段");
   });
 });

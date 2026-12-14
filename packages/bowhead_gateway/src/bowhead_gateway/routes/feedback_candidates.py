@@ -59,6 +59,7 @@ from bowhead_router.usage import usage_context
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from bowhead_gateway.error_handler import _resolve_ui_language
 from bowhead_gateway.feedback_surfaces import COACH_KINDS, Surface, SurfaceError, base_matches, build_surface
 from bowhead_gateway.routes._deps import team_router_or_409
 from bowhead_gateway.routes.auth import _current_user, _store
@@ -890,6 +891,7 @@ async def _coach_then_decide(
                 proposed=cand.proposed,
                 rubric_text=cand.rubric_text,
                 mounted_assets=surface.mounted_assets,
+                ui_language=await _resolve_ui_language(request),
             )
         if live is not None and live.verdict == "reroute":
             reroute_payload = {

@@ -13,6 +13,7 @@ import {
   type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
+  type ReactElement,
   type ReactNode,
   type RefObject,
   type SVGProps,
@@ -37,6 +38,7 @@ import {
   WorkRecovery,
   type SessionMutationResult,
 } from "@/components/sidebar/work-recovery";
+import { HomeLandingIntro, SidebarPinButton } from "@/components/sidebar/home-landing-pin";
 import { sessionListStatus } from "@/components/sidebar/session-list-status";
 import { DialogShell } from "@/components/ui/dialog";
 import { MenuFloating, useMenu, useMenuItem } from "@/components/ui/menu";
@@ -57,6 +59,8 @@ import {
   Spark,
   Bot,
   Caret,
+  Feed,
+  Home,
 } from "@/components/icons";
 import {
   archiveSession,
@@ -69,6 +73,7 @@ import {
 import { fetchMe, type MeUser } from "@/lib/auth-api";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { appPath, basePath } from "@/lib/base-path";
+import { homeLandingRoute, useHomeLanding, type HomeLanding } from "@/lib/home-landing";
 import {
   confirmCanvasNavigation,
   hasCanvasUnsavedChanges,
@@ -181,7 +186,6 @@ interface UnifiedSidebarProps {
   navigationPending?: boolean;
   sessions?: UnifiedSidebarSessions;
   preferCompactDesktop?: boolean;
-  archiveEnabled?: boolean;
   /** Settings tab rendered by the current page (SettingsShell), refining the route-derived highlight. */
   settingsActiveTab?: SettingsTabId;
   /** Destination the current page names when its route does not (Home while an Agent is being created). */
@@ -201,6 +205,7 @@ type IconComponent = ComponentType<
 
 const PRIMARY_ICONS: Record<SidebarPrimaryId, IconComponent> = {
   new_work: Plus,
+  feed: Feed,
   reports: Doc,
   scheduled: Clock,
   library: Folder,
@@ -213,7 +218,6 @@ export function UnifiedSidebar({
   navigationPending = false,
   sessions,
   preferCompactDesktop = false,
-  archiveEnabled = false,
   settingsActiveTab,
   sidebarDestination,
 }: UnifiedSidebarProps) {
@@ -339,6 +343,9 @@ export function UnifiedSidebar({
   const workCounters = useWorkNavCounters(me, navigationContext === "work", settingsRefreshKey);
   const [compactSettingsGroup, setCompactSettingsGroup] =
     useState<SettingsGroupKey | null>(null);
+  // 首页 / 动态 and the start-page pin (FEATURE_HOME_FEED): the logo opens the pinned page.
+  const landing = useHomeLanding();
+  const landingRoute = homeLandingRoute(landing.page);
   const navigation = useMemo(
     () =>
       visibleSidebarNavigation({
@@ -842,10 +849,9 @@ export function UnifiedSidebar({
       onQueryChange={setQuery}
       onPick={(sessionId) => void handlePick(sessionId)}
       onTogglePin={handleTogglePin}
-      archiveEnabled={archiveEnabled}
       archivedCount={archivedCount}
-      onArchive={archiveEnabled ? handleArchive : undefined}
-      onRestore={archiveEnabled ? handleRestore : undefined}
+      onArchive={handleArchive}
+      onRestore={handleRestore}
       onDelete={handleDelete}
       onRename={sessions?.onRename ?? renameSession}
       onNavigateSearchResult={(event, item) =>
@@ -870,10 +876,10 @@ export function UnifiedSidebar({
     <>
       <div className="unified-sidebar-header">
         <a
-          href={appPath("/")}
+          href={appPath(landingRoute)}
           className="unified-sidebar-brand"
           aria-label={brand.applicationName}
-          onClick={(event) => void handleNav(event, "/")}
+          onClick={(event) => void handleNav(event, landingRoute)}
         >
           <BrandIdentity
             size={28}
@@ -917,7 +923,10 @@ export function UnifiedSidebar({
                   newSessionPending={isStartingNewSession}
                   translate={t}
                   counters={model.counters}
+                  landing={landing}
+                  product={brand.applicationName}
                 />
+                <HomeLandingIntro landing={landing} product={brand.applicationName} />
               </>,
             )
           }
@@ -954,7 +963,10 @@ export function UnifiedSidebar({
               newSessionPending={isStartingNewSession}
               translate={t}
               counters={workCounters}
+              landing={landing}
+              product={brand.applicationName}
             />
+            <HomeLandingIntro landing={landing} product={brand.applicationName} />
           </>,
         )
       )}
@@ -1106,10 +1118,10 @@ export function UnifiedSidebar({
   const compactContent = (
     <div className="unified-sidebar-compact">
       <a
-        href={appPath("/")}
+        href={appPath(landingRoute)}
         className="unified-sidebar-mark"
         aria-label={brand.applicationName}
-        onClick={(event) => void handleNav(event, "/")}
+        onClick={(event) => void handleNav(event, landingRoute)}
       >
         <BrandGraphic
           variant="mark"
@@ -1243,6 +1255,31 @@ interface NavigationProps {
   newSessionPending: boolean;
   translate: ReturnType<typeof useTranslations>;
   counters?: SettingsCounters;
+  /** The start-page pin beside 首页 and 动态 (expanded rows only; the icon rail has no room for it). */
+  landing?: HomeLanding;
+  product?: string;
+}
+
+/** 首页 keeps 新工作's action and position but shows a house. */
+function navIcon(item: SidebarPrimaryItem): IconComponent {
+  return item.kind === "action" && item.pin === "home" ? Home : PRIMARY_ICONS[item.id];
+}
+
+/** A row with the start-page pin after the item, laid out like a group row (item, then a small button). */
+function PinnableRow({ item, landing, product, children }: {
+  item: SidebarPrimaryItem;
+  landing?: HomeLanding;
+  product?: string;
+  children: ReactElement;
+}) {
+  const pin = item.kind === "group" ? undefined : item.pin;
+  if (!pin || !landing?.enabled) return children;
+  return (
+    <div className={clsx("unified-sidebar-nav-group-row unified-sidebar-pin-row", { "is-pinned": landing.page === pin })}>
+      {children}
+      <SidebarPinButton page={pin} landing={landing} product={product ?? ""} />
+    </div>
+  );
 }
 
 function ExpandedNavigation({
@@ -1256,6 +1293,8 @@ function ExpandedNavigation({
   newSessionPending,
   translate,
   counters = {},
+  landing,
+  product,
 }: NavigationProps & {
   openGroups: SidebarGroupId[];
   onToggleGroup: (id: SidebarGroupId) => void;
@@ -1266,15 +1305,17 @@ function ExpandedNavigation({
       aria-label={translate("primary_navigation")}
     >
       {navigation.map((item) => {
-        const Icon = PRIMARY_ICONS[item.id];
+        const Icon = navIcon(item);
+        const pinned = item.kind !== "group" && Boolean(item.pin) && landing?.enabled === true;
         if (item.kind === "action") {
           const active = activeLeafId === item.id;
           return (
+            <PinnableRow key={item.id} item={item} landing={landing} product={product}>
             <button
-              key={item.id}
               type="button"
               className={clsx("unified-sidebar-nav-item", {
                 "is-active": active,
+                "is-group-link": pinned,
               })}
               aria-current={active ? "page" : undefined}
               aria-busy={newSessionPending || undefined}
@@ -1285,15 +1326,17 @@ function ExpandedNavigation({
               <Icon size={20} aria-hidden />
               <span>{translate(item.labelKey)}</span>
             </button>
+            </PinnableRow>
           );
         }
         if (item.kind === "direct") {
           return (
+            <PinnableRow key={item.id} item={item} landing={landing} product={product}>
             <a
-              key={item.id}
               href={appPath(item.route)}
               className={clsx("unified-sidebar-nav-item", {
                 "is-active": activePrimaryId === item.id,
+                "is-group-link": pinned,
               })}
               aria-current={activePrimaryId === item.id ? "page" : undefined}
               data-testid={`unified-nav-${item.id}`}
@@ -1303,6 +1346,7 @@ function ExpandedNavigation({
               <span>{translate(item.labelKey)}</span>
               {item.counter ? <SidebarNavCounter counter={item.counter} value={counters[item.counter]} /> : null}
             </a>
+            </PinnableRow>
           );
         }
         const open = openGroups.includes(item.id);
@@ -1411,7 +1455,7 @@ function CompactNavigation({
       aria-label={translate("primary_navigation")}
     >
       {navigation.map((item) => {
-        const Icon = PRIMARY_ICONS[item.id];
+        const Icon = navIcon(item);
         if (item.kind === "action") {
           const active = activeLeafId === item.id;
           return (

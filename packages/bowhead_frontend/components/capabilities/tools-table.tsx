@@ -26,7 +26,7 @@ import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows"
 import { OTHER_TOOL_GROUP, toolGroupOrder, toolGroups } from "@/components/ui/resource-picker";
 import { SearchField } from "@/components/ui/search-field";
 import { Switch } from "@/components/ui/switch";
-import { Table, TableActionsCell, TableRow } from "@/components/ui/table";
+import { Table, TableActionsCell, TableGroupRow, TableRow } from "@/components/ui/table";
 import type { MeUser } from "@/lib/auth-api";
 import { fetchUsageSummary, type BuiltinPluginState, type BuiltinToolState, type UsageCounts, type UsageSummary } from "@/lib/builtin-resources-api";
 import type { CapabilityDiscoveryCatalog, DiscoveryTool } from "@/lib/capability-catalog-api";
@@ -36,6 +36,7 @@ import type { Locale } from "@/lib/locale";
 import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
 import { listSources, type TeamToolSourcePublic } from "@/lib/team-tool-sources-api";
 import { localizedToolText, systemCapabilities } from "@/lib/tool-display";
+import { toolDescriptionText } from "@/lib/tool-labels";
 import { CapabilityManagementLink } from "./capability-management-link";
 import {
   ATTENTION_STATES,
@@ -310,7 +311,7 @@ export function ToolsTable({
             key: `personal:${tool.id}`,
             groupKey: `personal:${connection.id}`,
             name: tool.remote_name,
-            description: tool.description,
+            description: toolDescriptionText(tool, locale),
             mono: !/\s/.test(tool.remote_name),
             risk: PERSONAL_RISKS[tool.risk] ?? "unknown",
             source: `personal:${connection.name}` as const,
@@ -586,36 +587,48 @@ export function ToolsTable({
   /** An own connection on 我的连接, to sign in again when that fixes it, with the way back to this list. */
   const ownConnectionHref = (connectionId: string, signIn = false) =>
     myConnectionHref(connectionId, { action: signIn ? "signin" : undefined, back: currentToolsReturn() });
-  const manageConnection = (group: Group): ReactNode =>
+  // Own connections: 只有你看得到 is the group note; a problem says what it is, then 去登录 or 管理.
+  const connectionBadge = (group: Group): ReactNode =>
+    (group.personal ? group.personal.attention : group.connectionAttention) ? (
+      <Badge tone="warning" size="sm" className={styles.badge}>
+        {tt("state_connection")}
+      </Badge>
+    ) : null;
+  const connectionReason = (group: Group): string | undefined =>
+    group.personal?.attention ? tt(`personal_attention_${group.personal.attention}`) : undefined;
+  const connectionLink = (group: Group): ReactNode =>
     group.personal ? (
-      // Own connections: 只有你看得到 is the group note; a problem says what it is, then 去登录 or 管理.
-      <>
-        {group.personal.attention ? (
-          <>
-            <Badge tone="warning" size="sm" className={styles.badge}>
-              {tt("state_connection")}
-            </Badge>
-            <span className={styles.groupNoteInline}>{tt(`personal_attention_${group.personal.attention}`)}</span>
-          </>
-        ) : null}
-        <AppLink className={styles.groupLink} href={ownConnectionHref(group.personal.id, group.personal.signIn)}>
-          {group.personal.signIn ? tt("personal_sign_in") : tt("personal_manage")}
-        </AppLink>
-      </>
-    ) : (
+      <AppLink className={styles.groupLink} href={ownConnectionHref(group.personal.id, group.personal.signIn)}>
+        {group.personal.signIn ? tt("personal_sign_in") : tt("personal_manage")}
+      </AppLink>
+    ) : admin && group.connectionId ? (
+      <AppLink className={styles.groupLink} href={connectionHref(group.connectionId)}>
+        {tt("manage_connection")}
+      </AppLink>
+    ) : null;
+  const manageConnection = (group: Group): ReactNode => (
     <>
-      {group.connectionAttention ? (
-        <Badge tone="warning" size="sm" className={styles.badge}>
-          {tt("state_connection")}
-        </Badge>
-      ) : null}
-      {admin && group.connectionId ? (
-        <AppLink className={styles.groupLink} href={connectionHref(group.connectionId)}>
-          {tt("manage_connection")}
-        </AppLink>
-      ) : null}
+      {connectionBadge(group)}
+      {connectionReason(group) ? <span className={styles.groupNoteInline}>{connectionReason(group)}</span> : null}
+      {connectionLink(group)}
     </>
-    );
+  );
+  /** The table's group row: the band that starts each group, with the connection's problem after its title. */
+  const groupRow = (group: Group, headerColumns: number, note: string | undefined, cells?: ReactNode): ReactNode => (
+    <TableGroupRow
+      colSpan={headerColumns}
+      title={
+        <>
+          {group.title}
+          {connectionBadge(group)}
+        </>
+      }
+      count={group.rows.length}
+      note={[connectionReason(group), note].filter(Boolean).join(" · ") || undefined}
+      actions={connectionLink(group)}
+      cells={cells}
+    />
+  );
   const detailsButton = (row: Row): ReactNode => (
     <button type="button" className="v2-icon-btn" aria-label={r("details_label", { name: row.name })} onClick={() => openDetails(row)}>
       <LucideGlyph icon={ChevronRight} size={16} aria-hidden="true" />
@@ -789,34 +802,27 @@ export function ToolsTable({
           </thead>
           {shownGroups.map((group) => (
             <tbody key={group.key} aria-label={group.title}>
-              <TableRow className={styles.groupRow}>
-                {admin && group.plugin && !filtering ? (
-                  <>
-                    <th scope="rowgroup" colSpan={columnCount - 2}>
-                      {group.title} <span className={styles.headingCount}>{group.rows.length}</span>
-                      {group.note ? <span className={styles.groupNoteInline}>{group.note}</span> : null}
-                    </th>
-                    <td>{groupSwitch(group)}</td>
-                    <td />
-                  </>
-                ) : usageColumn && group.connectionId ? (
-                  <>
-                    <th scope="rowgroup">
-                      {group.title} <span className={styles.headingCount}>{group.rows.length}</span>
-                      {groupNote(group) ? <span className={styles.groupNoteInline}>{groupNote(group)}</span> : null}
-                      {manageConnection(group)}
-                    </th>
-                    <td>{summary === undefined ? null : countsCell(connectionUsage(group))}</td>
-                    <td colSpan={columnCount - 2} />
-                  </>
-                ) : (
-                  <th scope="rowgroup" colSpan={columnCount}>
-                    {group.title} <span className={styles.headingCount}>{group.rows.length}</span>
-                    {groupNote(group) ? <span className={styles.groupNoteInline}>{groupNote(group)}</span> : null}
-                    {manageConnection(group)}
-                  </th>
-                )}
-              </TableRow>
+              {admin && group.plugin && !filtering
+                ? groupRow(
+                    group,
+                    columnCount - 2,
+                    group.note,
+                    <>
+                      <td>{groupSwitch(group)}</td>
+                      <td />
+                    </>,
+                  )
+                : usageColumn && group.connectionId
+                  ? groupRow(
+                      group,
+                      1,
+                      groupNote(group),
+                      <>
+                        <td>{summary === undefined ? null : countsCell(connectionUsage(group))}</td>
+                        <td colSpan={columnCount - 2} />
+                      </>,
+                    )
+                  : groupRow(group, columnCount, groupNote(group))}
               {segments(group.rows).map((segment) => (
                 <Fragment key={segment.template ?? "own"}>
                   {segment.template ? (

@@ -23,6 +23,7 @@ import { serverTimeAsDate } from "./server-time";
 import type { ContextActivity } from "./context-activity";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
+import { stepDisplayName } from "@/components/chat/step-list/step-name";
 import type {
   FailureKind,
   StepDetail,
@@ -495,7 +496,7 @@ export function selectAnswerPayload(
 /**
  * report-streaming D3 — the phase label for the canvas streaming banner.
  *
- * Returns the currently-running step's backend-supplied Chinese headline
+ * Returns the currently-running step's name in the interface language
  * (+ its short label), or `""` when nothing is running. The banner used to
  * claim "正在更新报告 · 已生成 N 个部分" for the WHOLE turn, including the
  * ~62s (prod p50) while peers are still querying and no report exists at all
@@ -506,9 +507,10 @@ export function selectAnswerPayload(
  * read would re-render forever (same reason `selectStreamProgress` returns a
  * primitive key, canvas-store.ts).
  *
- * `headerZh` is already localized by the backend ("查询数据" / "解析文件"), so
- * there is no per-tool i18n key here; `label` is the free-text detail
- * ("sales.xlsx" / a SQL summary).
+ * The name comes from the shared step-name rule (`stepDisplayName`), the same one the step overview and running band
+ * use: outside Chinese the catalog name, in Chinese the filtered backend heading. The 2026-12-11 English run showed
+ * "In progress · 添加图表" here because this line read `headerZh` directly. A step whose name resolves to nothing
+ * or to its raw tool identifier is skipped. `label` is the free-text detail ("sales.xlsx" / a SQL summary).
  */
 export function selectRunningStepLabel(state: TurnState | undefined): string {
   if (!state) return "";
@@ -517,8 +519,8 @@ export function selectRunningStepLabel(state: TurnState | undefined): string {
   for (let i = state.steps.length - 1; i >= 0; i--) {
     const s = state.steps[i];
     if (s.state !== "active") continue;
-    const head = (s.headerZh || "").trim();
-    if (!head || !_isLocalizedHeadline(head)) continue;
+    const head = stepDisplayName(s);
+    if (!head) continue;
     const label = _bannerLabel(s.label || "");
     return label ? `${head} · ${label}` : head;
   }
@@ -535,7 +537,7 @@ export function selectRunningStepLabel(state: TurnState | undefined): string {
  *
  * ★This is **general consolidation**, not a subagent_spawn patch: any tool (including future ones)
  * must have a clean short single-line label on the status bar, or the next verbose tool repeats the problem
- * (same reason `_isLocalizedHeadline` checks for Chinese rather than maintaining a tool-name blacklist).
+ * (same reason the step name skips raw tool identifiers rather than maintaining a tool-name blacklist).
  * Full task text remains in chat's Agent card and "当前任务" block, so no information is lost. */
 const _BANNER_LABEL_MAX = 36;
 /** A clause terminator counts only if not too early: the colon in `运行: python_sandbox` is a **prefix separator**;
@@ -555,21 +557,6 @@ function _bannerLabel(raw: string): string {
   }
   if (cut > 0) return first.slice(0, cut).trim();
   return first.slice(0, _BANNER_LABEL_MAX - 1).trim() + "…";
-}
-
-/** `headerZh` is misleading: **about 8% of steps contain raw tool names** (116 production measurements:
- *  `add_image` 146 times, `web_search` 79, `skill_list` 55, `bi_concept_resolve` 38,
- *  `tool_creator` 32, `canvas_patch_section` 26 …). Already unattractive on chat step cards,
- *  D3 moved them onto the **report panel's banner**, where business users read reports; displaying
- *  `add_image` is worse than showing nothing.
- *
- *  Deliberately check for Chinese rather than maintain a tool blacklist, which misses the next new tool
- *  (same as [[feedback_anthropic_pattern_unify_not_patch]]; do not add a fifth wire implementation).
- *  `查询数据 (bi_query)` **qualifies** despite parenthesized English: its main text is Chinese.
- *
- *  The root fix is missing Chinese names in backend step definitions; until then, prefer generic banner copy. */
-function _isLocalizedHeadline(head: string): boolean {
-  return /[一-鿿]/.test(head);
 }
 
 /** report-streaming D2: seconds elapsed for this turn; unknown start returns null (hide,

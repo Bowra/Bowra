@@ -261,8 +261,7 @@
 }
 .example {
   padding: 11px 14px;
-  border-left: 2px solid var(--c-accent-soft);
-  border-radius: 0 var(--r-2) var(--r-2) 0;
+  border-radius: var(--r-2);
   background: var(--c-surface-2);
   color: var(--c-ink-2);
   font-size: var(--fs-md);

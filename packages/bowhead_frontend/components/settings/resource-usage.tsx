@@ -27,6 +27,7 @@ export function UsageSummaryInline({
   current?: string[];
 }) {
   const t = useTranslations("resource_usage");
+  const tCommon = useTranslations("common");
   if (!summary) return null;
   const parts = [
     ...(current ?? [
@@ -64,7 +65,7 @@ export function UsageSummaryInline({
     <button
       type="button"
       className={className}
-      aria-label={`${t("label")}：${text}`}
+      aria-label={`${t("label")}${tCommon("label_separator")}${text}`}
       onClick={(event) => {
         event.stopPropagation();
         onOpen();

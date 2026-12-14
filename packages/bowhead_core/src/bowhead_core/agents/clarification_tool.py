@@ -37,6 +37,49 @@ logger = logging.getLogger(__name__)
 # Sentinel key — lead_loop checks this on every tool result
 SENTINEL_CLARIFICATION_PENDING = "_clarification_pending"
 
+# Card headings the product writes itself (english-run-audit S4). A card carries the heading's code
+# (`fallback_kind`) and its parameters (`fallback_params`); the web words it from frontend messages and IM
+# channels from `im_interface_message`, each in its own copy language. The `clarification_required` event
+# then carries no `fallback_text`. The sentinel and the stored card keep the English sentence below for the
+# model, the stored rationale and question-round hashes. Parameters of each code are listed beside it.
+CLARIFICATION_HEADINGS: dict[str, tuple[str, frozenset[str]]] = {
+    # A card with several questions and no heading from the model.
+    "multi_default": ("Choose the most important direction to continue.", frozenset()),
+    # A legacy `candidates` card with no options and no text.
+    "rephrase": ("I did not understand the question. Could you rephrase it?", frozenset()),
+    # Datarc workspace pickers (`<connector>_workspace_*`, one set per ConnectorContextBinding): before a
+    # query, for a named workspace that matched several, before a Plan runs, and while a Plan runs.
+    "datarc_workspace_select": ("You have {count} accessible Datarc workspaces. Which one should this query use?", frozenset({"count"})),
+    "datarc_workspace_match": ('"{query}" matches {count} Datarc workspaces. Confirm which one to use.', frozenset({"query", "count"})),
+    "datarc_workspace_plan": ("You have {count} accessible Datarc workspaces. Choose one before this plan runs.", frozenset({"count"})),
+    "datarc_workspace_plan_running": (
+        "The running plan needs a choice: you have {count} accessible Datarc workspaces. Choose one to continue.",
+        frozenset({"count"}),
+    ),
+}
+
+
+def clarification_heading(kind: str, **params: str | int) -> dict[str, Any]:
+    """The English heading text plus its code for a product-written card heading.
+
+    Returns ``{"text", "fallback_kind", "fallback_params"}``; the text is for the model and stored
+    copies, the code and parameters for display surfaces.
+    """
+    template, names = CLARIFICATION_HEADINGS[kind]
+    if set(params) != names:
+        raise ValueError(f"clarification heading {kind} takes {sorted(names)}")
+    return {"text": template.format(**params), "fallback_kind": kind, "fallback_params": dict(params)}
+
+
+def clarification_heading_fields(kind: Any, params: Any) -> dict[str, Any]:
+    """Event fields for a heading code, or ``{}`` when the code or its parameters are not recognised."""
+    if not isinstance(kind, str) or kind not in CLARIFICATION_HEADINGS:
+        return {}
+    values = params if isinstance(params, dict) else {}
+    if set(values) != CLARIFICATION_HEADINGS[kind][1] or any(type(value) not in (str, int) for value in values.values()):
+        return {}
+    return {"fallback_kind": kind, "fallback_params": dict(values)}
+
 
 class MembershipImportQuestion(dict[str, Any]):
     """Built-in preview stopped before staging any changes."""
@@ -265,6 +308,7 @@ def extract_clarification_event_payload(tool_result: Any) -> dict[str, Any]:
                 tool_result.get("questions"),
             ),
             "tool": None,
+            **clarification_heading_fields(tool_result.get("fallback_kind"), tool_result.get("fallback_params")),
         }
     # Shape 2: bi_query needs_clarification — pull from `clarification.options`.
     clar = tool_result.get("clarification") or {}
@@ -302,6 +346,8 @@ def extract_clarification_event_payload(tool_result: Any) -> dict[str, Any]:
         # connector-context T1#6: forward connector discriminator faithfully (previously lost on the first hop,
         # forcing resolution to hardcode datarc: B1 broken chain). Nonconnector card = None.
         "tool": clar.get("tool"),
+        # A product-written prompt's code: display surfaces word it; `prompt` stays the model's English text.
+        **clarification_heading_fields(clar.get("prompt_kind"), clar.get("prompt_params")),
     }
 
 
@@ -314,8 +360,12 @@ def make_clarification_sentinel(
     type: str = "single_select",  # noqa: A002
     questions: list[dict[str, Any]] | None = None,
     store_persisted: bool | Literal["deferred"] = False,
+    fallback_kind: str | None = None,
 ) -> dict[str, Any]:
     """Construct sentinel dict per tech-design §0.6 L3 schema.
+
+    ``fallback_kind`` marks ``fallback_text`` as a product-written heading (``CLARIFICATION_HEADINGS``)
+    that display surfaces word from their own catalogs.
 
     bi-hitl-cleanup B5 (2026-05-21): added `type` param (default 'single_select'
     for backward compat with all pre-B5 callers). When B5-shape `questions` is
@@ -342,6 +392,7 @@ def make_clarification_sentinel(
         "type": type,
         "questions": normalize_clarification_questions(questions),
         "store_persisted": "deferred" if deferred else store_persisted is True,
+        **({"fallback_kind": fallback_kind, "fallback_params": {}} if fallback_kind is not None else {}),
     }
 
 
@@ -374,10 +425,11 @@ def _clarification_ask_schema() -> ToolSchema:
             "  incorrectly would meaningfully change the answer.\n"
             "\n"
             "Anchor examples (BI workspace):\n"
-            "- User says '客单价同比' — formula is ambiguous (GMV/订单 vs 净销售/订单 "
-            "  vs 净销售/活跃用户). Ask: which formula.\n"
-            "- User says '我们重点几个店的本月销售' — '重点' is the user's term, "
-            "  workspace has no '重点店' dim. Ask: which stores count as 重点.\n"
+            "- User says 'average order value YoY' ('客单价同比') — the formula is ambiguous "
+            "  (GMV / orders vs net sales / orders vs net sales / active users). Ask: which formula.\n"
+            "- User says 'this month's sales for our key stores' ('我们重点几个店的本月销售') — "
+            "  'key' ('重点') is the user's term and the workspace has no key-store dimension. "
+            "  Ask: which stores count as key.\n"
             "\n"
             "CRITICAL — WHEN NOT TO USE\n"
             "Skip the tool and answer/proceed in these cases:\n"
@@ -418,7 +470,7 @@ def _clarification_ask_schema() -> ToolSchema:
             "      options: list[str]      # concise choice labels; [] for free_text\n"
             "      type: 'single_select' | 'multi_select' | 'free_text'\n"
             "    }\n"
-            "  fallback_text: str?         # prose shown when questions empty\n"
+            "  fallback_text: str?         # card heading or prompt shown to the user\n"
             "\n"
             "LEGACY SCHEMA (backward-compat, still accepted)\n"
             "  candidates: list[str]       # 1-5 option labels (treated as single_select)\n"
@@ -509,7 +561,12 @@ def _clarification_ask_schema() -> ToolSchema:
                 "fallback_text": {
                     "type": "string",
                     "maxLength": 200,
-                    "description": "无好候选时的降级提示文本 (可选; 候选/问题为空时必传)",
+                    "description": (
+                        "Shown to the user as the card's heading or prompt: on the web, the heading above a card's "
+                        "questions when it has several, and the question itself in the legacy `candidates` shape; "
+                        "IM channels show it as the prompt. Written in the same language as the answer. Optional "
+                        "when `questions` or `candidates` are given; required otherwise."
+                    ),
                 },
             },
             # P9 Eng fix (2026-05-21): require at least one of {questions,
@@ -584,6 +641,8 @@ async def _clarification_ask(
     questions = args.get("questions")
     fallback_text = args.get("fallback_text")
     sentinel_type = "single_select"
+    # Set when the product writes the heading: display surfaces word this code, the model reads the English text.
+    fallback_kind: str | None = None
     normalized_questions: list[dict[str, Any]] = []
     # P11 fix: handler-level reject mirroring schema anyOf gate. Only triggers
     # when ALL three keys are absent (true empty call). Explicit
@@ -629,8 +688,11 @@ async def _clarification_ask(
         sentinel_type = _normalize_question_type(sentinel_type)
         # If LLM gave question text but no fallback, use the lone question as
         # intro; multi-question cards render each question as per-option subtext.
-        if not fallback_text:
-            fallback_text = normalized_questions[0]["question"] if len(normalized_questions) == 1 else "请选择一个最关键的方向继续"
+        if not fallback_text and len(normalized_questions) == 1:
+            fallback_text = normalized_questions[0]["question"]
+        elif not fallback_text:
+            fallback_kind = "multi_default"
+            fallback_text = clarification_heading(fallback_kind)["text"]
         # B5 telemetry: track emit distribution by type (informs future FE work)
         _inc_clarification_metric(
             type=sentinel_type,
@@ -658,7 +720,8 @@ async def _clarification_ask(
 
     # If candidates empty, fallback_text becomes mandatory (S8.b case)
     if not candidates and not fallback_text:
-        fallback_text = "您的问题我没听明白, 能换个问法吗?"
+        fallback_kind = "rephrase"
+        fallback_text = clarification_heading(fallback_kind)["text"]
 
     if bounded_questions and not await bounded_questions_available(ctx, questions=normalized_questions, fallback=fallback_text):
         return clarification_refusal(
@@ -751,6 +814,7 @@ async def _clarification_ask(
         # An unwired store (test/misconfiguration) also counts as unpersisted: orchestration retries once, then withholds the card if it still fails.
         # Bounded and reference Lead cards are written by the orchestrator, which assigns the id.
         store_persisted="deferred" if (reference_lead or bounded_questions) else persisted_request_id is not None,
+        fallback_kind=fallback_kind,
     )
 
     logger.info(

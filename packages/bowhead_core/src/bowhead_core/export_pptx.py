@@ -41,6 +41,7 @@ from pypdf import PdfReader
 
 from bowhead_core.error_catalog import CodedError
 from bowhead_core.export_capabilities import CapabilityAction, ExportTarget
+from bowhead_core.export_copy import export_locale, export_text
 from bowhead_core.export_ir import (
     CapabilityPlanEntry,
     ExportIR,
@@ -58,6 +59,7 @@ from bowhead_core.export_manifest import (
 )
 from bowhead_core.export_materializer import MaterializedVisual
 from bowhead_core.export_native_palette import NativeExportPalette, native_export_palette
+from bowhead_core.presentation_locale import SupportedPresentationLocale
 from bowhead_core.print_theme import PrintThemeError
 
 PPTX_RENDERER_NAME = "canvas-clean-pptx-v2"
@@ -258,11 +260,18 @@ def render_export_pptx(
     if slide_budget > MAX_PPTX_SLIDES:
         raise PptxExportError("pptx_slide_count_invalid")
 
+    # Fixed slide labels and the text language follow the export's locale; report content keeps its own words.
+    locale = export_locale(export_ir.document.locale)
     presentation = Presentation()
     presentation.slide_width = SLIDE_WIDTH
     presentation.slide_height = SLIDE_HEIGHT
-    presentation.core_properties.title = f"管理层摘要 — {export_ir.document.title}" if profile == "executive_summary" else export_ir.document.title
-    presentation.core_properties.subject = "Canvas 管理层摘要" if profile == "executive_summary" else "Canvas 完整报告"
+    presentation.core_properties.title = (
+        f"{export_text('executive_summary', locale)} — {export_ir.document.title}" if profile == "executive_summary" else export_ir.document.title
+    )
+    presentation.core_properties.subject = export_text(
+        "executive_summary_subject" if profile == "executive_summary" else "full_report_subject",
+        locale,
+    )
     # feedback-triage-2026-08-24 A-1 continued: the deck is the customer's deliverable; omit vendor attribution.
     # Same decision as canvas-pptx skill's `_scrub_document_properties`: it clears template-inherited
     # "Bowhead Analytics", while this clears our hardcoded "Bowhead".
@@ -279,6 +288,7 @@ def render_export_pptx(
             export_ir=export_ir,
             blocks=cover_blocks,
             profile=profile,
+            locale=locale,
         )
         core_slide_count += 1
 
@@ -313,6 +323,7 @@ def render_export_pptx(
                 presentation=presentation,
                 blocks=tuple(group),
                 appendix=appendix,
+                locale=locale,
             )
             if not appendix:
                 core_slide_count += 1
@@ -330,6 +341,7 @@ def render_export_pptx(
                 palette=palette,
                 presentation=presentation,
                 blocks=tuple(group),
+                locale=locale,
             )
             core_slide_count += 1
             continue
@@ -342,6 +354,7 @@ def render_export_pptx(
             attempt_dir=attempt_dir,
             appendix=appendix,
             fallback=entry.action == "fallback",
+            locale=locale,
         )
         index += 1
         added = len(presentation.slides) - before
@@ -356,10 +369,11 @@ def render_export_pptx(
             palette=palette,
             title=export_ir.document.title,
             appendix=False,
+            locale=locale,
         )
         _add_decor_text(
             slide,
-            text="该报告当前没有可导出的内容",
+            text=export_text("no_exportable_content", locale),
             left=0.9,
             top=2.7,
             width=11.5,
@@ -374,6 +388,7 @@ def render_export_pptx(
             presentation=presentation,
             block=block,
             reason=reason,
+            locale=locale,
         )
 
     if len(presentation.slides) != slide_budget or len(presentation.slides) > MAX_PPTX_SLIDES:
@@ -383,6 +398,7 @@ def render_export_pptx(
         palette=palette,
         cover_slide_count=1 if cover_blocks else 0,
     )
+    _set_text_language(presentation, locale)
     part_path = output_path.with_suffix(".pptx.part")
     if part_path.exists() or part_path.is_symlink():
         raise PptxExportError("pptx_staging_conflict")
@@ -547,17 +563,20 @@ def _render_cover(
     export_ir: ExportIR,
     blocks: tuple[ExportIRBlock, ...],
     profile: PptxProfile,
+    locale: SupportedPresentationLocale,
 ) -> None:
+    summary = profile == "executive_summary"
     slide = _add_slide(
         presentation,
         palette=palette,
-        title=("管理层摘要" if profile == "executive_summary" else "完整报告"),
+        title=export_text("executive_summary" if summary else "full_report", locale),
         appendix=False,
+        locale=locale,
         dark=True,
     )
     _add_decor_text(
         slide,
-        text=("MANAGEMENT BRIEF" if profile == "executive_summary" else "FULL CANVAS REPORT"),
+        text=export_text("executive_summary_eyebrow" if summary else "full_report_eyebrow", locale),
         left=0.9,
         top=0.8,
         width=5.2,
@@ -605,6 +624,7 @@ def _render_block(
     attempt_dir: Path,
     appendix: bool,
     fallback: bool,
+    locale: SupportedPresentationLocale,
 ) -> None:
     if block.block_kind == "visual":
         if visual is None:
@@ -616,6 +636,7 @@ def _render_block(
             visual=visual,
             attempt_dir=attempt_dir,
             appendix=appendix,
+            locale=locale,
         )
         return
     if block.block_kind == "table":
@@ -624,6 +645,7 @@ def _render_block(
             presentation=presentation,
             block=block,
             appendix=appendix,
+            locale=locale,
         )
         return
     if block.block_kind == "kpi_group":
@@ -632,6 +654,7 @@ def _render_block(
             presentation=presentation,
             block=block,
             appendix=appendix,
+            locale=locale,
         )
         return
     _render_text_block(
@@ -640,6 +663,7 @@ def _render_block(
         block=block,
         appendix=appendix,
         fallback=fallback,
+        locale=locale,
     )
 
 
@@ -649,12 +673,14 @@ def _render_text_group(
     presentation: PresentationType,
     blocks: tuple[ExportIRBlock, ...],
     appendix: bool,
+    locale: SupportedPresentationLocale,
 ) -> None:
     slide = _add_slide(
         presentation,
         palette=palette,
-        title=("技术附录" if appendix else "报告要点"),
+        title=export_text("technical_appendix" if appendix else "report_highlights", locale),
         appendix=appendix,
+        locale=locale,
     )
     count = len(blocks)
     gap = 0.18
@@ -701,12 +727,14 @@ def _render_fallback_group(
     palette: NativeExportPalette,
     presentation: PresentationType,
     blocks: tuple[ExportIRBlock, ...],
+    locale: SupportedPresentationLocale,
 ) -> None:
     slide = _add_slide(
         presentation,
         palette=palette,
-        title="在线交互内容",
+        title=export_text("interactive_content", locale),
         appendix=False,
+        locale=locale,
     )
     count = len(blocks)
     gap = 0.18
@@ -753,12 +781,14 @@ def _render_visual_block(
     visual: MaterializedVisual,
     attempt_dir: Path,
     appendix: bool,
+    locale: SupportedPresentationLocale,
 ) -> None:
     slide = _add_slide(
         presentation,
         palette=palette,
-        title=_slide_title(block),
+        title=_slide_title(block, locale, appendix=appendix),
         appendix=appendix,
+        locale=locale,
     )
     part = 0
     if block.semantic_tokens:
@@ -803,6 +833,7 @@ def _render_table_block(
     presentation: PresentationType,
     block: ExportIRBlock,
     appendix: bool,
+    locale: SupportedPresentationLocale,
 ) -> None:
     columns = block.content.get("columns")
     rows = block.content.get("rows")
@@ -819,6 +850,7 @@ def _render_table_block(
             block=block,
             appendix=appendix,
             fallback=False,
+            locale=locale,
         )
         return
     keys = [str(column.get("key", f"column_{index + 1}")) for index, column in enumerate(normalized_columns)]
@@ -833,8 +865,9 @@ def _render_table_block(
         slide = _add_slide(
             presentation,
             palette=palette,
-            title=_slide_title(block),
+            title=_slide_title(block, locale, appendix=appendix),
             appendix=appendix,
+            locale=locale,
         )
         title_tokens = block.semantic_tokens[: max(0, len(block.semantic_tokens) - len(labels))]
         if title_tokens:
@@ -899,6 +932,7 @@ def _render_kpi_block(
     presentation: PresentationType,
     block: ExportIRBlock,
     appendix: bool,
+    locale: SupportedPresentationLocale,
 ) -> None:
     cells = block.content.get("cells")
     values = cells if isinstance(cells, list) and cells else [{}]
@@ -907,8 +941,9 @@ def _render_kpi_block(
         slide = _add_slide(
             presentation,
             palette=palette,
-            title=_slide_title(block),
+            title=_slide_title(block, locale, appendix=appendix),
             appendix=appendix,
+            locale=locale,
         )
         count = len(page_values)
         columns = 3 if count > 2 else count
@@ -949,6 +984,7 @@ def _render_text_block(
     block: ExportIRBlock,
     appendix: bool,
     fallback: bool,
+    locale: SupportedPresentationLocale,
 ) -> None:
     tokens = list(_block_display_tokens(block))
     units_per_line, max_lines = _text_block_geometry(block, fallback=fallback)
@@ -958,8 +994,9 @@ def _render_text_block(
         slide = _add_slide(
             presentation,
             palette=palette,
-            title=_slide_title(block),
+            title=_slide_title(block, locale, appendix=appendix),
             appendix=appendix,
+            locale=locale,
         )
         if fallback:
             left, top, width, height = _FALLBACK_CARD_BOX_IN
@@ -1008,6 +1045,7 @@ def _add_slide(
     palette: NativeExportPalette,
     title: str,
     appendix: bool,
+    locale: SupportedPresentationLocale,
     dark: bool = False,
 ) -> Slide:
     slide = presentation.slides.add_slide(presentation.slide_layouts[6])
@@ -1039,7 +1077,7 @@ def _add_slide(
     # template footers and FIN-page marketing copy). Non-appendix pages keep only the left accent stripe, with no text.
     _add_decor_text(
         slide,
-        text="附录" if appendix else "",
+        text=export_text("appendix", locale) if appendix else "",
         left=0.78,
         top=0.56,
         width=4.8,
@@ -1237,7 +1275,13 @@ def _style_run(
         complex_script = OxmlElement("a:cs")
         properties.append(complex_script)
     complex_script.set("typeface", font)
-    properties.set("lang", "zh-CN")
+
+
+def _set_text_language(presentation: PresentationType, locale: SupportedPresentationLocale) -> None:
+    """Mark every text run with the export's language, which Office uses for proofing and font choice."""
+    for slide in presentation.slides:
+        for properties in slide._element.iter(qn("a:rPr")):
+            properties.set("lang", locale)
 
 
 def _add_exclusion_marker(
@@ -1246,13 +1290,15 @@ def _add_exclusion_marker(
     presentation: PresentationType,
     block: ExportIRBlock,
     reason: ManifestReasonCode,
+    locale: SupportedPresentationLocale,
 ) -> None:
     if not presentation.slides:
         _add_slide(
             presentation,
             palette=palette,
-            title="管理层摘要",
+            title=export_text("executive_summary", locale),
             appendix=False,
+            locale=locale,
         )
     slide = presentation.slides[0]
     shape = slide.shapes.add_textbox(
@@ -2161,16 +2207,23 @@ def _slide_number(slide: Slide) -> int:
     raise PptxExportError("pptx_slide_not_attached")
 
 
-def _slide_title(block: ExportIRBlock) -> str:
-    return {
-        "kpi_group": "关键指标",
-        "table": "数据明细",
-        "visual": "核心图表",
-        "recommendations": "行动建议",
-        "source_list": "来源",
-        "code": "SQL 与代码",
-        "interactive_fallback": "在线交互内容",
-    }.get(block.block_kind, block.source.section_kind)
+_SLIDE_TITLE_KEYS: dict[str, str] = {
+    "kpi_group": "key_metrics",
+    "table": "data_details",
+    "visual": "key_charts",
+    "recommendations": "recommendations",
+    "source_list": "sources",
+    "code": "sql_and_code",
+    "interactive_fallback": "interactive_content",
+}
+
+
+def _slide_title(block: ExportIRBlock, locale: SupportedPresentationLocale, *, appendix: bool) -> str:
+    key = _SLIDE_TITLE_KEYS.get(block.block_kind)
+    if key is None:
+        # Headings, paragraphs and callouts get the label of a text slide, never an internal section kind.
+        key = "technical_appendix" if appendix else "report_highlights"
+    return export_text(key, locale)
 
 
 def _split_to_line_budget(

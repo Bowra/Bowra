@@ -1255,11 +1255,7 @@ export function RoutineDrawer({
     useState<ErrorPresentation | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // ── config-copilot (FEATURE_CONFIG_COPILOT; flag off = all following undefined, DOM unchanged) ──
-  // 2026-08-18: FEATURE_CONFIG_COPILOT gate removed (Allen's decision, always on for all customers).
-  // Keep constant instead of inline true: 5 downstream references, a name reads better than scattered true values.
-  // Also fix flicker: original hook started false, turning true only after /health returned.
-  const copilotEnabled = true;
+  // ── config-copilot ──
   type CopilotField = "name" | "query" | "schedule" | "tz" | "notify";
   const COPILOT_FIELDS: CopilotField[] = ["name", "query", "schedule", "tz", "notify"];
   const [aiBusy, setAiBusy] = useState(false);
@@ -1298,7 +1294,6 @@ export function RoutineDrawer({
 
   // Batch 1-d WP-2: five-state mechanism extracted into shared hook (three invariants' comments / implementation retained verbatim there).
   const copilot = useCopilotFields<CopilotField, FieldSnapshot>({
-    enabled: copilotEnabled,
     fields: COPILOT_FIELDS,
     snapshotOf,
     restoreSnapshot,
@@ -1347,9 +1342,8 @@ export function RoutineDrawer({
     return draftSubscribe((draft) => applyDraftRef.current(draft));
   }, [draftSubscribe]);
 
-  /** Field ai prop: always undefined with flag off; empty fields show skeleton while busy. */
+  /** Field ai prop; empty fields show skeleton while busy. */
   const fieldAi = (field: CopilotField): FieldAiProps | undefined => {
-    if (!copilotEnabled) return undefined;
     if (aiBusy && !aiMeta[field] && ((field === "name" && !name) || (field === "query" && !query))) {
       return { state: "pending", t: tCopilot };
     }
@@ -1600,10 +1594,10 @@ export function RoutineDrawer({
         )}
 
         {/* body */}
-        <div className={`legacy-sched-dr-body${copilotEnabled ? " ccp" : ""}`} onChangeCapture={noteBaseline} onClickCapture={noteBaseline} onKeyDownCapture={noteBaseline}>
+        <div className="legacy-sched-dr-body ccp" onChangeCapture={noteBaseline} onClickCapture={noteBaseline} onKeyDownCapture={noteBaseline}>
           {/* embedded (chat drawer) omits AiFillPanel: chat itself generates suggestions; another "生成" action
               would overwrite them, and design drawer body contains only form (R2 review P2-6). */}
-          {copilotEnabled && !embedded ? (
+          {!embedded ? (
             <AiFillPanel
               formId="scheduled_job"
               getCurrentValues={() => ({ workspace_id: workspaceId })}
@@ -1614,7 +1608,7 @@ export function RoutineDrawer({
             />
           ) : null}
           {/* Name */}
-          <Field id={`${fieldIdBase}-name`} label={t("field_name")} counter={`${name.length} / ${NAME_MAX}`} ctl={copilotEnabled} ai={fieldAi("name")} error={fieldErrors.name}>
+          <Field id={`${fieldIdBase}-name`} label={t("field_name")} counter={`${name.length} / ${NAME_MAX}`} ctl ai={fieldAi("name")} error={fieldErrors.name}>
             <input className="legacy-sched-inp"
               id={`${fieldIdBase}-name`}
               aria-invalid={fieldErrors.name ? true : undefined}
@@ -1627,7 +1621,7 @@ export function RoutineDrawer({
           </Field>
 
           {/* Query */}
-          <Field id={`${fieldIdBase}-query`} label={t("field_query")} help={t("field_query_help")} ctl={copilotEnabled} ai={fieldAi("query")} error={fieldErrors.query}>
+          <Field id={`${fieldIdBase}-query`} label={t("field_query")} help={t("field_query_help")} ctl ai={fieldAi("query")} error={fieldErrors.query}>
             <textarea className="legacy-sched-inp-textarea"
               id={`${fieldIdBase}-query`}
               aria-invalid={fieldErrors.query ? true : undefined}
@@ -1723,7 +1717,7 @@ export function RoutineDrawer({
           <Divider />
 
           {/* Schedule */}
-          <Field label={t("field_schedule")} option={t("schedule_min_interval")} ctl={copilotEnabled} ai={fieldAi("schedule")} error={fieldErrors.schedule} idForError={`${fieldIdBase}-schedule`}>
+          <Field label={t("field_schedule")} option={t("schedule_min_interval")} ctl ai={fieldAi("schedule")} error={fieldErrors.schedule} idForError={`${fieldIdBase}-schedule`}>
             <div className="routines-preset-grid legacy-sched-preset-grid">
               {presets.map((p) => (
                 <button
@@ -1796,8 +1790,8 @@ export function RoutineDrawer({
                     </div>
                     <div className="legacy-sched-help">
                       {t("quarter_months_hint", {
-                        months: QUARTER_MONTHS[quarterMonth].join("、"),
-                        monthNames: QUARTER_MONTHS[quarterMonth].map((m) => monthName(m, locale)).join(", "),
+                        months: QUARTER_MONTHS[quarterMonth].join(tCommon("list_separator")),
+                        monthNames: QUARTER_MONTHS[quarterMonth].map((m) => monthName(m, locale)).join(tCommon("list_separator")),
                       })}
                     </div>
                   </div>
@@ -1870,7 +1864,7 @@ export function RoutineDrawer({
           </Field>
 
           {/* Timezone */}
-          <Field id={`${fieldIdBase}-tz`} label={t("field_tz")} ctl={copilotEnabled} ai={fieldAi("tz")}>
+          <Field id={`${fieldIdBase}-tz`} label={t("field_tz")} ctl ai={fieldAi("tz")}>
             <SelectBox id={`${fieldIdBase}-tz`} value={tz} onChange={(v) => { touchAiField("tz"); setTz(v); }}>
               <option value="Asia/Shanghai">{t("tz_shanghai")}</option>
               <option value="Asia/Hong_Kong">{t("tz_hongkong")}</option>
@@ -1905,8 +1899,8 @@ export function RoutineDrawer({
           <Divider />
 
           {/* Notifications */}
-          <Field id={`${fieldIdBase}-notify`} label={t("field_notify")} optional={tCommon("optional")} counter={t("notify_count", { used: emails.length, max: MAX_EMAILS })} ctl={copilotEnabled} ai={fieldAi("notify")}>
-            <div className={`legacy-sched-chips${copilotEnabled ? " chips" : ""}`}>
+          <Field id={`${fieldIdBase}-notify`} label={t("field_notify")} optional={tCommon("optional")} counter={t("notify_count", { used: emails.length, max: MAX_EMAILS })} ctl ai={fieldAi("notify")}>
+            <div className="legacy-sched-chips chips">
               {emails.map((e) => (
                 <span key={e} className="legacy-sched-chip">
                   {e}
@@ -2068,8 +2062,8 @@ function Field({
   help?: string;
   children: ReactNode;
   ai?: FieldAiProps;
-  /** R4 review P2-15: flag on always mounts .ctl wrapper (bare .ctl unstyled; selectors require .fld state classes),
-   *  so ai appearance/disappearance no longer remounts inputs; flag-off omission preserves existing DOM (A4). */
+  /** R4 review P2-15: a field the copilot can fill always mounts the .ctl wrapper (bare .ctl is unstyled; selectors
+   *  require .fld state classes), so an AI suggestion appearing or going away never remounts the input. */
   ctl?: boolean;
   error?: string;
   /** Id base for the error line when the field has no single control. */

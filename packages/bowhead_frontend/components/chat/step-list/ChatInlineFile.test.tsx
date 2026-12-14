@@ -12,11 +12,9 @@ import { resetFileVersions } from "@/lib/file-version-registry";
 import { ChatInlineFile } from "./ChatInlineFile";
 
 const state = vi.hoisted(() => ({
-  results: true,
   download: { status: "idle" as "idle" | "downloading" | "done" | "error", pct: 0, download: vi.fn() },
   focus: vi.fn(),
 }));
-vi.mock("@/lib/use-results-workspace-capability", () => ({ useResultsWorkspaceCapabilitySnapshot: () => state.results }));
 vi.mock("@/lib/use-file-download", () => ({ useFileDownload: () => state.download }));
 vi.mock("@/lib/canvas-workspace-focus", () => ({ requestCanvasDataFocus: (...args: unknown[]) => state.focus(...args) }));
 
@@ -65,18 +63,6 @@ describe("ChatInlineFile", () => {
     const { container } = renderIntl(<ChatInlineFile data={DATA} />);
     expect(container.querySelector<HTMLElement>(".ui-card")?.style.getPropertyValue("--card-progress")).toBe("46%");
     expect(screen.getByRole("status").textContent).toBe("下载中 · 46%");
-  });
-
-  it("without Results the whole card downloads", () => {
-    state.results = false;
-    const download = vi.fn();
-    state.download = { status: "idle", pct: 0, download };
-    renderIntl(<ChatInlineFile data={DATA} />);
-    const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(1);
-    fireEvent.click(buttons[0]);
-    expect(download).toHaveBeenCalledTimes(1);
-    state.results = true;
   });
 
   it("file versions: opens and downloads the newest version, with a secondary download of the delivered one", () => {

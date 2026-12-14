@@ -9,7 +9,7 @@ const { push: routerPush, replace: routerReplace } = appRouter;
 const getAgentWorkingCopyMock = vi.fn();
 const getSubagentManagerMock = vi.fn();
 const managementReadyMock = vi.fn(() => true);
-const sessionRoleMock = vi.fn((): { team_role?: string; subagent_creator?: boolean } => ({}));
+const sessionRoleMock = vi.fn((): { team_role?: string } => ({}));
 vi.mock("@/lib/agents-api", () => ({ getAgentWorkingCopy: (...args: unknown[]) => getAgentWorkingCopyMock(...args) }));
 vi.mock("@/lib/team-subagents-api", () => ({ getSubagentManager: (...args: unknown[]) => getSubagentManagerMock(...args) }));
 vi.mock("@/components/canvas/sections/create-subagent-card", () => ({
@@ -31,8 +31,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
   useAuthSession: () => {
-    const { team_role, subagent_creator } = sessionRoleMock();
-    return { me: { team_role, capabilities: { subagent_management_v2: managementReadyMock(), subagent_creator } } };
+    const { team_role } = sessionRoleMock();
+    return { me: { team_role, capabilities: { subagent_management_v2: managementReadyMock() } } };
   },
 }));
 
@@ -189,7 +189,7 @@ it("sends the bare management path to Hired again after a navigation inside the 
 
 describe("AgentManagementRoute: a built-in Agent's page (IA P3 B1)", () => {
   it.each(["owner", "team_admin"])("opens the page in place of the list for a %s", async (role) => {
-    sessionRoleMock.mockReturnValue({ team_role: role, subagent_creator: true });
+    sessionRoleMock.mockReturnValue({ team_role: role });
     window.history.replaceState(null, "", "/bowhead/agents/manage/builtin/compute/");
     renderIntl(<AgentManagementRoute />);
 
@@ -198,12 +198,8 @@ describe("AgentManagementRoute: a built-in Agent's page (IA P3 B1)", () => {
     expect(getSubagentManagerMock).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["member", true],
-    ["audit_admin", true],
-    ["owner", false],
-  ] as const)("explains to a %s (Agent authoring %s) who may configure built-in Agents, and loads nothing", (role, creator) => {
-    sessionRoleMock.mockReturnValue({ team_role: role, subagent_creator: creator });
+  it.each(["member", "audit_admin"] as const)("explains to a %s who may configure built-in Agents, and loads nothing", (role) => {
+    sessionRoleMock.mockReturnValue({ team_role: role });
     window.history.replaceState(null, "", "/agents/manage/builtin/compute/");
     renderIntl(<AgentManagementRoute />);
 

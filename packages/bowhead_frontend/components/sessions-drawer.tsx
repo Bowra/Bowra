@@ -27,6 +27,7 @@ import { useTranslations } from "next-intl";
 import clsx from "clsx";
 
 import { appPath, basePath } from "@/lib/base-path";
+import { homeLandingRoute, useHomeLanding } from "@/lib/home-landing";
 import {
   archiveSession,
   deleteSession,
@@ -52,7 +53,8 @@ import { BrandIdentity } from "@/components/brand-identity";
 import { useBrand } from "@/components/brand-provider";
 import { WorkRecovery } from "@/components/sidebar/work-recovery";
 import { sessionListStatus } from "@/components/sidebar/session-list-status";
-import { Plus, Caret, Clock, Doc, Folder, Spark, Bot } from "@/components/icons";
+import { Plus, Caret, Clock, Doc, Feed, Folder, Home, Spark, Bot } from "@/components/icons";
+import { HomeLandingIntro, SidebarPinButton } from "@/components/sidebar/home-landing-pin";
 import { DialogShell } from "@/components/ui/dialog";
 import { UserMenu } from "@/components/user-menu";
 import { ShellGlobalControls } from "@/components/shell/global-controls";
@@ -152,7 +154,6 @@ interface SessionsDrawerProps {
   /** Full-page navigation starts only after onNewSession returns; see same UnifiedSidebar property. */
   navigationPending?: boolean;
   sessions?: UnifiedSidebarSessions;
-  archiveEnabled?: boolean;
   /** Settings tab rendered by the current page; see UnifiedSidebar. */
   settingsActiveTab?: SettingsTabId;
   /** Destination the current page names when its route does not; see UnifiedSidebar. */
@@ -163,7 +164,6 @@ export function SessionsDrawer({
   onNewSession,
   navigationPending = false,
   sessions,
-  archiveEnabled = false,
   settingsActiveTab,
   sidebarDestination,
 }: SessionsDrawerProps) {
@@ -423,6 +423,16 @@ export function SessionsDrawer({
     [handlePickSession, handleUnifiedNav],
   );
 
+  // 首页 / 动态 and the start-page pin (FEATURE_HOME_FEED); on phones the pin is always shown.
+  const landing = useHomeLanding();
+  const landingRoute = homeLandingRoute(landing.page);
+  const pinRow = (pin: "home" | "feed" | undefined, key: string, node: React.ReactElement) =>
+    pin && landing.enabled ? (
+      <div key={key} className={clsx("unified-drawer-nav-group-row unified-sidebar-pin-row", { "is-pinned": landing.page === pin })}>
+        {node}
+        <SidebarPinButton page={pin} landing={landing} product={brand.applicationName} />
+      </div>
+    ) : node;
   const drawerNavigation = (counters: SettingsCounters = {}) => (
     <>
       <div className="unified-sidebar-section-label">{tNav("work")}</div>
@@ -433,12 +443,13 @@ export function SessionsDrawer({
         {unifiedNavigation.map((item) => {
           if (item.kind === "action") {
             const active = unifiedActiveLeafId === item.id;
-            return (
+            return pinRow(item.pin, item.id,
               <button
                 key={item.id}
                 type="button"
                 className={clsx("unified-drawer-nav-item", {
                   "is-active": active,
+                  "is-group-link": Boolean(item.pin && landing.enabled),
                 })}
                 aria-current={active ? "page" : undefined}
                 aria-busy={isStartingNewSession || undefined}
@@ -446,18 +457,19 @@ export function SessionsDrawer({
                 data-testid={`unified-drawer-nav-${item.id}`}
                 onClick={() => void handleNewSession()}
               >
-                <Plus size={20} aria-hidden />
+                {item.pin === "home" ? <Home size={20} aria-hidden /> : <Plus size={20} aria-hidden />}
                 {tNav(item.labelKey)}
-              </button>
+              </button>,
             );
           }
           if (item.kind === "direct") {
-            return (
+            return pinRow(item.pin, item.id,
               <a
                 key={item.id}
                 href={appPath(item.route)}
                 className={clsx("unified-drawer-nav-item", {
                   "is-active": unifiedActivePrimaryId === item.id,
+                  "is-group-link": Boolean(item.pin && landing.enabled),
                 })}
                 aria-current={
                   unifiedActivePrimaryId === item.id ? "page" : undefined
@@ -469,10 +481,10 @@ export function SessionsDrawer({
                   void handleUnifiedNav(item.route);
                 }}
               >
-                {item.id === "agents" ? <Bot size={20} aria-hidden /> : item.id === "scheduled" ? <Clock size={20} aria-hidden /> : <Doc size={20} aria-hidden />}
+                {item.id === "agents" ? <Bot size={20} aria-hidden /> : item.id === "scheduled" ? <Clock size={20} aria-hidden /> : item.id === "feed" ? <Feed size={20} aria-hidden /> : <Doc size={20} aria-hidden />}
                 {tNav(item.labelKey)}
                 {item.counter ? <SidebarNavCounter counter={item.counter} value={counters[item.counter]} /> : null}
-              </a>
+              </a>,
             );
           }
           const open = openGroups.includes(item.id);
@@ -575,6 +587,7 @@ export function SessionsDrawer({
           );
         })}
       </nav>
+      <HomeLandingIntro landing={landing} product={brand.applicationName} />
     </>
   );
 
@@ -610,13 +623,13 @@ export function SessionsDrawer({
       >
         <header className="v2-mobile-drawer-head">
           <a
-            href={appPath("/")}
+            href={appPath(landingRoute)}
             className="v2-mobile-drawer-brand"
             aria-label={brand.applicationName}
             onClick={(event) => {
               if (!shouldHandleAppLinkClick(event)) return;
               event.preventDefault();
-              void handleUnifiedNav("/");
+              void handleUnifiedNav(landingRoute);
             }}
           >
             <BrandIdentity
@@ -669,10 +682,9 @@ export function SessionsDrawer({
             onQueryChange={setQuery}
             onPick={(sessionId) => void handlePickSession(sessionId)}
             onTogglePin={handleTogglePin}
-            archiveEnabled={archiveEnabled}
             archivedCount={archivedCount}
-            onArchive={archiveEnabled ? handleArchive : undefined}
-            onRestore={archiveEnabled ? handleRestore : undefined}
+            onArchive={handleArchive}
+            onRestore={handleRestore}
             onDelete={handleDelete}
             onRename={sessions?.onRename ?? renameSession}
             onNavigateSearchResult={handleSearchResult}

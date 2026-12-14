@@ -2,6 +2,7 @@
  * Model-settings dialog behavior for two confirmations (delete model source, rebuild index when changing vector model; component unification P1).
  * Formerly custom divs: no role, Esc could not close, Tab reached the background, and closing left focus on body.
  * CSS is class-scoped under `.mset`; mount in place (mount="inline") to preserve appearance.
+ * The page opens these in its full editor, which a Configuration Agent proposal link opens.
  */
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -10,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const llmConfigMocks = vi.hoisted(() => ({
   fetchAdminLlmConfig: vi.fn(),
+  fetchModelConfigurationProposal: vi.fn(),
   saveAdminLlmConfig: vi.fn(),
   validateAdminLlmConfig: vi.fn(),
   verifyDraftProvider: vi.fn(),
@@ -31,7 +33,7 @@ const llmConfigV2Mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/llm-config-v2-api", async (original) => ({ ...await original<typeof import("@/lib/llm-config-v2-api")>(), ...llmConfigV2Mocks }));
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("configuration_proposal=ccd_dialogs"), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 
 import { SettingsModels } from "@/components/settings/models";
 import messagesZh from "@/messages/zh-CN.json";
@@ -62,9 +64,10 @@ afterEach(() => {
 
 const MENU = "qwen 的更多操作";
 
-/** Renders the page and returns the qwen card's row menu trigger (delete lives in that menu). */
+/** Renders the editor a proposal opens and returns the qwen card's row menu trigger (delete lives in that menu). */
 async function renderPage(config: Record<string, unknown> = CONFIG) {
   llmConfigMocks.fetchAdminLlmConfig.mockResolvedValue({ config, version: 2, features: {} });
+  llmConfigMocks.fetchModelConfigurationProposal.mockResolvedValue({ proposal_id: "ccd_dialogs", version: 2, config });
   render(
     <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
       <SettingsModels />
@@ -169,12 +172,7 @@ describe("换向量模型确认框", () => {
 
 describe("连接卡片「⋯」（外观段第四批）", () => {
   it("menu lists edit, delete; edit opens this source's editor", async () => {
-    llmConfigMocks.fetchAdminLlmConfig.mockResolvedValue({ config: CONFIG, version: 2, features: {} });
-    render(
-      <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
-        <SettingsModels />
-      </NextIntlClientProvider>,
-    );
+    await renderPage();
     expect(screen.queryByRole("button", { name: `${m.common.delete} qwen` })).toBeNull();
     const menu = await openRowMenu(MENU);
     expect(menuItemNames(menu)).toEqual([m.common.edit, `${m.common.delete}…`]);
@@ -184,12 +182,7 @@ describe("连接卡片「⋯」（外观段第四批）", () => {
   });
 
   it("delete is a danger item that confirms first; cancel keeps the source, confirm removes it", async () => {
-    llmConfigMocks.fetchAdminLlmConfig.mockResolvedValue({ config: CONFIG, version: 2, features: {} });
-    render(
-      <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
-        <SettingsModels />
-      </NextIntlClientProvider>,
-    );
+    await renderPage();
     await chooseRowAction(MENU, `${m.common.delete}…`, { danger: true });
     const removed = { mock: { calls: [] as unknown[][] } };
     await expectConfirmGate({
@@ -215,8 +208,9 @@ describe("deleting a source used by knowledge-base embeddings", () => {
     await renderPage(configured);
     await openDelete();
     expect(screen.getByText(m.del.embedding_body)).toBeTruthy();
+    const readinessCalls = llmConfigMocks.validateAdminLlmConfig.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: m.common.cancel }));
-    expect(llmConfigMocks.validateAdminLlmConfig).not.toHaveBeenCalled();
+    expect(llmConfigMocks.validateAdminLlmConfig).toHaveBeenCalledTimes(readinessCalls);
     expect(screen.getByRole("button", { name: MENU })).toBeTruthy();
     await openDelete();
     fireEvent.click(screen.getByRole("button", { name: m.del.confirm }));

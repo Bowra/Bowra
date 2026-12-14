@@ -209,7 +209,6 @@ describe("small text boxes grow with the root text size", () => {
     expect(read("styles/kb-management.css")).toContain(".mrow .kb-ftype { width: max(28px, 2.6em); height: max(28px, 2.6em);");
     expect(ruleBody("styles/ui-controls-legacy.css", ".kb-ftype.kb-bundle-ftype")).toContain("height: max(20px, 2.6em);");
     expect(ruleBody("styles/ui-refresh-chrome.css", ":root:root .ui-credit-badge")).toContain("height: max(28px, 1.6em);");
-    expect(ruleBody("app/globals.css", ".v2-topbar-locale")).toContain("height: max(var(--theme-icon-btn, 30px), 1.6em);");
     expect(read("components/knowledge/matrix/matrix.css")).toContain("height: max(var(--control-h-md, 28px), 1.6em);");
     expect(read("styles/kb-upload-modal.css")).toContain(".kb-upload .kb-up-drop { flex-shrink: 0; }");
     expect(read("styles/agent-marketplace.css")).toContain(".am-capability-row { min-height: 52px; flex-shrink: 0;");

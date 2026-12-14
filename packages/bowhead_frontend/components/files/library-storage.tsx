@@ -65,7 +65,7 @@ export function LibraryStorage({ revision }: { revision: number }) {
               level={2}
               id="library-usage"
               title={t("storage_usage")}
-              action={<ButtonLink href={`${fileLibraryListHref("all")}&sort=size`}>{t("view_largest")}</ButtonLink>}
+              action={<ButtonLink href={fileLibraryListHref("all", "size")}>{t("view_largest")}</ButtonLink>}
             />
             {quota && (
               <div className="library-quota" data-testid="files-storage-quota">

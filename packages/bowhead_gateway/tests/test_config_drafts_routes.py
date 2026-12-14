@@ -159,7 +159,11 @@ def test_happy_path_with_scheduled_materializer(client: TestClient, app: FastAPI
     assert payload["form_id"] == "scheduled_job"
     # R3 review P2-6: top-level API contract shaping (AiFillPanel depends on this shape for UI).
     assert set(payload) == {"status", "fields", "field_meta", "issues", "clarification", "secret_redacted", "form_id"}
-    assert set(payload["field_meta"]["name"]) == {"origin", "needs_confirm", "note"}
+    assert set(payload["field_meta"]["name"]) == {"origin", "needs_confirm", "note", "note_code", "note_params"}
+    # The page words the rename note from its code; the note text is the English fallback (English run audit S7).
+    assert payload["field_meta"]["name"]["note_code"] == "name_renamed"
+    assert payload["field_meta"]["name"]["note_params"] == {"name": "旧任务 (2)"}
+    assert payload["field_meta"]["name"]["note"] == "A task with this name already exists; renamed to “旧任务 (2)”."
 
 
 def test_generation_records_usage_attribution(client: TestClient, app: FastAPI) -> None:

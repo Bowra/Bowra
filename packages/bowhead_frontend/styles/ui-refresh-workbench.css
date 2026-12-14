@@ -868,6 +868,19 @@
   opacity: 1;
 }
 
+/* ═══ Composer character count (long-user-input S2): from 8,000 characters, beside Send, in the meta size with tabular
+ * figures; over the 10,000 limit it turns to the error ink and the notice under the input explains the limit ═══ */
+:root:root .composer-v2 .composer-v2__counter {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root:root .composer-v2 .composer-v2__counter[data-over="true"] {
+  color: var(--c-err);
+  font-weight: 600;
+}
+
 /* ═══ Results-area divider: 1px structural line + 9px drag area, handle visible only on hover; 2px accent while dragging ═══
  * SplitPane inline left centers the divider using width 14 (-7px); reduce to 9 here and shift right 2.5px to keep the line in place. */
 :root:root .v2-split-divider {
@@ -1426,6 +1439,108 @@
 :root:root .home-work-skeleton-grid {
   grid-template-columns: minmax(0, 1fr);
 }
+/* Home timeline (FEATURE_HOME_TIMELINE): dated rows, one fact and one button each; 不需要 shows on hover and focus. */
+:root:root .home-timeline {
+  display: grid;
+  gap: 6px;
+}
+:root:root .home-timeline-title {
+  margin: 0 2px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+:root:root .home-timeline-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root:root .home-timeline-item {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 2px;
+  border-top: var(--hairline) solid var(--c-separator);
+}
+:root:root .home-timeline-item:first-child {
+  border-top: 0;
+}
+:root:root .home-timeline-date {
+  padding-top: 2px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+:root:root .home-timeline-body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+:root:root .home-timeline-fact {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+:root:root .home-timeline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+:root:root .home-timeline-dismiss {
+  opacity: 0;
+  transition: opacity var(--dur-fast) linear;
+}
+:root:root .home-timeline-item:hover .home-timeline-dismiss,
+:root:root .home-timeline-item:focus-within .home-timeline-dismiss {
+  opacity: 1;
+}
+@media (hover: none) {
+  :root:root .home-timeline-dismiss {
+    opacity: 1;
+  }
+}
+:root:root .home-timeline-hint {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+/* The last line under the rows (with 动态 on): aligned with the facts, names and 看动态 as links. */
+:root:root .home-timeline-more {
+  margin: 0;
+  padding: 4px 2px 0 78px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+:root:root .home-timeline-more a {
+  color: var(--c-accent-text);
+  text-decoration: none;
+}
+:root:root .home-timeline-more a:hover {
+  text-decoration: underline;
+}
+:root:root .home-timeline-placeholder {
+  height: 64px;
+  border-radius: var(--r-3);
+  background: var(--c-fill-1);
+}
 
 /* ═════════════════════════════════════════════════════════════
  * Batch 4a (workbench behavior): divider keyboard focus, new-content dot, drag-and-drop overlay.
@@ -1907,4 +2022,124 @@
   border-radius: var(--r-2);
   background: var(--c-accent-soft);
   transition: background-color var(--dur-fast) linear;
+}
+/* Local calculations in completed answers. The enclosing chat pane can be narrower than the viewport. */
+:root:root .interactive-answer {
+  container-type: inline-size;
+  min-inline-size: 0;
+  max-inline-size: 46rem;
+  padding: var(--space-4);
+  margin-block: var(--space-3);
+  border: 1px solid var(--c-line-2);
+  border-radius: var(--r-4);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+:root:root .interactive-answer h3 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+:root:root .ia-metrics,
+:root:root .ia-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+}
+:root:root .ia-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+:root:root .ia-metrics {
+  padding: var(--space-3);
+  border-radius: var(--r-3);
+  background: var(--c-surface-2);
+}
+:root:root .ia-metric {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+:root:root .ia-metric strong {
+  color: var(--c-ink);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+:root:root .ia-control,
+:root:root .ia-metric small {
+  font-size: var(--fs-md);
+}
+:root:root .ia-row,
+:root:root .ia-facts,
+:root:root .ia-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+:root:root .ia-row {
+  justify-content: space-between;
+}
+:root:root .ia-row label {
+  flex: 1 1 5rem;
+  min-width: 0;
+}
+:root:root .ia-row .ui-number {
+  max-width: 100%;
+  min-width: 0;
+}
+:root:root .ia-slider {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-h-sm);
+  accent-color: var(--c-accent);
+  margin: var(--space-1) 0 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+:root:root .ia-slider:focus-visible {
+  outline: 2px solid var(--c-focus, var(--c-accent));
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  :root:root .ia-slider {
+    height: var(--control-h-touch);
+  }
+}
+:root:root .ia-facts,
+:root:root .ia-formula,
+:root:root .ia-control small {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  margin-block: var(--space-2);
+}
+:root:root .ia-control small {
+  display: block;
+}
+:root:root .ia-facts b {
+  font-weight: 500;
+  color: var(--c-ink);
+}
+:root:root .interactive-answer .ia-error {
+  font-size: var(--fs-sm);
+  color: var(--c-err);
+}
+:root:root .ia-actions {
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--c-line-2);
+  justify-content: space-between;
+}
+:root:root .ia-live {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

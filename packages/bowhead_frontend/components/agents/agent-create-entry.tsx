@@ -16,7 +16,8 @@ export function AgentCreateEntry() {
   const router = useAppRouter();
   const t = useTranslations("agents_marketplace");
   const session = useAuthSession();
-  const canCreate = Boolean(session.me?.capabilities?.subagent_creator);
+  // Every signed-in user may start an Agent draft; the draft and release APIs check the rest.
+  const canCreate = Boolean(session.me);
   const spaces = useSpaceSelection();
   // Drafts live in a Space, so creation can't open without one. Say so here instead of returning to Home,
   // where the creation panel would silently never open.

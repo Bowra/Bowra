@@ -1,6 +1,5 @@
 "use client";
 
-import { sessionIdFromPath, setSessionPath } from "@/lib/session-path";
 import { exportHiddenSeriesFor } from "@/lib/chart/export-hidden-series";
 import { useCallback, useId, useRef, useSyncExternalStore, useState, useEffect, useLayoutEffect, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -703,17 +702,14 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const [resultsExplorerState, setResultsExplorerState] =
     useState<ResultsHistoryStateV1 | null>(null);
   const resultsCapabilities = useResultsCapabilities();
-  const resultsWorkspaceEnabled = resultsCapabilities.workspace;
   const resultsExplorerRouteSupported = canProjectResultsExplorerRoute(
     resultsCapabilities,
   );
+  // Until the capabilities answer (or after a failure before the first answer), the pane shows that state, and
+  // the lists and navigators that depend on them wait.
   const resultsCapabilityUnresolved = !resultsCapabilities.resolved;
-  const resultsWorkspaceShellEnabled = resultsWorkspaceEnabled
-    || resultsCapabilityUnresolved;
   const resultsArtifactScope = reportOnly ? "report" : "session";
-  const resultsArtifactSessionId = resultsWorkspaceEnabled
-    ? (reportOnly ? reportSessionId : runner.sessionId)
-    : null;
+  const resultsArtifactSessionId = reportOnly ? reportSessionId : runner.sessionId;
   const resultsRecentScope = resultsArtifactSessionId
     ? resultsRecentScopeKey({
         principalId: authSession?.me?.id ?? "anonymous",
@@ -776,7 +772,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     scope: resultsArtifactScope,
     sessionId: resultsArtifactSessionId,
   });
-  const useLegacyResults = resultsWorkspaceEnabled && (
+  const useLegacyResults = !resultsCapabilityUnresolved && (
     !resultsCapabilities.completeList
     || !resultsArtifactSessionId
     || completeResults.fallbackAllowed
@@ -1034,7 +1030,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     return () => document.removeEventListener("click", captureClickSource, true);
   }, []);
   const ensureCurrentResultsNavigation = useCallback(() => {
-    if (!resultsWorkspaceEnabled || !reportSessionId) return null;
+    if (!reportSessionId) return null;
     const expected = {
       sessionId: reportSessionId,
       scope: resultsArtifactScope,
@@ -1049,7 +1045,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       window.location.href,
     );
     return navigation;
-  }, [reportSessionId, resultsArtifactScope, resultsWorkspaceEnabled]);
+  }, [reportSessionId, resultsArtifactScope]);
   const captureResultsOpeningContext = useCallback((
     entryPoint: CanvasFocusDataDetail["entryPoint"],
     reportContext?: CanvasFocusDataDetail["reportContext"],
@@ -1152,33 +1148,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     preserveSourceEntry = false,
   ) => {
     resultsInteractionEpochRef.current += 1;
-    if (!resultsWorkspaceEnabled) {
-      applyResultsRoute(
-        target.type === "artifact"
-          ? {
-              type: "artifact",
-              artifactId: target.artifactId,
-              mode: target.mode ?? "preview",
-              explicit: true,
-              source: "legacy",
-              surface: "viewer",
-            }
-          : target.type === "code"
-            ? {
-                type: "code",
-                explicit: true,
-                source: "legacy",
-                surface: "viewer",
-              }
-            : {
-                type: "report",
-                explicit: true,
-                source: "legacy",
-                surface: "viewer",
-              },
-      );
-      return;
-    }
     const currentNavigation = ensureCurrentResultsNavigation();
     const expected = reportSessionId
       ? { sessionId: reportSessionId, scope: resultsArtifactScope } as const
@@ -1233,7 +1202,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     ensureCurrentResultsNavigation,
     reportSessionId,
     resultsArtifactScope,
-    resultsWorkspaceEnabled,
   ]);
   const clearResultsLocation = useCallback((
     history: "push" | "replace",
@@ -1265,7 +1233,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   }, [isDesktop]);
   const isResultsMobile = useMediaQuery("(max-width: 640px)");
   useLayoutEffect(() => {
-    if (!resultsWorkspaceEnabled) return;
     const element = resultsWorkspaceBodyRef.current;
     if (!element) return;
     const update = () => setResultsPaneWidth(element.getBoundingClientRect().width);
@@ -1274,9 +1241,9 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [resultsWorkspaceEnabled]);
+  }, []);
   const resultsCanPin = Boolean(
-    resultsWorkspaceEnabled
+    !resultsCapabilityUnresolved
     && !resultsCapabilities.scaleNav
     && canPinResultsNavigator(resultsPaneWidth, isResultsMobile),
   );
@@ -1369,9 +1336,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   useEffect(() => {
     const applyLocation = (expectedReportEntryId: string | null = null) => {
       const currentUrl = new URL(window.location.href);
-      const normalizedUrl = resultsWorkspaceEnabled
-        ? normalizeCanonicalResultsUrl(currentUrl)
-        : currentUrl;
+      const normalizedUrl = normalizeCanonicalResultsUrl(currentUrl);
       // The pane has no list+detail: an old `results=all&result=<x>` link opens the viewer for <x>.
       if (
         resultsListPane
@@ -1394,12 +1359,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       let explorer = expected && resultsExplorerRouteSupported && listRoute
         ? readResultsExplorerState(window.history.state, expected)
         : null;
-      if (resultsWorkspaceEnabled && expected && !navigation) {
+      if (expected && !navigation) {
         navigation = createResultsNavigationState(expected);
       }
       if (
-        resultsWorkspaceEnabled
-        && expected
+        expected
         && resultsExplorerRouteSupported
         && listRoute
         && !explorer
@@ -1443,10 +1407,10 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       }
       if (
         normalizedUrl.toString() !== currentUrl.toString()
-        || (resultsWorkspaceEnabled && expected)
+        || expected
       ) {
         window.history.replaceState(
-          withoutNextRouterHistoryMarkers(resultsWorkspaceEnabled && expected
+          withoutNextRouterHistoryMarkers(expected
             ? withResultsHistoryState(
                 window.history.state,
                 navigation,
@@ -1467,9 +1431,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       const departingContext = resultsOpeningContextRef.current;
       const expectedReportEntryId = pendingReportHistoryEntryRef.current;
       pendingReportHistoryEntryRef.current = null;
-      const poppedUrl = resultsWorkspaceEnabled
-        ? normalizeCanonicalResultsUrl(new URL(window.location.href))
-        : new URL(window.location.href);
+      const poppedUrl = normalizeCanonicalResultsUrl(new URL(window.location.href));
       const expected = reportSessionId
         ? { sessionId: reportSessionId, scope: resultsArtifactScope } as const
         : null;
@@ -1504,7 +1466,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     resultsArtifactScope,
     resultsExplorerRouteSupported,
     resultsListPane,
-    resultsWorkspaceEnabled,
   ]);
   useLayoutEffect(() => {
     const pending = pendingResultsSourceRestoreRef.current;
@@ -1782,33 +1743,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       applyResultsRoute(parseResultsRoute(nextUrl.searchParams));
     }
   }, [applyResultsRoute, clearResultsLocation, reportSessionId]);
-  useEffect(() => {
-    if (resultsWorkspaceShellEnabled) return;
-    const url = new URL(window.location.href);
-    // Replace only a session already in the URL; do not add one to a clean URL (the session path belongs to page synchronization, see results-workspace-route).
-    if (reportSessionId && sessionIdFromPath(url.pathname)) setSessionPath(url, reportSessionId);
-    if (selectedTab === "report") {
-      url.searchParams.delete("tab");
-      url.searchParams.delete("focus");
-    } else {
-      url.searchParams.set("tab", selectedTab);
-      if (selectedTab === "data" && dataFocusArtifactId) {
-        url.searchParams.set("focus", dataFocusArtifactId);
-      } else {
-        url.searchParams.delete("focus");
-      }
-    }
-    window.history.replaceState(
-      withoutNextRouterHistoryMarkers(withoutResultsHistoryState(window.history.state)),
-      "",
-      url.toString(),
-    );
-  }, [
-    dataFocusArtifactId,
-    reportSessionId,
-    resultsWorkspaceShellEnabled,
-    selectedTab,
-  ]);
   // Sprint chat-v4-streaming Wave 4 — composer prefill on HITLPickerCard
   // dismiss ("换个问法"). Setting non-empty triggers V2Composer's useEffect to
   // overwrite its input field. Parent clears after one cycle to avoid sticky
@@ -1889,6 +1823,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     reportReadonly: resultsT("report_readonly_meta"),
     codeRunning: resultsT("running"),
     codeTitle: resultsT("code"),
+    reportTitle: resultsT("report"),
     codeLastRun: resultsT("last_run"),
     sourceUpload: resultsT("source_upload"),
     sourceEdited: resultsT("source_edited"),
@@ -2163,7 +2098,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   }, [navigateToResult, refreshWorkspaceArtifacts]);
   const refreshedDocumentReceipt = useRef<string | null>(null);
   useEffect(() => {
-    if (!documentResultsRefresh || !resultsWorkspaceEnabled || reportOnly) return;
+    if (!documentResultsRefresh || reportOnly) return;
     const { scope, revision } = documentResultsRefresh;
     if (scope.sessionId !== resultsArtifactSessionId || scope.userId !== authSession?.me?.id
       || scope.teamId !== authSession.me.team_id || scope.authSessionGeneration !== authSession.me.auth_session_generation) return;
@@ -2174,7 +2109,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     refreshedDocumentReceipt.current = identity;
     // Canonical published files retain their original Turn/source association. Refresh never selects them.
     void refreshWorkspaceArtifacts("document-published");
-  }, [documentResultsRefresh, resultsWorkspaceEnabled, reportOnly, resultsArtifactSessionId,
+  }, [documentResultsRefresh, reportOnly, resultsArtifactSessionId,
     authSession?.me?.id, authSession?.me?.team_id, authSession?.me?.auth_session_generation, draftPersistenceScope, refreshWorkspaceArtifacts]);
   const hasBrowsableResources = resultItems.length > 0;
   // Discovery offers an entry; only real content or an explicit user action opens Results. Chat running state R2.6:
@@ -2205,42 +2140,40 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     reportReturnFocusRef.current = null;
     pendingReportReturnRef.current = false;
     pendingReportReturnFocusRef.current = null;
-    if (resultsWorkspaceEnabled) {
-      // Closing leaves Results entirely: the URL and history state lose the Results location (the list
-      // included), so reopening and reloading do not bring back what was closed. The object being read is
-      // remembered for this conversation and reopens with the pane; the list is not.
-      const currentUrl = new URL(window.location.href);
-      const route = parseResultsRoute(currentUrl.searchParams);
-      lastClosedResultRef.current = reportSessionId && route.explicit
-        ? closedResultTarget(route, reportSessionId)
-        : null;
-      if (route.explicit) {
-        const nextUrl = clearResultsRoute(currentUrl, reportSessionId);
-        window.history.replaceState(
-          withoutNextRouterHistoryMarkers(withoutResultsHistoryState(window.history.state)),
-          "",
-          nextUrl.toString(),
-        );
-        setResultsExplorerState(null);
-        applyResultsRoute(parseResultsRoute(nextUrl.searchParams));
-        // Closing is not un-opening: the strip stays as it was before the Results location was cleared.
-        setResultsOpenedByUser(resultsOpenedByUser);
-      }
+    // Closing leaves Results entirely: the URL and history state lose the Results location (the list
+    // included), so reopening and reloading do not bring back what was closed. The object being read is
+    // remembered for this conversation and reopens with the pane; the list is not.
+    const currentUrl = new URL(window.location.href);
+    const route = parseResultsRoute(currentUrl.searchParams);
+    lastClosedResultRef.current = reportSessionId && route.explicit
+      ? closedResultTarget(route, reportSessionId)
+      : null;
+    if (route.explicit) {
+      const nextUrl = clearResultsRoute(currentUrl, reportSessionId);
+      window.history.replaceState(
+        withoutNextRouterHistoryMarkers(withoutResultsHistoryState(window.history.state)),
+        "",
+        nextUrl.toString(),
+      );
+      setResultsExplorerState(null);
+      applyResultsRoute(parseResultsRoute(nextUrl.searchParams));
+      // Closing is not un-opening: the strip stays as it was before the Results location was cleared.
+      setResultsOpenedByUser(resultsOpenedByUser);
     }
     setPanelMode("chat");
-  }, [runner.running, onCanvasInteraction, resultsWorkspaceEnabled, reportSessionId, applyResultsRoute, resultsOpenedByUser]);
+  }, [runner.running, onCanvasInteraction, reportSessionId, applyResultsRoute, resultsOpenedByUser]);
   const reopenResultsPane = useCallback(() => {
     resultsInteractionEpochRef.current += 1;
     writeResultsOpen(resultsOpenSessionRef.current, "open");
     setResultsOpenedByUser(true);
     const remembered = lastClosedResultRef.current;
     lastClosedResultRef.current = null;
-    if (resultsWorkspaceEnabled && remembered && remembered.sessionId === reportSessionId) {
+    if (remembered && remembered.sessionId === reportSessionId) {
       navigateToResult(remembered.target, "replace");
     }
     setPanelMode("split");
-    if (resultsWorkspaceEnabled) trackResultsWorkspace({ action: "pane_opened", entryPoint: "header" });
-  }, [navigateToResult, reportSessionId, resultsWorkspaceEnabled]);
+    trackResultsWorkspace({ action: "pane_opened", entryPoint: "header" });
+  }, [navigateToResult, reportSessionId]);
   // Workbench Spec §10: new results while results are hidden show a dot on the mobile `成果` switch and desktop restore strip;
   // clear after viewing (opening results / switching to `成果`).
   // Chat running state R2.6: the strip counts new results the way Results lists them, the report as one item.
@@ -2323,7 +2256,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const maximizeShortcut = backslashKey
     ? resultsMaximizeShortcutLabel(shortcutPlatform, backslashKey)
     : `${resultsMaximizeShortcutLabel(shortcutPlatform)}${t("max_shortcut_us_key_note")}`;
-  const resultsChooserAvailable = !hasCanvas && !reportOnly && Boolean(resultsWorkspaceEnabled || canvasObjectList);
+  const resultsChooserAvailable = !hasCanvas && !reportOnly;
   const resultsChooserSelected = resultsChooserAvailable && selectedTab === "report" && !resultsRouteUnavailable && resultsSurface === "viewer";
   const resultsSelection: ResultsSelection =
     resultsRouteUnavailable || (resultsChooserAvailable && selectedTab === "report")
@@ -2480,7 +2413,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     if (isDesktop) setPanelMode((mode) => (mode === "canvas" ? "split" : mode));
   }, [commentsT, isDesktop]);
   // 「把没改的放回输入框」 on a result card (office comments §11.4): the comments go on the file's chip, then the Composer.
-  const commentSessionId = !readOnly && !reportOnly && resultsWorkspaceEnabled ? runner.sessionId : null;
+  const commentSessionId = !readOnly && !reportOnly ? runner.sessionId : null;
   const commentResultsHost = useMemo(() => (commentSessionId ? {
     sessionId: commentSessionId,
     putBack: (file: AttachmentRef, batch: PresentationComments | DocumentComments) => {
@@ -2614,7 +2547,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const exportBusy = exportCtl.busy || exportPreparing;
 
   useEffect(() => {
-    if (!resultsWorkspaceEnabled) return;
     const refreshOnFocus = () => {
       void refreshWorkspaceArtifacts("window-focus");
       void refreshExportVersions();
@@ -2631,7 +2563,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   }, [
     refreshExportVersions,
     refreshWorkspaceArtifacts,
-    resultsWorkspaceEnabled,
   ]);
 
   useEffect(() => {
@@ -2659,8 +2590,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   useEffect(() => {
     const completedJob = exportCtl.state.job;
     if (
-      !resultsWorkspaceEnabled
-      || completedJob?.status !== "done"
+      completedJob?.status !== "done"
       || refreshedExportJobRef.current === completedJob.jobId
     ) return;
     refreshedExportJobRef.current = completedJob.jobId;
@@ -2670,13 +2600,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     exportCtl.state.job,
     refreshExportVersions,
     refreshWorkspaceArtifacts,
-    resultsWorkspaceEnabled,
   ]);
 
   useEffect(() => {
     const wasRunning = previousRunnerRunningRef.current;
     previousRunnerRunningRef.current = runner.running;
-    if (!resultsWorkspaceEnabled) return;
 
     const startsNewTurn = runner.running && (
       !wasRunning || baselineTurnIdRef.current !== runner.turnId
@@ -2742,7 +2670,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     refreshWorkspaceArtifacts,
     runner.finalPayload,
     resultsArtifactSessionId,
-    resultsWorkspaceEnabled,
     runner.running,
     runner.turnId,
   ]);
@@ -3022,11 +2949,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       setResultsOpenedByUser(true);
       if (resultsCapabilities.scaleNav && reportSessionId) browseAllResults("", { turn_id: turnId });
       setPanelMode((mode) => (isDesktop ? (mode === "chat" ? "split" : mode) : "canvas"));
-      if (resultsWorkspaceEnabled) trackResultsWorkspace({ action: "pane_opened", entryPoint: "chat" });
+      trackResultsWorkspace({ action: "pane_opened", entryPoint: "chat" });
     };
     window.addEventListener(RESULTS_TURN_FILES_EVENT, onTurnFiles);
     return () => window.removeEventListener(RESULTS_TURN_FILES_EVENT, onTurnFiles);
-  }, [browseAllResults, isDesktop, reportSessionId, resultsCapabilities.scaleNav, resultsWorkspaceEnabled]);
+  }, [browseAllResults, isDesktop, reportSessionId, resultsCapabilities.scaleNav]);
   const replaceResultsExplorerState = useCallback((
     update: (current: ResultsHistoryStateV1) => ResultsHistoryStateV1,
   ): ResultsHistoryStateV1 | null => {
@@ -3259,7 +3186,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     hasResultsPane
     || Boolean(canvasObjectOpener)
     || Boolean(creationPanel)
-    || (resultsWorkspaceEnabled && hasBrowsableResources)
+    || hasBrowsableResources
   ) ? (
     <div className="v2-ws-mobile-tabs">
       {/* layout-redesign P4: v10 mobile.jsx Segmented — surface-2 pill, icons
@@ -3279,8 +3206,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           setPanelMode("canvas");
           if (
             !creationPanelOpen
-            &&
-            resultsWorkspaceEnabled
+            && !resultsCapabilityUnresolved
             && !resultsCapabilities.scaleNav
             && isResultsMobile
             && !(selectedTab === "data" && dataFocusArtifactId)
@@ -3595,13 +3521,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const reportPhoneBar = reportPhoneReading
     && hasCanvas
     && !canvasObjectOpener
-    && resultsWorkspaceShellEnabled
     && selectedTab === "report"
     && !resultsCapabilityUnresolved
     && resultsSurface === "viewer"
     && !resultsMobileListOpen;
-  const reportUnifiedBar = resultsWorkspaceEnabled
-    && hasCanvas
+  const reportUnifiedBar = hasCanvas
     && !canvasObjectOpener
     && selectedTab === "report"
     && resultsSurface === "viewer"
@@ -3717,7 +3641,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
               {withConfirmEllipsis(t("hdr_share"))}
             </WorkbenchMenuItem>
           ) : null}
-          {!reportEditing && (resultsWorkspaceEnabled || reportPhoneReading) ? (
+          {!reportEditing ? (
             <WorkbenchMenuItem onSelect={() => reportViewRef.current?.openHistory()}>
               {t("history")}
             </WorkbenchMenuItem>
@@ -3802,12 +3726,12 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const reportWritingHint = exportBlockedByWriting ? (
     <p id={reportWritingHintId} className="results-report-writing-hint">{t("export_writing_hint")}</p>
   ) : null;
-  const reportSurface = !hasCanvas && !reportOnly && (resultsWorkspaceEnabled || canvasObjectList) ? (
+  const reportSurface = !hasCanvas && !reportOnly ? (
     <section className={resultsNavigatorStyles.landing} aria-label={resultsT("choose_result_title")}>
       <h2>{resultsT("choose_result_title")}</h2>
       <p className={resultsNavigatorStyles.hint}>{resultsT("choose_result_hint")}</p>
       {canvasObjectList}
-      {resultsWorkspaceEnabled && !resultsNavigatorPinned && !resultsMobileListOpen ? <ResultsNavigator
+      {!resultsNavigatorPinned && !resultsMobileListOpen ? <ResultsNavigator
         items={resultsNavigatorItems}
         open
         query={resultsNavigatorQuery}
@@ -3827,7 +3751,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     </div>
   ) : (
     <>
-      {resultsWorkspaceEnabled && !reportUnifiedBar ? (
+      {!reportUnifiedBar ? (
         <div
           className="results-report-object-toolbar"
           aria-label={resultsT("report_actions")}
@@ -3863,7 +3787,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       <ReportView
         ref={reportViewRef}
         readingWidth={wideReportReading ? "wide" : "standard"}
-        presentation={resultsWorkspaceEnabled ? "results-reading" : "canvas"}
+        presentation="results-reading"
         sections={reportSections}
         exportSections={exportVisibleSections}
         sourceRefs={canvas.sourceRefs}
@@ -3878,10 +3802,10 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           && canvas.status !== "streaming"
           && canvas.status !== "outline"
         }
-        hideHistoryControl={resultsWorkspaceEnabled && !reportOnly}
-        sourceLinkageHost={resultsWorkspaceEnabled ? reportSourceLinkageHost : undefined}
-        editControlsHost={resultsWorkspaceEnabled ? reportEditControlsHost : undefined}
-        statusHost={resultsWorkspaceEnabled ? reportStatusHost : undefined}
+        hideHistoryControl={!reportOnly}
+        sourceLinkageHost={reportSourceLinkageHost}
+        editControlsHost={reportEditControlsHost}
+        statusHost={reportStatusHost}
         turnTerminalStatus={runner.terminalStatus ?? null}
         turnTerminalTurnId={runner.turnId ?? null}
         turnReportSectionsSaved={runner.reportSectionsSaved ?? null}
@@ -3955,8 +3879,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const missingBackAction = activeSourceReturn
     ? { label: activeSourceReturn.label, onSelect: returnToOpeningSource }
     : { label: resultsT("back_to_results"), onSelect: openResultsList };
-  const compactArtifact = resultsWorkspaceEnabled
-    && isResultsMobile
+  const compactArtifact = isResultsMobile
     && !reportOnly
     && !canvasObjectOpener
     && selectedTab === "data"
@@ -4085,7 +4008,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       )}
     </div>
   );
-  const resultsHeadContext = resultsListPane ? resultsListPaneHeadContext : resultsWorkspaceShellEnabled ? (
+  const resultsHeadContext = resultsListPane ? resultsListPaneHeadContext : (
     <div className="results-head-context">
       <button
         ref={(node) => {
@@ -4187,15 +4110,15 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
         />
       ) : null}
     </div>
-  ) : null;
+  );
   const dataSurface = (
     <DataTabFiles
       sessionId={reportOnly ? reportSessionId : runner.sessionId}
       scope={reportOnly ? "report" : "session"}
       focusArtifactId={dataFocusArtifactId}
-      viewerMode={resultsWorkspaceEnabled ? artifactViewerMode : undefined}
+      viewerMode={artifactViewerMode}
       onViewerModeChange={
-        resultsWorkspaceEnabled && dataFocusArtifactId
+        dataFocusArtifactId
           ? (mode, history = "push") => {
               trackResultsWorkspace({
                 action: "viewer_mode_changed",
@@ -4216,35 +4139,9 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             }
           : undefined
       }
-      onFocusedArtifactChange={resultsWorkspaceEnabled ? undefined : (artifactId) => {
-        resultsInteractionEpochRef.current += 1;
-        if (artifactId) {
-          if (resultsWorkspaceEnabled) {
-            navigateToResult({
-              type: "artifact",
-              artifactId,
-              mode: "preview",
-            });
-          } else {
-            setDataFocusArtifactId(artifactId);
-          }
-        } else if (resultsWorkspaceEnabled) {
-          if (hasCanvas) navigateToResult({ type: "report" });
-          else {
-            clearResultsLocation("push");
-            setDataFocusArtifactId(null);
-            setArtifactViewerMode("preview");
-            setResultsRouteUnavailable(false);
-            setResultsOpenedByUser(true);
-            setResultsNavigatorOpen(true);
-          }
-        } else {
-          setDataFocusArtifactId(null);
-        }
-      }}
-      viewerOnly={resultsWorkspaceEnabled && Boolean(dataFocusArtifactId)}
-      artifactItems={resultsWorkspaceEnabled ? viewerArtifactItems : undefined}
-      artifactItemsError={resultsWorkspaceEnabled ? viewerArtifactError : undefined}
+      viewerOnly={Boolean(dataFocusArtifactId)}
+      artifactItems={viewerArtifactItems}
+      artifactItemsError={viewerArtifactError}
       headerHost={resultsFileHeaderShown ? resultsFileHeaderHost : undefined}
       compactToolbar={compactArtifact ? {
         title: resultsHeadContext,
@@ -4284,8 +4181,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           : undefined}
       onOpenFailed={recordResultOpenFailure}
       focusedMissing={focusedMissing}
-      missingBackAction={resultsWorkspaceEnabled ? missingBackAction : null}
-      presentationEdit={!readOnly && !reportOnly && runner.sessionId && resultsWorkspaceEnabled ? {
+      missingBackAction={missingBackAction}
+      presentationEdit={!readOnly && !reportOnly && runner.sessionId ? {
         agentRunning: Boolean(runner.running),
         onSaved: prefetchSavedPresentation,
         onOpenVersion: openEditedPresentation,
@@ -4300,7 +4197,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     <CodeTab
       sections={canvas.sections}
       executionSteps={pythonExecutionSteps}
-      legacyPyCells={resultsWorkspaceEnabled ? undefined : canvas.pyCells}
     />
   );
   const resultsWorkspaceViewer = (
@@ -4352,12 +4248,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     </>
   );
   const resultsViewerBodyClass = clsx("v2-ws-right-body", {
-    "results-body--report": resultsWorkspaceShellEnabled && selectedTab === "report",
-    "results-body--artifact": resultsWorkspaceShellEnabled && selectedTab === "data",
-    "results-body--code": resultsWorkspaceShellEnabled && selectedTab === "sql",
+    "results-body--report": selectedTab === "report",
+    "results-body--artifact": selectedTab === "data",
+    "results-body--code": selectedTab === "sql",
     "results-mobile-detail-hidden": (
-      resultsWorkspaceShellEnabled
-      && !resultsCapabilities.scaleNav
+      !resultsCapabilities.scaleNav
       && isResultsMobile
       && resultsMobileListOpen
     ),
@@ -4378,19 +4273,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             the redesigned pane nests it inside the viewer stack (results toolbar design §3.2). */}
         {compactArtifact || reportPhoneBar ? null : <div ref={setResultsHead} className={clsx("v2-ws-right-head", { "results-report-object-toolbar results-report-unified-toolbar": reportUnifiedBar })}>
           {canvasObjectOpener ? <span ref={documentOpenerRef}>{canvasObjectOpener}</span> : null}
-          {resultsWorkspaceShellEnabled ? (
-            resultsHeadContext
-           ) : (
-             <Tabs value={selectedTab} onValueChange={setTab}>
-               <TabList appearance="segmented" className="tabs" aria-label={t("tabs_aria")}>
-                 <UiTab value="report" className={clsx("tab", { active: selectedTab === "report" })}>{t("tab_report")}</UiTab>
-                 <UiTab value="data" className={clsx("tab", { active: selectedTab === "data" })}>{t("tab_data")}</UiTab>
-                 {!reportOnly ? (
-                   <UiTab value="sql" className={clsx("tab", { active: selectedTab === "sql" })}>{t("tab_code")}</UiTab>
-                 ) : null}
-               </TabList>
-             </Tabs>
-           )}
+          {resultsHeadContext}
           {resultsFileHeaderShown ? <ResultsFileHeaderHost hostRef={setResultsFileHeaderHost} /> : null}
           {reportUnifiedBar ? <>{reportSourceSummary}{reportDocumentActions}</> : null}
           <div className="r-actions">
@@ -4398,7 +4281,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             {/* followup-context-deck #7: always render export, disabled/grayed without a canvas;
                 commit 79a54412 (layout v10) wrapped it in {canvas.canvasId ? ...:null}, making
                 the button disappear with an empty canvasId (originally disabled/grayed). Restore disabled-not-hidden. */}
-            {!resultsWorkspaceShellEnabled ? reportExportAction : null}
             {/* Fullscreen — maximize / restore. Feishu 07.06 #26 review[8]: shared read-only reports
                 have no conversation to return to, so omit fullscreen-exit / return-to-conversation controls
                 (otherwise clicking exits fullscreen canvas into a broken split/chat layout). */}
@@ -4421,14 +4303,10 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             {isDesktop && !reportOnly ? (
               <IconButton
                 onClick={closeResultsPane}
-                label={resultsWorkspaceShellEnabled
-                  ? resultsT("close_to_chat")
-                  : t("hdr_close_to_chat_aria")}
+                label={resultsT("close_to_chat")}
                 icon={<X size={15} />}
               />
             ) : null}
-            {/* More — history (RevisionRail) / clear / delete; handlers verbatim. */}
-            {!resultsWorkspaceShellEnabled ? reportMoreAction : null}
           </div>
           {reportUnifiedBar ? reportWritingHint : null}
           {/* click-away: closes whichever header menu is open */}
@@ -4460,8 +4338,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           returnFocusRef={artifactHistoryTriggerRef.current ? artifactHistoryTriggerRef : exportButtonRef}
         />
         <div ref={resultsWorkspaceBodyRef} className="results-workspace-body">
-        {resultsWorkspaceEnabled
-        && !resultsCapabilities.scaleNav
+        {!resultsCapabilities.scaleNav
         && resultsNavigatorPinned ? (
           <ResultsNavigator
             items={resultsNavigatorItems}
@@ -4483,8 +4360,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
               : retryResultArtifacts}
           />
         ) : null}
-        {resultsWorkspaceEnabled
-        && !resultsCapabilities.scaleNav
+        {!resultsCapabilities.scaleNav
         && isResultsMobile
         && resultsMobileListOpen ? (
           <ResultsNavigator
@@ -4584,8 +4460,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           <div
             className={resultsViewerBodyClass}
             aria-hidden={
-              resultsWorkspaceEnabled
-              && !resultsCapabilities.scaleNav
+              !resultsCapabilities.scaleNav
               && isResultsMobile
               && resultsMobileListOpen
                 ? true
@@ -4594,19 +4469,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             ref={reportBodyRef}
             onScroll={(event) => onResultsViewerScroll(event.currentTarget)}
           >
-            {resultsWorkspaceEnabled
-              ? resultsWorkspaceViewer
-              : resultsRouteUnavailable
-                ? (
-                    <div className="v2-empty" role="alert">
-                      <p>{resultsT("missing_object")}</p>
-                    </div>
-                  )
-                : selectedTab === "report"
-                  ? reportSurface
-                  : selectedTab === "data"
-                    ? dataSurface
-                    : codeSurface}
+            {resultsWorkspaceViewer}
           </div>
         )}
         </div>
@@ -4665,7 +4528,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
         onReopen={reopenResultsPane}
         soloCanvas={reportOnly}
         canvasLabel={canvasPaneLabel}
-        showCanvasReopen={Boolean(canvasObjectOpener) || Boolean(creationPanel) || (hasRightPane && (!resultsWorkspaceEnabled || hasBrowsableResources))}
+        showCanvasReopen={Boolean(canvasObjectOpener) || Boolean(creationPanel) || (hasRightPane && (resultsCapabilityUnresolved || hasBrowsableResources))}
         canvasHasNew={resultsHasNew}
         canvasNewCount={resultsNewCount}
         canvasReopenAside={resultsBubblePayload !== null && !resultsPaneVisible ? (
@@ -4785,14 +4648,13 @@ function isWorkbenchCodeSection(section: WorkbenchSection): section is Workbench
 }
 
 function CodeTab({
-  sections, executionSteps, legacyPyCells,
+  sections, executionSteps,
 }: {
   sections: CanvasState["sections"];
   executionSteps?: PythonExecutionStep[];
-  legacyPyCells?: CanvasState["pyCells"];
 }) {
   const t = useTranslations("canvas");
-  const runs = projectCodeRuns({ sections, executionSteps, legacyPyCells });
+  const runs = projectCodeRuns({ sections, executionSteps });
   if (runs.length === 0) {
     return <div className="v2-empty"><p>{t("sql_empty")}</p></div>;
   }

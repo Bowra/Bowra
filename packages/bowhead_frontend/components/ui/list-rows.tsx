@@ -36,6 +36,20 @@ export function ListRows({
   );
 }
 
+/** Preserve a distinguishing suffix (edition, extension or region) on a single line.
+ * A flexible start keeps the full text in the DOM even when the middle is clipped.
+ */
+export function ListRowLabel({ text, keepEnd = 8 }: { text: string; keepEnd?: number }) {
+  const characters = Array.from(text);
+  if (characters.length <= keepEnd) return <span className="ui-list-row-label" title={text}>{text}</span>;
+  return (
+    <span className="ui-list-row-label" title={text}>
+      <span>{characters.slice(0, -keepEnd).join("")}</span>
+      <span>{characters.slice(-keepEnd).join("")}</span>
+    </span>
+  );
+}
+
 export function ListRow({
   title,
   subtitle,

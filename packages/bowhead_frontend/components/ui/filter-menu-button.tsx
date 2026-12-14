@@ -14,7 +14,8 @@
  * button's accessible name is always the fixed label plus the value; a leading `icon` stands in for the visible label.
  */
 
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode, type Ref } from "react";
+import { useMergeRefs } from "@floating-ui/react";
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -48,6 +49,8 @@ export interface FilterMenuAction {
 }
 
 interface FilterMenuButtonBase {
+  /** Restore focus here when an applied filter is removed elsewhere. */
+  triggerRef?: Ref<HTMLButtonElement>;
   /** Localized "Label: {value}" message, e.g. `(value) => t("filter_category", { value })`. */
   format: (value: string) => string;
   /**
@@ -238,6 +241,8 @@ export function FilterMenuButton<T extends string>(props: FilterMenuButtonProps<
     },
   });
 
+  const reference = useMergeRefs<HTMLButtonElement>([menu.refs.setReference, props.triggerRef]);
+
   // The value on the button; a `multiple` or `groups` menu without one shows the fixed label alone.
   let valueText: string | null;
   if (single) valueText = single.options[selectedIndex ?? 0]?.label ?? "";
@@ -309,7 +314,7 @@ export function FilterMenuButton<T extends string>(props: FilterMenuButtonProps<
     <>
       <button
         type="button"
-        ref={menu.refs.setReference}
+        ref={reference}
         className={["ui-filter-menu-button", className].filter(Boolean).join(" ")}
         data-active={active ? "true" : undefined}
         data-testid={testId}

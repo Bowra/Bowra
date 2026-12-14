@@ -34,7 +34,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from bowhead_router.errors import provider_failure_kind
-from bowhead_router.request_record import request_trace_call
+from bowhead_router.request_record import request_purpose, request_trace_call, selected_request_id
 from bowhead_router.retry import RetryNotice, attempt_fits, retry_observer_scope
 from bowhead_router.runtime_notes import (
     FINAL_REPLY_REVIEW_NOTE_NAME,
@@ -49,6 +49,7 @@ from bowhead_router.types import TokenUsage
 from bowhead_skill.export_naming import export_filename, report_title_from_sections
 from bowhead_skill.sandbox_call_shape import FLAT_SANDBOX_TOOL, SANDBOX_SCRIPT, SANDBOX_SKILL_NAME, SKILL_INVOKE_TOOL, sandbox_entry_for
 
+from bowhead_core import trace_capture
 from bowhead_core.agent_behavior_contract import AgentBehaviorDescriptor
 from bowhead_core.agent_behavior_flags import agent_behavior_m3_enabled
 from bowhead_core.agent_collaboration import CollaborationUnavailable
@@ -142,11 +143,14 @@ from bowhead_core.published_diagnostics import (
 from bowhead_core.reference_read_question import ReferenceReadQuestion
 from bowhead_core.sandbox_inputs_normalize import settle_skill_invoke_calls
 from bowhead_core.scrub import scrub as _scrub  # ④f: scrub cred shapes from exception text
+from bowhead_core.step_facts import bi_query_result_rows, bi_query_single_value
 from bowhead_core.step_facts import input_facts as step_input_facts
 from bowhead_core.step_facts import output_facts as step_output_facts
+from bowhead_core.step_facts import query_rows as step_query_rows
 from bowhead_core.subagent_resume import ResumeGrant
 from bowhead_core.terminal_effect_contract import TOOL_EFFECT_NONE
 from bowhead_core.text_tool_call_salvage import apply_text_tool_call_salvage
+from bowhead_core.tool_action_trace import ToolActionTrace, record_tool_stop, tool_action_trace
 from bowhead_core.tool_category import is_canvas_add_tool, is_canvas_tool
 from bowhead_core.tool_delivery_review import DeliveryReviewRefusal
 from bowhead_core.tool_name_canon import canonicalize_tool_calls, canonicalize_tool_refs
@@ -2492,18 +2496,19 @@ sandbox access. If neither entry is permitted, report the computation gap and
 continue from verified results using the existing completion contract.
 
 运行 Python 用 `python_exec`（**扁平入口，首选**）：`code` 是顶层参数，
-`{"code":"<python>","intent":"这次在算什么","inputs":{},"timeout_sec":30,"purpose":"analysis","deliverable_outputs":[]}`。
+`{"code":"<python>","intent":"<这次在算什么，用回答的语言写>","inputs":{},"timeout_sec":30,"purpose":"analysis","deliverable_outputs":[]}`。
 别把长代码再包进嵌套对象里的字符串——那正是流式传输中被截断写坏的形状。
 
 **每次都写 `intent`**：一句话说明**这次**在算什么，它会作为「数据来源」里这条引用的
-文案直接给用户看，所以写给人看、别写代码（「各省营业额排名与 z 值」，不是
+文案直接给用户看，所以写给人看、别写代码，用回答的语言写（「各省营业额排名与 z 值」/
+"Revenue rank by province with z-scores"，不是
 `df = pd.read_csv(...)`）。同一轮跑多次就**分别写各自算的那件事**——文案相同的两条
 引用在报告里读起来就是渲重了。
 
 下面这条嵌套写法仍然有效（旧提示词教的就是它），拿不准两条都能跑：
 `python_sandbox` is an authoring capability, not a directly callable tool. To run
 Python, call `skill_invoke` with exactly:
-`{"name":"python_sandbox","script":"runner.py","input":{"code":"<python>","intent":"这次在算什么","inputs":{},"timeout_sec":30,"purpose":"analysis","deliverable_outputs":[]}}`.
+`{"name":"python_sandbox","script":"runner.py","input":{"code":"<python>","intent":"<这次在算什么，用回答的语言写>","inputs":{},"timeout_sec":30,"purpose":"analysis","deliverable_outputs":[]}}`.
 Always use `runner.py` with non-empty `input.code`; never use `compute.py`,
 or `dirty_table.py` as the `script` value, and never omit `input.code`.
 Set `input.purpose="deliverable"` only when the user explicitly asked for the
@@ -3193,7 +3198,7 @@ class SubagentRunner:
         from bowhead_core.context_history import run_context_lead
 
         async with permit if permit is not None and not permit.acquired else contextlib.nullcontext():
-            with request_change_scope():
+            with request_change_scope(trace_observations=trace_capture.enabled()):
                 return await _controlled_execution(
                     run_context_lead(
                         parent_ctx,
@@ -3743,6 +3748,9 @@ class SubagentRunner:
             and not forced_tool_calls
             and getattr(parent_ctx, "_reference_runtime", None) is None
         )
+        parent_ctx.interactive_answer_entry = parent_ctx.answer_card_entry and getattr(parent_ctx, "interactive_answer_entry", False)
+        if not parent_ctx.interactive_answer_entry:
+            _run_tool_deny = _run_tool_deny | {answer_cards.INTERACTIVE_TOOL}
         if not parent_ctx.answer_card_entry:
             _run_tool_deny = _run_tool_deny | {answer_cards.TOOL}
         from bowhead_core.result_materials import recovery_enabled
@@ -4096,6 +4104,7 @@ class SubagentRunner:
                 tool_schema_digests,
             )
 
+            filtered_schemas = answer_cards.resume_interactive_schema(filtered_schemas, ordinary_checkpoint.tool_schema_digests)
             _exact_refusals = tuple(
                 name
                 for name, refused in (
@@ -5365,7 +5374,10 @@ class SubagentRunner:
                         invocation_execution_id=exact_binding.execution_id if exact_binding is not None else None,
                         invocation_subagent_id=subagent_id,
                     )
-                    with runtime_control.owned() if runtime_control is not None else contextlib.nullcontext():
+                    with (
+                        runtime_control.owned() if runtime_control is not None else contextlib.nullcontext(),
+                        request_purpose("wrap_up"),
+                    ):
                         _wrap_resp = await asyncio.wait_for(
                             self.router.invoke(profile.llm_agent_type, _wrap_req, profile=profile_name, user_pref=user_pref),
                             timeout=_wrap_budget,
@@ -6298,6 +6310,11 @@ class SubagentRunner:
                                     parent_agent_id=subagent_id if profile_name != "lead" else None,
                                     payload={
                                         "trace_call_id": _trace_call_id,
+                                        **(
+                                            {"agent_execution_id": exact_binding.execution_id, "agent_revision_id": exact_binding.revision_ref}
+                                            if exact_binding is not None
+                                            else {}
+                                        ),
                                         "started_at": _llm_call_started_at,
                                         "profile": profile.name,
                                         "subagent_id": subagent_id,
@@ -6382,6 +6399,7 @@ class SubagentRunner:
                                 timeout=llm_timeout,
                             )
                     _llm_call_ok = True
+                    trace_capture.decision(parent_turn_id, subagent_id, _trace_call_id, resp, effective, exact_binding)
                     if resp.tool_calls:
                         _reply_from.clear()  # its text joins `messages` with the calls
                     if _visual_sent:
@@ -6399,6 +6417,7 @@ class SubagentRunner:
                         and resp.finish_reason in {"stop", "length", "tool_use", "tool_calls", "function_call", "content_filter", "error"}
                         else "unknown",
                         tool_call_count=len(resp.tool_calls),
+                        selected_request_id=selected_request_id(resp),
                         text_chars=len(resp.content or ""),
                         thinking_chars=len(resp.thinking or ""),
                         output_tokens=resp.usage.output_tokens,
@@ -6999,6 +7018,20 @@ class SubagentRunner:
             # execute-only normalization would miss them all.
             # After salvage, whose recovered tool_calls require the same normalization.
             # Standard: docs/design/工具改名迁移.md.
+            # Diagnostic metadata follows the original position. Neither Tool objects nor the
+            # execution queue carry trace fields, even when a provider repeats a Tool ID.
+            pending_traces = {
+                index: tool_action_trace(
+                    parent_turn_id,
+                    subagent_id,
+                    call.id,
+                    index,
+                    trace_call_id=_trace_call_id,
+                    selected_request_id=_llm_diagnostics.get("selected_request_id"),
+                    origin="server" if _trace_call_id is None else "model" if _llm_diagnostics.get("tool_call_count") else "model_text",
+                )
+                for index, call in enumerate(resp.tool_calls)
+            }
             canonicalize_tool_calls(resp.tool_calls, source=f"agent_loop:{profile.name}")
             # Same point for argument shape: a python_sandbox skill_invoke field on the wrong side of `input`
             # moves before the call is recorded or executed (116 the regression case, the regression case).
@@ -7040,6 +7073,8 @@ class SubagentRunner:
                     logger.warning("subagent.round_gate_failed profile=%s", profile.name, exc_info=True)
                     _gate_sentinel = None
                 if _gate_sentinel is not None:
+                    for action_trace in pending_traces.values():
+                        record_tool_stop(action_trace, intercepted=True)
                     invocations.append(
                         ToolInvocation(
                             tool_name="_round_tool_calls_gate",
@@ -7066,12 +7101,14 @@ class SubagentRunner:
             # Phase 3: post-execute — append messages in survived tc order,
             # Detect terminal_idx; mark later invocations __skipped and exclude from messages history.
             survived_tcs: list[tuple[ToolCall, tuple[str, str]]] = []  # (tc, query_key)
+            dispatch_traces: dict[int, ToolActionTrace | None] = {}
             # The failure gates count one attempt per tool per decision: calls of one batch are sent
             # before the model sees any result, so three parallel add_chart calls with three different
             # argument errors are one failed attempt, not three in a row (116 the regression case).
             _batch_failed_tools: set[str] = set()
             _batch_ok_tools: set[str] = set()
-            for tc in resp.tool_calls:
+            precheck_start = len(messages)
+            for proposal_index, tc in enumerate(resp.tool_calls):
                 if tc.id in retained_call_ids:
                     raise OrdinaryContinuationUnavailable()
                 if _answer_now:
@@ -7142,6 +7179,7 @@ class SubagentRunner:
                                 subagent_id,
                                 running_profile=profile.name,
                                 runtime_refusal=refusal,
+                                action_trace=pending_traces.get(proposal_index),
                             )
                         error = json.dumps(refusal, ensure_ascii=False)
                     messages.append(
@@ -7283,7 +7321,15 @@ class SubagentRunner:
                     continue
 
                 # Pre-check passed → queue for execute phase.
+                dispatch_traces[len(survived_tcs)] = pending_traces.pop(proposal_index, None)
                 survived_tcs.append((tc, query_key))
+
+            # Prechecks that refused a proposal appended their original messages without dispatch.
+            if trace_capture.enabled() and len(messages) - precheck_start == len(pending_traces):
+                for offset, stopped_trace in enumerate(pending_traces.values()):
+                    trace_capture.observe(messages[precheck_start + offset], stopped_trace)
+            for stopped_trace in pending_traces.values():
+                record_tool_stop(stopped_trace)
 
             # Bounded Tool-error policy for refusals (REFUSED_DECISION_LIMIT): refused calls never
             # reach the executed-failure counters above, and runtime-control runs have no step stop.
@@ -7543,7 +7589,7 @@ class SubagentRunner:
 
             if not _parallel_exec:
                 # ─── Sequential (flag OFF or N<2): behavior equivalent to 0.14.1 ───
-                for _tc, _query_key in survived_tcs:
+                for dispatch_index, (_tc, _query_key) in enumerate(survived_tcs):
                     # ν1 snapshot per-tc (sequential mode semantics).
                     with contextlib.suppress(Exception):
                         parent_ctx._current_subagent_invocations = list(invocations)
@@ -7567,6 +7613,7 @@ class SubagentRunner:
                             )
                             if ordinary_state is not None and _tc.name == "clarification_ask"
                             else None,
+                            action_trace=dispatch_traces.get(dispatch_index),
                             # Sequential mode: no concurrency group
                         )
                     )
@@ -7624,6 +7671,7 @@ class SubagentRunner:
                             name=_tc.name,
                         )
                     )
+                    trace_capture.observe(messages[-1], dispatch_traces.get(dispatch_index), inv)
                     # ξ A5c: terminal break — break IMMEDIATELY after successful
                     # __terminal subagent_return (0.14.1 behavior).
                     if (
@@ -7666,6 +7714,7 @@ class SubagentRunner:
 
                 async def _bounded_exec(
                     _tc: ToolCall,
+                    trace: ToolActionTrace | None,
                     current_iteration: int = iteration,
                     question_batch: Sequence[ToolCall] = tuple(resp.tool_calls),
                     batch_ctx: ToolExecutionContext = batch_ctx,
@@ -7701,6 +7750,7 @@ class SubagentRunner:
                                 collaboration_permit=permit if collaboration is not None else None,
                                 # Sprint chat-redesign-2026-05-21 Phase 1.1 (P0-2):
                                 # all sibling tools in this batch share group_id.
+                                action_trace=trace,
                                 concurrency_group_id=_batch_group_id,  # noqa: B023
                             )
                         except InvocationOutcomeUnknownError as exc:
@@ -7726,7 +7776,7 @@ class SubagentRunner:
                     if collaboration is not None and collaboration.permit is not None
                     else contextlib.nullcontext()
                 ):
-                    _batch_tasks = [asyncio.ensure_future(_bounded_exec(tc)) for tc, _q in survived_tcs]
+                    _batch_tasks = [asyncio.ensure_future(_bounded_exec(tc, dispatch_traces.get(i))) for i, (tc, _q) in enumerate(survived_tcs)]
                     # Kept when the wait raises or is cancelled: an unfinished Turn pairs each
                     # finished call with its real result.
                     _open_batch[:] = [(tc, pending) for (tc, _q), pending in zip(survived_tcs, _batch_tasks, strict=True)]
@@ -7802,6 +7852,7 @@ class SubagentRunner:
                             name=_tc.name,
                         )
                     )
+                    trace_capture.observe(messages[-1], dispatch_traces.get(_idx), inv)
                     if (
                         terminal_idx is None
                         and _tc.name == "subagent_return"
@@ -8466,14 +8517,16 @@ class SubagentRunner:
                 for ac_payload in collect_auto_chart_candidates(invocations):
                     try:
                         raise_if_terminal_bus_failed(parent_bus)
+                        auto_call = ToolCall(id=f"auto_chart_{uuid4().hex[:12]}", name="add_chart", arguments=ac_payload)
                         ac_inv = await self._execute_tool(
-                            ToolCall(id=f"auto_chart_{uuid4().hex[:12]}", name="add_chart", arguments=ac_payload),
+                            auto_call,
                             parent_ctx,
                             parent_bus,
                             parent_turn_id,
                             subagent_id,
                             running_profile=profile.name,
                             execution_profile=profile,
+                            action_trace=tool_action_trace(parent_turn_id, subagent_id, auto_call.id, 0),
                         )
                         raise_if_terminal_bus_failed(parent_bus)
                         invocations.append(ac_inv)
@@ -9204,25 +9257,39 @@ class SubagentRunner:
                 request = replace(request, messages=transcript, physical_receipt_recorded=False)
                 if context_view is None:
                     window_guard(transcript, system=request.system or "", extra_texts=(), user_pref=user_pref)
-            response = await self._invoke_coordination_model(
-                request=request,
-                frame=frame,
-                profile=profile,
-                user_pref=user_pref,
-                timeout=timeout,
-                usage=usage,
-                runtime_control=runtime_control,
-                context_view=context_view,
-                prefix_count=len(accepted_request.messages),
-                current_request=current_request,
-                on_usage=record_usage,
-            )
+            coordination_id = uuid4().hex
+            with request_purpose("coordination", call=(ctx.turn_id, subagent_id, coordination_id)):
+                response = await self._invoke_coordination_model(
+                    request=request,
+                    frame=frame,
+                    profile=profile,
+                    user_pref=user_pref,
+                    timeout=timeout,
+                    usage=usage,
+                    runtime_control=runtime_control,
+                    context_view=context_view,
+                    prefix_count=len(accepted_request.messages),
+                    current_request=current_request,
+                    on_usage=record_usage,
+                )
             if response is None:
                 break
             written = response.content or ""
             current: list[ToolInvocation] = []
-            for call in response.tool_calls:
+            trace_capture.decision(ctx.turn_id, subagent_id, coordination_id, response, ctx.tool_view or self.tool_registry)
+            coordination_traces = []
+            for index, call in enumerate(response.tool_calls):
+                action_trace = tool_action_trace(
+                    ctx.turn_id,
+                    subagent_id,
+                    call.id,
+                    index,
+                    trace_call_id=coordination_id,
+                    selected_request_id=selected_request_id(response),
+                    origin="coordination",
+                )
                 if call.name != "agent_message":
+                    record_tool_stop(action_trace)
                     invocation = ToolInvocation(tool_name=call.name, arguments=call.arguments, call_id=call.id, result=user_round_refusal())
                 else:
                     invocation = await self._execute_tool(
@@ -9233,8 +9300,10 @@ class SubagentRunner:
                         subagent_id,
                         running_profile=profile.name,
                         execution_profile=profile,
+                        action_trace=action_trace,
                     )
                 current.append(invocation)
+                coordination_traces.append(action_trace)
             invocations.extend(current)
             # Only a response whose every call was refused without effect is answered again.
             refused = bool(current) and all(isinstance(inv.result, dict) and inv.result.get("error") in _USER_ROUND_CORRECTABLE for inv in current)
@@ -9249,6 +9318,9 @@ class SubagentRunner:
                 Message(role="tool", name=inv.tool_name, tool_call_id=inv.call_id, content=json.dumps(inv.result, ensure_ascii=False))
                 for inv in current
             )
+            if trace_capture.enabled():
+                for offset, trace in enumerate(coordination_traces):
+                    trace_capture.observe(transcript[len(transcript) - len(current) + offset], trace, current[offset])
         if written is None:
             # No response was admitted, so there is nothing to record.
             return usage, [], []
@@ -9301,24 +9373,38 @@ class SubagentRunner:
                 request = replace(request, messages=transcript, physical_receipt_recorded=False)
                 if context_view is None:
                     window_guard(transcript, system=request.system or "", extra_texts=(), user_pref=user_pref)
-            response = await self._invoke_coordination_model(
-                request=request,
-                frame=frame,
-                profile=profile,
-                user_pref=user_pref,
-                timeout=timeout,
-                usage=usage,
-                runtime_control=runtime_control,
-                context_view=context_view,
-                prefix_count=prefix_count,
-                current_request=current_request,
-                on_usage=record_usage,
-            )
+            coordination_id = uuid4().hex
+            with request_purpose("coordination", call=(ctx.turn_id, subagent_id, coordination_id)):
+                response = await self._invoke_coordination_model(
+                    request=request,
+                    frame=frame,
+                    profile=profile,
+                    user_pref=user_pref,
+                    timeout=timeout,
+                    usage=usage,
+                    runtime_control=runtime_control,
+                    context_view=context_view,
+                    prefix_count=prefix_count,
+                    current_request=current_request,
+                    on_usage=record_usage,
+                )
             if response is None:
                 return
             current = []
-            for call in response.tool_calls:
+            trace_capture.decision(ctx.turn_id, subagent_id, coordination_id, response, ctx.tool_view or self.tool_registry)
+            coordination_traces = []
+            for index, call in enumerate(response.tool_calls):
+                action_trace = tool_action_trace(
+                    ctx.turn_id,
+                    subagent_id,
+                    call.id,
+                    index,
+                    trace_call_id=coordination_id,
+                    selected_request_id=selected_request_id(response),
+                    origin="coordination",
+                )
                 if call.name != "agent_message":
+                    record_tool_stop(action_trace)
                     invocation = ToolInvocation(
                         tool_name=call.name,
                         arguments=call.arguments,
@@ -9334,8 +9420,10 @@ class SubagentRunner:
                         subagent_id,
                         running_profile=profile.name,
                         execution_profile=profile,
+                        action_trace=action_trace,
                     )
                 current.append(invocation)
+                coordination_traces.append(action_trace)
             invocations.extend(current)
             retained.append(
                 CollaborationExecution.input_message([_coordination_record(context["items"] if not correction else [], response.content, current)])
@@ -9355,6 +9443,9 @@ class SubagentRunner:
                 Message(role="tool", name=inv.tool_name, tool_call_id=inv.call_id, content=json.dumps(inv.result, ensure_ascii=False))
                 for inv in current
             )
+            if trace_capture.enabled():
+                for offset, trace in enumerate(coordination_traces):
+                    trace_capture.observe(transcript[len(transcript) - len(current) + offset], trace, current[offset])
             transcript.append(
                 Message(
                     role="user",
@@ -10064,6 +10155,7 @@ class SubagentRunner:
         # nested tool under the spawn row.
         parent_step_id: str | None = None,
         runtime_refusal: ToolRejection | None = None,
+        action_trace: ToolActionTrace | None = None,
     ) -> ToolInvocation:
         from bowhead_core.pycell import render_code, render_output
 
@@ -10142,7 +10234,12 @@ class SubagentRunner:
             and collaboration_denial is None
             and (admission_stop := await effective.admit(tc.name, tc.arguments, scope_ctx, call_id=tc.id, bus=bus)) is not None
         ):
+            record_tool_stop(action_trace, admission_result=admission_stop.result)
             return admission_stop
+
+        # Only extend existing events. No metadata is added to the Tool, its context or its return.
+        trace_fields = action_trace.event_fields() if action_trace is not None else {}
+        handler_input = None
 
         # Sprint chat-style-fix Phase A4 — emit `kind` (8-enum) and
         # `display_category` (3-enum derived). FE reads display_category
@@ -10258,6 +10355,7 @@ class SubagentRunner:
                 # Backward-compat fields (Phase 1.1 dual-emit window)
                 "tool_name": _surface_tool_name,
                 "call_id": tc.id,
+                **trace_fields,
                 "subagent_id": subagent_id,
                 # `arguments_preview` kept as raw JSON (legacy field used
                 # by FE legacy translator + Inspector drawer for full
@@ -10415,10 +10513,7 @@ class SubagentRunner:
                             set_current_spawn_trace,
                         )
 
-                        _spawn_trace_token = set_current_spawn_trace(
-                            tc.id or None,
-                            _step_id,
-                        )
+                        _spawn_trace_token = set_current_spawn_trace(tc.id or None, _step_id, action_trace)
                     raise_if_terminal_bus_failed(bus)
                     from bowhead_core.terminal_llm_invocation import (
                         tool_invocation_ticket_scope,
@@ -10428,7 +10523,7 @@ class SubagentRunner:
                         await collaboration.runtime.store.reserve_attempt(
                             collaboration.runtime.worker, identity=scope_ctx.collaboration_call.identity, kind="tool"
                         )
-                    with tool_invocation_ticket_scope(_tool_event_ticket):
+                    with tool_invocation_ticket_scope(_tool_event_ticket), trace_capture.handler_scope(effective) as handler_input:
                         inv = await effective.execute(tc.name, tc.arguments, dispatch_ctx)  # cca ③ + F6
                     raise_if_terminal_bus_failed(bus)
                 except asyncio.CancelledError:
@@ -10562,6 +10657,19 @@ class SubagentRunner:
                 "diagnostics": _tool_diagnostic.to_wire(occurrence_id=uuid4().hex, turn_id=parent_turn_id),
             }
 
+        trace_capture.action(
+            action_trace,
+            subagent_id,
+            tc.id,
+            tc.name,
+            effective,
+            handler_input,
+            inv.result,
+            _tool_outcome.code,
+            step_id=_step_id,
+            outcome=_tool_outcome.state,
+        )
+
         # Sprint ψ-B: per-tool result token cap, drain-side.
         # Snapshot full result FIRST so SSE / drawer / artifact path can still
         # access the original (P0-4 fix from Eng/CTO review). Then mutate
@@ -10677,6 +10785,7 @@ class SubagentRunner:
                 "subagent_id": subagent_id,
                 "tool_name": _surface_tool_name,
                 "call_id": tc.id,
+                **trace_fields,
                 "ok": _evt_ok,
                 "duration_ms": inv.duration_ms,
                 "error": _tool_outcome.code if _normalized_tool_error is not None else public_error,
@@ -10735,6 +10844,7 @@ class SubagentRunner:
                 # Backward-compat fields (Phase 1.1 dual-emit window)
                 "tool_name": _surface_tool_name,
                 "call_id": tc.id,
+                **trace_fields,
                 # chat-polish-r2 G1: `ok` mirrors new state (was `inv.error is None`).
                 "ok": _step_state == "success",
                 "result_inline": _phi_result_inline,
@@ -11635,16 +11745,20 @@ def _build_bi_query_sub_steps(tc: Any, inv: Any) -> list[dict[str, Any]] | None:
         # Without this preference, parallel BI batches with 100s of rows
         # would render "5 行" because the FE sees only the post-budget
         # sample length. Fall back to len(sample_rows), then row_count.
+        # The text stays for older readers; `facts` lets the interface word the count in its language.
         output_preview: str | None = None
+        rows: int | None = None
         if isinstance(r, dict):
             total = r.get("total_rows")
             sample = r.get("sample_rows")
             if isinstance(total, (int, float)):
-                output_preview = f"{int(total)} 行"
+                rows = int(total)
             elif isinstance(sample, list):
-                output_preview = f"{len(sample)} 行"
+                rows = len(sample)
             elif isinstance(r.get("row_count"), (int, float)):
-                output_preview = f"{int(r['row_count'])} 行"
+                rows = int(r["row_count"])
+        if rows is not None:
+            output_preview = f"{rows} 行"
         # error_kind — surface backend-classified error so FE can render
         # contextual ⚠ message even on per-query failure.
         error_kind: str | None = None
@@ -11658,6 +11772,7 @@ def _build_bi_query_sub_steps(tc: Any, inv: Any) -> list[dict[str, Any]] | None:
                 "state": state,
                 "output_preview": output_preview,
                 "error_kind": error_kind,
+                **({"facts": step_query_rows(rows)} if rows is not None else {}),
             }
         )
     return sub_steps if sub_steps else None
@@ -11909,22 +12024,9 @@ def _prettify_output_preview(
             # Aggregate across ALL ok results so a parallel batch reads
             # "6 查询 · 6 成功 · 86 行" instead of a false "无数据" when the first
             # result's sample happens to be capped to empty (the #2 dogfood bug).
-            def _result_rows(r):
-                if not isinstance(r, dict):
-                    return None
-                t = r.get("total_rows")
-                if isinstance(t, (int, float)):
-                    return int(t)
-                s = r.get("sample_rows")
-                if isinstance(s, list):
-                    return len(s)
-                rc = r.get("row_count")
-                if isinstance(rc, (int, float)):
-                    return int(rc)
-                return None
-
+            # New readers word the same counts from the `query_batch` facts (step_facts.py).
             ok_results = [r for r in results if isinstance(r, dict) and r.get("ok") is not False]
-            row_counts = [c for c in (_result_rows(r) for r in ok_results) if c is not None]
+            row_counts = [c for c in (bi_query_result_rows(r) for r in ok_results) if c is not None]
             total_rows = sum(row_counts)
             first = results[0] if results else None
             if (
@@ -11934,12 +12036,11 @@ def _prettify_output_preview(
                 and len(first.get("sample_rows")) == 1
                 and isinstance(first["sample_rows"][0], dict)
             ):
-                # Single query, single row: surface the key column value.
-                row = first["sample_rows"][0]
-                non_empty = [(k, v) for k, v in row.items() if v not in (None, "", 0) and isinstance(v, (str, int, float))]
-                if non_empty:
-                    k, v = non_empty[0]
-                    parts.append(f"{k}: {_format_value(v)}")
+                # Single query, single row: surface the key column value. New readers word the `query_value`
+                # facts (step_facts.py) in their own language; this text stays for older readers.
+                cell = bi_query_single_value(result)
+                if cell is not None:
+                    parts.append(f"{cell[0]}: {_format_value(cell[1])}")
                 else:
                     parts.append(_t("空行", "empty row"))
             elif total_rows > 0:
@@ -11993,7 +12094,8 @@ def _prettify_output_preview(
                 verdict = str(r.get("verdict") or "")
                 label = _CONCEPT_VERDICT_LABEL.get(verdict)
                 tail = f" · {_t(label[0], label[1])}" if label else ""
-                parts.append(_t(f"{token} {n_matches} 候选{tail}", f"{token} {n_matches} candidates{tail}"))
+                noun_en = "candidate" if n_matches == 1 else "candidates"
+                parts.append(_t(f"{token} {n_matches} 候选{tail}", f"{token} {n_matches} {noun_en}{tail}"))
             if parts:
                 head = " / ".join(parts[:3])
                 rest = len(parts) - 3
@@ -13690,10 +13792,12 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
         from bowhead_core.answer_style import render_answer_style_line, resolve_answer_style
 
         answer_style_line = render_answer_style_line(resolve_answer_style(ctx))
-        from bowhead_core.agents._lead_context import get_current_spawn_trace
+        from bowhead_core.agents._lead_context import get_current_spawn_action, get_current_spawn_trace
 
         _spawn_trace = get_current_spawn_trace()
         _spawn_call_id, _spawn_parent_step_id = _spawn_trace if _spawn_trace is not None else (None, None)
+        _spawn_action = get_current_spawn_action()
+        _spawn_fields = _spawn_action.event_fields() if _spawn_action is not None and _spawn_action.turn_id == ctx.turn_id else {}
         # M3-B: persist the admission decision and exact immutable revision before
         # publishing a peer dispatch or entering its LLM loop.  The tool-call id
         # is the durable retry key; non-LLM/dev callers fall back to the pre-minted
@@ -13991,6 +14095,7 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                         "subagent_id": _peer_pre_minted_subagent_id,  # alias kept for legacy FE
                         "call_id": _spawn_call_id,
                         "parent_step_id": _spawn_parent_step_id,
+                        **_spawn_fields,
                         "rationale": rationale or "",  # chat-v4 W3.2 NEW (full text, I-W3-7)
                         # The full task: history rebuilt from events reads it. `agent_spawned.task`
                         # is a 200-character preview for the interface's Agent card.
@@ -14374,6 +14479,7 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                             "subagent_id": _peer_pre_minted_subagent_id,
                             "call_id": _spawn_call_id,
                             "parent_step_id": _spawn_parent_step_id,
+                            **_spawn_fields,
                             "peer_name": profile,
                             "reason_code": _peer_failure.reason_code,
                             "diagnostics": _peer_failure.diagnostics,
@@ -14583,6 +14689,7 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                         "subagent_id": _peer_pre_minted_subagent_id,
                         "call_id": _spawn_call_id,
                         "parent_step_id": _spawn_parent_step_id,
+                        **_spawn_fields,
                         "profile": profile,
                         "rationale": rationale or "",
                         # r4: turn-level history reconstructs this spawn as Lead tool_calls, needing actual arguments passed then;
@@ -14600,15 +14707,15 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                         **({"revise_files": [target.artifact_id for target in _file_targets]} if _file_targets else {}),
                         "duration_ms": _w42_duration_ms,
                         "status": _w42_status,
-                        **({"caveats": [_scrub(caveat) for caveat in _w42_caveats]} if _w42_caveats else {}),
+                        **({"caveats": list(_w42_caveats)} if _w42_caveats else {}),
                         "failure_reason": _w42_error_code,
                         "diagnostics": (_peer_failure.diagnostics if _peer_failure is not None and not _partial_result else None),
                         **(
                             {
                                 "stop_reason": result.stop_reason,
                                 **({"step_usage": result.step_usage} if result.step_usage is not None else {}),
-                                "partial_done": _scrub(result.partial_done or "")[:EVENT_SECTION_MAX_CHARS] or None,
-                                "partial_remaining": _scrub(result.partial_remaining or "")[:EVENT_SECTION_MAX_CHARS] or None,
+                                "partial_done": (result.partial_done or "")[:EVENT_SECTION_MAX_CHARS] or None,
+                                "partial_remaining": (result.partial_remaining or "")[:EVENT_SECTION_MAX_CHARS] or None,
                             }
                             if _partial_result
                             else {}
@@ -15504,9 +15611,9 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                 del args["delegation_role"]
                 ignored_arguments.append("delegation_role")
         if not agent_behavior_m3_enabled():
-            for field in ("role_id", "candidate_id", "reason_code"):
-                if args.pop(field, None) not in (None, ""):
-                    ignored_arguments.append(field)
+            for dropped_field in ("role_id", "candidate_id", "reason_code"):
+                if args.pop(dropped_field, None) not in (None, ""):
+                    ignored_arguments.append(dropped_field)
         elif (reason := args.get("reason_code")) is not None:
             from bowhead_core.agent_role_candidates import LEAD_CHOICE_REASON_PATTERN
 
@@ -15654,8 +15761,9 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                             "type": "string",
                             "enum": ["en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"],
                             "description": (
-                                "输出语言：仅当用户在消息里显式指定回答语言（如 'Answer in English only'／「用中文回答」）时传，"
-                                "每个 spawn 都要带；未显式指定就省略（后端按用户语言设置自动注入）。"
+                                "Answer language. Pass it only when the user's message explicitly names the answer "
+                                "language (for example 'Answer in English only' / 「用中文回答」), and then on every "
+                                "spawn. Omit it otherwise; the backend supplies the user's language setting."
                             ),
                         },
                         "resume_checkpoint_id": {

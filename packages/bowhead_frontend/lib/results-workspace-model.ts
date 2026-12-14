@@ -79,6 +79,8 @@ export type ResultModelLabels = {
   reportReadonly: string;
   codeRunning: string;
   codeTitle: string;
+  /** Title of a report with no heading or title of its own. */
+  reportTitle?: string;
   codeLastRun: string;
   sourceUpload: string;
   /** A version the person saved in the deck editor (source `presentation_edit`). */
@@ -181,12 +183,16 @@ export function artifactItemFromResultDTO(
 /**
  * Title shown for a Results item. The Gateway names the session's code result with fixed Chinese text
  * ("代码与运行"); its object type is the structured field, so the interface-language title replaces it.
+ * A report with no heading or title arrives with `title_is_default`, and `reportTitle` names it the same way.
  */
 export function resultDisplayTitle(
-  item: Pick<ResultItemDTO, "object_type" | "title">,
+  item: Pick<ResultItemDTO, "object_type" | "title" | "title_is_default">,
   codeTitle: string,
+  reportTitle?: string,
 ): string {
-  return item.object_type === "code" ? codeTitle : item.title;
+  if (item.object_type === "code") return codeTitle;
+  if (item.object_type === "report" && item.title_is_default && reportTitle) return reportTitle;
+  return item.title;
 }
 
 export function projectResultsDTO(
@@ -224,7 +230,7 @@ export function projectResultsDTO(
       objectType: item.object_type,
       primaryGroup: item.primary_group,
       secondaryGroup: item.secondary_group,
-      title: resultDisplayTitle(item, labels.codeTitle),
+      title: resultDisplayTitle(item, labels.codeTitle, labels.reportTitle),
       metadata,
       status: item.status,
       viewerProfile: artifact ? resultViewerProfile(artifact) : item.viewer_profile,

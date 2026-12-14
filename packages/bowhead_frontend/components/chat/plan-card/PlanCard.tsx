@@ -149,6 +149,7 @@ function CriteriaList({ step, t }: { step: PlanStepView; t: T }) {
  *  configuration must not look entirely green, review A8); fail uses the existing status=failed display
  *  (status overrides verdict). */
 function VerifyBadge({ step, t }: { step: PlanStepView; t: T }) {
+  const tCommon = useTranslations("common");
   const v = step.verify;
   if (!v || step.status !== "done") return null;
   // Keep fail separate from partial and skipped visually distinct from pass: coverage signal (broken verifier
@@ -168,11 +169,11 @@ function VerifyBadge({ step, t }: { step: PlanStepView; t: T }) {
   // If `items` is absent (old events/responses), fall back to listing original text only.
   const gapLines = (v.items ?? [])
     .filter((i) => i.status === "unmet" || i.status === "cannot_tell")
-    .map((i) => (i.note ? `${i.text} —— ${i.note}` : i.text));
+    .map((i) => (i.note ? t("gap_line", { text: i.text, note: i.note }) : i.text));
   const title = gapLines.length
-    ? gapLines.join("；")
+    ? gapLines.join(tCommon("clause_separator"))
     : v.unmet.length
-      ? v.unmet.join("；")
+      ? v.unmet.join(tCommon("clause_separator"))
       : v.note || t(m.key);
   return (
     <span className={`vpill ${m.cls}`} data-testid={m.testid} title={title}>
@@ -607,6 +608,7 @@ function BlockedDetail({
   recovery?: PlanRecoveryHandlers;
   revise?: PlanReviseView | null;
 }) {
+  const tCommon = useTranslations("common");
   const failed = step.status === "failed";
   const criteriaUnmet = failed && step.errorKind === "criteria_unmet";
   // Batch 3 (review R2-F8): order failed-step CTAs by cause; criteria_unmet/execution failure →
@@ -635,7 +637,7 @@ function BlockedDetail({
             <span className="why">{t("blocked_why", { kind: blockedKindLabel(step.errorKind, t) })}</span>
           ) : null}
           {step.verify && step.verify.unmet.length ? (
-            <span className="why">{t("revise_unmet", { items: step.verify.unmet.join("、") })}</span>
+            <span className="why">{t("revise_unmet", { items: step.verify.unmet.join(tCommon("list_separator")) })}</span>
           ) : null}
         </div>
       </div>
@@ -731,6 +733,7 @@ export function PlanCard({
   displayNameFor,
 }: PlanCardProps) {
   const t = useTranslations("plan_card");
+  const tCommon = useTranslations("common");
   const variant = variantForStatus(plan.status);
   const editable = variant === "proposed";
   const editing = editable && !!edit; // edit affordances on (proposed + handlers)
@@ -828,7 +831,7 @@ export function PlanCard({
               ) : (
                 <>
                   {t("meta_running_active")}
-                  {activeNames.length ? <b>&nbsp;{activeNames.join("、")}</b> : null}
+                  {activeNames.length ? <b>&nbsp;{activeNames.join(tCommon("list_separator"))}</b> : null}
                   <span className="mdot" />
                   {t("meta_running_hint")}
                 </>

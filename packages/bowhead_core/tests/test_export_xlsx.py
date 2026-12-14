@@ -176,6 +176,7 @@ async def _render_fixture(
     long_text: str | None = None,
     revenue: float = 120.5,
     region: str | None = None,
+    locale: str = "zh-CN",
 ) -> tuple[
     ExportSnapshot,
     ExportIR,
@@ -197,10 +198,13 @@ async def _render_fixture(
             content=_illustration_png((1080, 1080)),
         ),
     )
-    snapshot = _snapshot(
-        long_text=long_text,
-        revenue=revenue,
-        region=region,
+    snapshot = replace(
+        _snapshot(
+            long_text=long_text,
+            revenue=revenue,
+            region=region,
+        ),
+        locale=locale,
     )
     export_ir = normalize_export_snapshot(
         snapshot,
@@ -648,3 +652,9 @@ async def test_numeric_display_survives_closed_workbook_without_changing_source_
     assert any(cell.value == 0.35 and cell.data_type == "n" and cell.number_format == '#,##0.## "%"' for cell in cells)
     assert any(cell.value == "9007199254740993" and cell.data_type == "s" for cell in cells)
     workbook.close()
+
+
+@pytest.mark.parametrize(("locale", "subject"), [("en-US", "Canvas data workbook"), ("zh-CN", "Canvas 数据工作簿")])
+async def test_xlsx_subject_follows_the_export_locale(tmp_path: Path, locale: str, subject: str) -> None:
+    _snapshot_, _ir, _visuals, xlsx_path = await _render_fixture(tmp_path, locale=locale)
+    assert load_workbook(xlsx_path).properties.subject == subject

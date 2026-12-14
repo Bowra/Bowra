@@ -46,6 +46,7 @@ import { type MatrixListItem, listMatrices } from "@/lib/kb-matrix/snapshot-api"
 import { createMatrixFromTemplate } from "@/lib/kb-matrix/run-api";
 import { canManageTemplate } from "@/lib/kb-matrix/template-view";
 import { useIsMobile } from "@/lib/kb-matrix/use-is-mobile";
+import { useSeedText } from "@/lib/kb-seed-copy";
 import { toast as globalToast, type NotifyFn } from "@/lib/use-toast";
 
 import {
@@ -123,6 +124,7 @@ export function TemplateManager({
   const td = useTranslations("kt");
   const tn = useTranslations("knowledge_base.nav_v2");
   const tTabs = useTranslations("knowledge_bases.tabs");
+  const seedText = useSeedText();
   const showMatrixGroups = groups === "matrix";
   const showExtraction = groups === "extraction";
   const onChangedRef = useRef(onChanged);
@@ -252,8 +254,8 @@ export function TemplateManager({
   );
   // Extraction tables (kind=manual) form a separate group (interaction design 05 · C).
   const extraction = useMemo(
-    () => items.filter((d) => kindOf(d) === "manual").sort((a, b) => a.name.localeCompare(b.name)),
-    [items],
+    () => items.filter((d) => kindOf(d) === "manual").sort((a, b) => seedText.name(a).localeCompare(seedText.name(b))),
+    [items, seedText],
   );
   // source_doc_type_id → library entry (rename-proof matching, design review P1).
   const entryBySource = useMemo(() => indexEntriesBySource(teamEntries), [teamEntries]);
@@ -297,13 +299,13 @@ export function TemplateManager({
       setDel(null);
       setDrawer(null);
       await refresh();
-      toast("success", t("tpl_toast_deleted", { name: del.name }));
+      toast("success", t("tpl_toast_deleted", { name: seedText.name(del) }));
     } catch (e) {
       toast("error", td(kbDocTypeError(e, "delete")));
     } finally {
       setBusy(false);
     }
-  }, [del, refresh, toast, t, td]);
+  }, [del, refresh, toast, t, td, seedText]);
 
   // ── M5 publish / unpublish flow ──
   const confirmPublish = useCallback(
@@ -427,7 +429,7 @@ export function TemplateManager({
                   return (
                     <div className="mx-tpl-mcard" key={dt.doc_type_id}>
                       <div className="top">
-                        <span className="nm">{dt.name}</span>
+                        <span className="nm">{seedText.name(dt)}</span>
                         <span className={"kb-kind " + k}>{t(`kind_${k}` as never)}</span>
                       </div>
                       <div className="meta">
@@ -648,12 +650,12 @@ export function TemplateManager({
         <DialogShell
           onClose={() => setDel(null)}
           busy={busy}
-          label={t("tpl_delete_title", { name: del.name })}
+          label={t("tpl_delete_title", { name: seedText.name(del) })}
           backdropClassName="kb-overlay"
           panelClassName="kb-modal"
         >
           <div className="kb-modal-head">
-            <h3>{t("tpl_delete_title", { name: del.name })}</h3>
+            <h3>{t("tpl_delete_title", { name: seedText.name(del) })}</h3>
           </div>
           <div className="kb-modal-body">
             <p style={{ fontSize: "0.8125rem", color: "var(--c-ink-2)", lineHeight: 1.6, margin: 0 }}>
@@ -769,6 +771,7 @@ function TplCard({
   onRepublish: (dt: KbDocTypeDTO) => void;
 }) {
   const t = useTranslations("kbMatrix");
+  const seedText = useSeedText();
   const k = kindOf(dt);
   const isGrad = k === "graduated";
   // Deletion uses server admin-or-creator gate; noncreators/nonadmins receive 403 even as Space members,
@@ -787,7 +790,7 @@ function TplCard({
       onKeyDown={(e) => e.key === "Enter" && onOpen(dt)}
     >
       <div className="top">
-        <span className="nm">{dt.name}</span>
+        <span className="nm">{seedText.name(dt)}</span>
         {published && <PublishedBadge />}
         <span className={"kb-kind " + k}>{t(`kind_${k}` as never)}</span>
       </div>
@@ -953,17 +956,21 @@ function TplDrawer({
   const canPublish = k === "template" && canManage;
   // FE-2 (follow-on from action #2): seed is entirely read-only; server PUT requires admin-or-creator, so member edits receive 403.
   const readOnly = k === "seed" || !canManage;
-  const [name, setName] = useState(dt.name);
-  const [desc, setDesc] = useState(dt.description ?? "");
+  const seedText = useSeedText();
+  // A read-only drawer shows a seeded template in the interface language; an editable one edits the stored text.
+  const shownName = readOnly ? seedText.name(dt) : dt.name;
+  const shownDesc = readOnly ? seedText.description(dt) : (dt.description ?? "");
+  const [name, setName] = useState(shownName);
+  const [desc, setDesc] = useState(shownDesc);
   const [nameErr, setNameErr] = useState<string | null>(null);
   const [optDraft, setOptDraft] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
-    setName(dt.name);
-    setDesc(dt.description ?? "");
+    setName(shownName);
+    setDesc(shownDesc);
     setOptDraft({});
     setNameErr(null);
-  }, [dt]);
+  }, [dt, shownName, shownDesc]);
 
   const optionFields = grad || readOnly ? [] : dt.fields.filter((f) => f.type === "select" || f.type === "multi_select");
   const optionsChanged = Object.keys(optDraft).length > 0;
@@ -996,7 +1003,7 @@ function TplDrawer({
     <div className="mx-panel tpl" data-testid="kb-matrix-tpl-drawer" onClick={(e) => e.stopPropagation()}>
       <div className="mx-panel-head">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="col">{dt.name}</div>
+          <div className="col">{seedText.name(dt)}</div>
           <div className="file" style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span className={"kb-kind " + k}>{t(`kind_${k}` as never)}</span>
             {canPublish && (pubState === "published" || pubState === "drift") && <PublishedBadge />}
@@ -1050,7 +1057,7 @@ function TplDrawer({
           {dt.fields.map((f) => (
             <div className="mx-fieldrow" key={f.name}>
               <span className="g">{TYPE_GLYPH[f.type] ?? "Aa"}</span>
-              <span className="fn">{f.name}</span>
+              <span className="fn">{seedText.fieldLabel(dt, f)}</span>
               <span className="ft">{t(`type_${f.type}` as never)}</span>
             </div>
           ))}

@@ -1274,6 +1274,8 @@ def test_preview_triages_pasted_mcp_manifest(tmp_path, monkeypatch):
     assert r.status_code == 200, r.text  # friendly route-away, NOT a generic 422
     body = r.json()
     assert body["route_away"] is True and body["kind"] == "mcp_server" and body["hint"]
+    # English run audit: the page words the route-away from its code; the hint text is English API copy.
+    assert body["hint_code"] == "mcp_config" and body["hint"].startswith("This looks like an MCP server configuration")
 
 
 def test_preview_triages_repo_url(tmp_path, monkeypatch):
@@ -1289,6 +1291,7 @@ def test_preview_triages_repo_url(tmp_path, monkeypatch):
     r = client.post("/api/v1/team-tool-sources/preview", json={"spec_url": "https://github.com/acme/my-api"})  # plain repo, not an mcp URL
     assert r.status_code == 200, r.text
     assert r.json()["route_away"] is True and r.json()["kind"] == "repo"  # exercises the repo-host branch
+    assert r.json()["hint_code"] == "repo"
 
 
 def test_preview_triages_fetched_body_with_mcp_markers(tmp_path, monkeypatch):
@@ -1304,6 +1307,7 @@ def test_preview_triages_fetched_body_with_mcp_markers(tmp_path, monkeypatch):
     r = client.post("/api/v1/team-tool-sources/preview", json={"spec_url": "https://example.com/server"})
     assert r.status_code == 200, r.text
     assert r.json()["route_away"] is True and r.json()["kind"] == "mcp_server"  # _MCP_TEXT_RE body branch
+    assert r.json()["hint_code"] == "mcp_config"
 
 
 def test_preview_genuine_malformed_spec_is_not_routed_away(tmp_path, monkeypatch):
@@ -1489,6 +1493,23 @@ def test_propose_prompt_is_bounded_and_guarded(tmp_path, monkeypatch):
     assert poison.touches == 0  # Batch 2-a: never fall back to process assembly router.
 
 
+@pytest.mark.parametrize(("cookie", "language"), [("en-US", "American English"), ("zh-CN", "Simplified Chinese")])
+def test_propose_asks_for_descriptions_in_the_interface_language(tmp_path, monkeypatch, cookie, language):
+    """English run audit: the drafts fill the admin's fields, so they follow the interface language, not Chinese."""
+    store = UserStore(str(tmp_path / "u.db"))
+    _run(store.initialize())
+    client = _client(store, User(id="u", team_id="team_a", email="a@x.com"))
+    fake = _FakeRouter(json.dumps({"descriptions": {"getA": "Reads metric A"}}))
+    _install_team_runtime(client, monkeypatch, fake)
+    client.cookies.set("NEXT_LOCALE", cookie)
+
+    r = client.post("/api/v1/team-tool-sources/propose", json={"openapi_spec_json": _SPEC_TAGGED, "selected_op_ids": ["getA"]})
+
+    assert r.status_code == 200, r.text
+    system = fake.calls[0][1].system
+    assert f"Interface language: {language}." in system and "中文描述" not in system
+
+
 def test_propose_caps_ops_per_call(tmp_path, monkeypatch):
     # GRND-3: the _PROPOSE_MAX_OPS bound is real — >60 ops ⇒ ≤60 op lines in the prompt.
     store = UserStore(str(tmp_path / "u.db"))
@@ -1594,6 +1615,7 @@ def test_preview_recovers_when_the_fetch_fails_but_it_is_an_mcp_server(tmp_path,
     r = client.post("/api/v1/team-tool-sources/preview", json={"spec_url": "https://example.com/api/v1/sse"})
     assert r.status_code == 200, r.text  # was 502 before the repair
     assert r.json()["route_away"] is True and r.json()["kind"] == "mcp_server"
+    assert r.json()["hint_code"] == "mcp_url"
 
 
 def test_preview_keeps_502_when_the_fetch_fails_and_it_is_not_an_mcp_server(tmp_path, monkeypatch):
@@ -1618,7 +1640,7 @@ def test_preview_keeps_502_when_the_fetch_fails_and_it_is_not_an_mcp_server(tmp_
 def test_mcp_route_hints_do_not_claim_the_feature_is_unbuilt():
     """These strings shipped to prod saying remote MCP 'is still on the way' long after it shipped."""
     for hint in (ots._MCP_ROUTE_HINT, ots._MCP_CONFIG_HINT):
-        assert "还在路上" not in hint
+        assert "on the way" not in hint["hint"]
 
 
 def test_preview_recovers_when_body_is_unparseable_and_url_heuristics_miss(tmp_path, monkeypatch):

@@ -15,6 +15,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
 
+from bowhead_core.magnitude_words import AMOUNT_NUMBER, MAGNITUDE_WORD, WORD_GAP, WordAmount, amount_value, iter_word_amounts
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -922,10 +924,15 @@ def validate_thin_canvas_sections(
 # ─────────────────────────────────────────────────────────────
 
 
-# Numeric token regex: integer / decimal / percent / 万 / 亿 / ‰ suffix.
-# Captures the number group (g1) + optional unit group (g2).
+# Numeric token regex: integer / decimal / percent / 万 / 亿 / ‰ suffix, or a magnitude word.
+# Read a match with `_number_token`, not by group index.
+# The magnitude-word branch comes first (`magnitude_words`): the language directive writes `967 million` /
+# `967 Mio.` / `967 millions` / `967 millones` where Chinese writes `9.67 亿`. Read as the bare 967, an English KPI
+# or answer stating a correct amount looked unsourced (a fabrication caveat on the report, the Lead narrative
+# superseded). It also keeps a decimal comma whole: `5,96 Mrd.` is not `5` and `96 Mrd.`.
 _NUMBER_RE = re.compile(
-    r"(-?\d+(?:[,，]\d{3})*(?:\.\d+)?)\s*([%‰]|百分点|万|亿|千)?",
+    rf"(?<![0-9A-Za-z_.,，])(?P<word_num>-?(?:{AMOUNT_NUMBER})){WORD_GAP}(?P<word>{MAGNITUDE_WORD})"
+    r"|(?P<num>-?\d+(?:[,，]\d{3})*(?:\.\d+)?)\s*(?P<unit>[%‰]|百分点|万|亿|千)?",
 )
 _ISO_DATE_RE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 
@@ -965,6 +972,17 @@ def _norm_unit_value(num_str: str, unit: str | None) -> float | None:
     return v
 
 
+def _number_token(m: re.Match[str]) -> tuple[tuple[int, int], float | None, str]:
+    """(span of the number, normalized value, unit) of one `_NUMBER_RE` match.
+
+    The value is None for a magnitude-word amount whose separators cannot be read safely
+    (`1.234 Mio.`); callers skip it rather than read the bare number.
+    """
+    if m.group("word") is not None:
+        return m.span("word_num"), amount_value(m.group("word_num"), m.group("word")), m.group("word")
+    return m.span("num"), _norm_unit_value(m.group("num"), m.group("unit")), (m.group("unit") or "")
+
+
 _RATIO_UNITS = ("%", "‰", "百分点")
 # r8: absolute-quantity units, excluding ratios. Shares / growth can be computed immediately from two conversational figures
 # (_extract_numbers_with_kind's docstring already protects derived ratios on this basis); absolute quantities cannot:
@@ -974,8 +992,8 @@ _RATIO_UNITS = ("%", "‰", "百分点")
 # r9 (116 live round 7, an observed task): Lead fabricated seventh place as 「银凤阁，约 **118 百万元**」;
 # 百万 was absent from this table, so the gate missed it. 百万元 / ¥M are this product's own canonical notations
 # (KPI cards and peers' exec_summary use them), not edge cases.
-# ⇒ r8 uses its own longest-first multi-character unit scan; leave shared _NUMBER_RE unchanged, since payload guards and
-# chat-number guards still use it. Changing it alters normalization in both (_NUMBER_RE consumes one unit character at a time,
+# ⇒ r8 uses its own longest-first multi-character unit scan; leave the CJK units of shared _NUMBER_RE unchanged, since payload
+# guards and chat-number guards still use it. Changing them alters normalization in both (_NUMBER_RE consumes one unit character at a time,
 # parsing 百万 as bare numbers, 5 千万 as 5000, and 47 万亿 as 47 万: all the same defect).
 _R8_MAGNITUDE_SCALE = {"万亿": 1e12, "百万": 1e6, "千万": 1e7, "亿": 1e8, "万": 1e4}
 _R8_MAGNITUDE_RE = re.compile(r"(-?\d+(?:[,，]\d{3})*(?:\.\d+)?)\s*(万亿|百万|千万|亿|万)")
@@ -1004,6 +1022,12 @@ _UNSOURCED_REL_TOL = 0.02
 # (Observed sentence 「营业额约 5010 万。」 lacks 元; do not require 元.)
 # This is not a word list: allow only 元; all other letters/Han characters mean not money and are skipped, always reducing detection.
 _CURRENCY_TAIL_CHAR = "元"
+# Magnitude words (`967 million`, `5,96 Mrd.`; see `magnitude_words`) follow the same rule: a letter after the word
+# (`12 million rows`, `967 millones de euros`) means not money, punctuation or the end means money. A currency named
+# right before or after the amount is the word-side 元 / ¥: `¥967 million`, `CNY 967 million`, `967 million yuan`,
+# `5,96 Mrd. €`. Unlisted currency wording counts as a letter, so it only reduces detection.
+_R8_WORD_CURRENCY_BEFORE_RE = re.compile(r"(?:[¥￥$€£]|(?<![A-Za-z])(?:CNY|RMB|USD|EUR|GBP|HKD|JPY))[ \t]*$")
+_R8_WORD_CURRENCY_AFTER_RE = re.compile(r"[ \t]*(?:元|[¥￥$€£]|(?:CNY|RMB|USD|EUR|GBP|HKD|JPY|(?i:yuan|euros?|dollars?))(?![A-Za-z]))")
 
 
 def _has_currency_prefix(text: str, start: int) -> bool:
@@ -1027,6 +1051,20 @@ def _r8_written(text: str, start: int, end: int) -> str:
     if j < len(text) and text[j] == _CURRENCY_TAIL_CHAR:
         end = j + 1
     return text[start:end]
+
+
+def _r8_word_amount_money(text: str, amount: WordAmount) -> tuple[bool, str]:
+    """Whether a magnitude-word amount is money (see `_R8_WORD_CURRENCY_BEFORE_RE`), and the amount as written."""
+    start, end = amount.start, amount.end
+    before = _R8_WORD_CURRENCY_BEFORE_RE.search(text, max(0, start - 8), start)
+    after = _R8_WORD_CURRENCY_AFTER_RE.match(text, end)
+    if before:
+        start = before.start()
+    if after:
+        end = after.end()
+    tail = text[amount.end :].lstrip()[:1]
+    is_money = bool(before or after) or not (tail and tail.isalpha())
+    return is_money, text[start:end]
 
 
 def _r8_magnitude_figures(text: str, *, pool_side: bool = False) -> list[tuple[str, float, float, bool]]:
@@ -1054,6 +1092,13 @@ def _r8_magnitude_matches(text: str, *, pool_side: bool = False) -> list[tuple[s
         )
         scale = _R8_MAGNITUDE_SCALE[m.group(2)]
         out.append((m.group(1), raw * scale, scale, is_money, _r8_written(text, m.start(), m.end())))
+    # Magnitude words of the answer language read like 亿 / 万 (both sides, so a pooled `9.67 亿` sources an answer's
+    # `967 million` and the other way round). An amount whose separators cannot be read safely is neither pooled nor named.
+    for amount in iter_word_amounts(text):
+        if amount.plain_number is None or amount.value is None:
+            continue
+        is_money, written = _r8_word_amount_money(text, amount)
+        out.append((amount.plain_number, amount.value, amount.scale, is_money, written))
     # r10: ¥379.55M already establishes money via currency symbol; no need to check the next character.
     seen: set[tuple[int, int]] = set()
     for m in _R8_CURRENCY_SUFFIX_RE.finditer(text):
@@ -1105,9 +1150,9 @@ def _extract_numbers_with_raw(text: str) -> list[tuple[float, str]]:
             continue
         dates.append(match.span())
     for m in _NUMBER_RE.finditer(text):
-        if any(start <= m.start(1) < end for start, end in dates):
+        (number_start, _), v, _unit = _number_token(m)
+        if any(start <= number_start < end for start, end in dates):
             continue
-        v = _norm_unit_value(m.group(1), m.group(2))
         if v is None:
             continue
         out.append((v, m.group(0).strip()))
@@ -1128,10 +1173,10 @@ def _extract_numbers_with_kind(text: str) -> list[tuple[float, bool]]:
         return []
     out: list[tuple[float, bool]] = []
     for m in _NUMBER_RE.finditer(text):
-        v = _norm_unit_value(m.group(1), m.group(2))
+        _, v, unit = _number_token(m)
         if v is None:
             continue
-        out.append((v, (m.group(2) or "").strip() in _RATIO_UNITS))
+        out.append((v, unit.strip() in _RATIO_UNITS))
     return out
 
 
@@ -1190,7 +1235,9 @@ def unsourced_absolute_figure_mentions(text: str, observed: set[float]) -> list[
     年份 2026 在历史里匹配得上，按「全部未匹配」判就漏了；而按「所有数字都要有出处」判，
     日期、序号、条数会把正常回答全打成造假。带单位的绝对量恰好圈出「业务数字」这一类，
     与 `pipeline_invariants._INV8_NUMBER_RE`（`亿|万|%`）选的是同一类东西——那条判据对，只是从没接到任何动作上。
-    ⚠ 仍判不到：英文散文（"about 163 million yuan"）与**裸**元数（`50,103,803`，没有量级单位也没有货币符号）。
+    Magnitude words of the answer language (`about 163 million yuan`, `5,96 Mrd. €`) count like 亿 / 万
+    (`_r8_word_amount_money`); a word after the amount (`12 million rows`) means it counts something else.
+    ⚠ 仍判不到：**裸**元数（`50,103,803`，没有量级单位也没有货币符号）。
     这是**已知缺口**、不是疏忽：`_INV8_NUMBER_RE` 同样如此，再扩要连带重估假阳，另开。
     （带货币符号的 `¥379.55M` r10 起认得——那是画布 KPI 卡的默认渲染，不认它两个方向都会错。）
     ⚠ 另一个已知假阳：常识数字（「中国人口约 14 亿」）没有出处也会被判。代价是多走一圈，
@@ -1518,13 +1565,12 @@ def _value_numbers_with_kind(text: str) -> list[tuple[float, bool]]:
     spans = _numeric_label_spans(text)
     out: list[tuple[float, bool]] = []
     for m in _NUMBER_RE.finditer(text):
-        start, end = m.span(1)
+        (start, end), v, unit = _number_token(m)
         if any(start < b and end > a for a, b in spans):
             continue
-        v = _norm_unit_value(m.group(1), m.group(2))
         if v is None:
             continue
-        out.append((v, (m.group(2) or "").strip() in _RATIO_UNITS))
+        out.append((v, unit.strip() in _RATIO_UNITS))
     return out
 
 

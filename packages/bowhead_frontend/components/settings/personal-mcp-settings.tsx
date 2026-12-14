@@ -22,6 +22,7 @@ import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
 import { formatDateTime } from "@/lib/locale";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { codedErrorMessage } from "@/lib/user-facing-error";
+import { toolDescriptionText } from "@/lib/tool-labels";
 import { CreateToolCard } from "@/components/canvas/sections/create-tool-card";
 import { personalCreateToolBackend } from "@/lib/create-tool-backend";
 import { useConnectorPresets } from "@/lib/use-connector-presets";
@@ -618,10 +619,11 @@ function personalToolSelection(
         operation_id: tool.remote_name,
         method: "MCP",
         path: "",
-        summary: tool.description,
+        summary: toolDescriptionText(tool),
         is_write: false,
         tags: [],
         imported: Boolean(tool.selected),
+        recommended: Boolean(tool.recommended),
         category: tool.risk === "write" ? ("external_write" as const) : tool.risk === "read" ? ("read" as const) : ("unknown" as const),
         ...(tool.schema_digest ? {} : { unavailable_reason: unavailable }),
       })),
@@ -1002,8 +1004,8 @@ function AgentBindingEditor({
                   />
                   <span>
                     <strong>{tool.remote_name}</strong>
-                    {tool.description ? (
-                      <small>{tool.description}</small>
+                    {tool.description || tool.description_hidden ? (
+                      <small>{toolDescriptionText(tool)}</small>
                     ) : null}
                   </span>
                 </label>

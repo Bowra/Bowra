@@ -14,6 +14,7 @@ import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { EmptyState } from "@/components/ui/state-block";
 import type { KbDocTypeDTO } from "@/lib/kb-knowledge-tables-api";
 import { canManageTemplate } from "@/lib/kb-matrix/template-view";
+import { useSeedText } from "@/lib/kb-seed-copy";
 
 export interface ExtractionTemplateGroupProps {
   items: KbDocTypeDTO[];
@@ -41,6 +42,7 @@ export function ExtractionTemplateGroup({
   emptyText,
 }: ExtractionTemplateGroupProps) {
   const t = useTranslations("knowledge_base.nav_v2");
+  const seedText = useSeedText();
   return (
     <section className="tgrp" data-testid="kb-tpl-group-extraction">
       <div className="tgh">
@@ -55,20 +57,23 @@ export function ExtractionTemplateGroup({
           {items.map((dt) => {
             const canManage = canManageTemplate(dt.created_by, uid, isAdmin);
             const records = recordCounts[dt.doc_type_id] ?? dt.record_count ?? 0;
+            const name = seedText.name(dt);
             return (
               <div className="tcard" key={dt.doc_type_id} data-testid={`kb-tpl-extraction-${dt.doc_type_id}`}>
                 <div className="nm">
-                  {dt.name}
+                  {name}
                   <span className="tag x">{t("tag_extraction")}</span>
                 </div>
                 {dt.fields.length > 0 && (
-                  <div className="cols">{dt.fields.map((f) => `${f.name}${f.required ? "*" : ""}`).join(" · ")}</div>
+                  <div className="cols">
+                    {dt.fields.map((f) => `${seedText.fieldLabel(dt, f)}${f.required ? "*" : ""}`).join(" · ")}
+                  </div>
                 )}
                 <div className="ft">
                   {t("extraction_meta", { fields: dt.fields.length, records })}
                   <span className="a">
                     <RowActionsMenu
-                      label={t("more_actions_for", { name: dt.name })}
+                      label={t("more_actions_for", { name })}
                       pending={busy}
                       actions={[
                         { id: "records", label: t("view_records"), onSelect: () => onViewRecords(dt) },

@@ -786,7 +786,7 @@ export function SkillsSettingsContent({
             target={drawerTarget}
             meId={me?.id ?? null}
             workflowCreatorEnabled={Boolean(me?.capabilities?.workflow_creator)}
-            coachEnabled={Boolean(me?.capabilities?.feedback_loop)}
+            coachEnabled
             teamRow={drawerTeamRow}
             onOpenTeamSkill={(row) => showDrawer({ kind: "team", skill: row, canManage: canManageTeam(row), canEdit: canEditTeam(row) })}
             onClose={hideDrawer}

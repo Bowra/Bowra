@@ -96,7 +96,7 @@ describe("ReportsPage loading summary", () => {
     renderIntl(<ReportsPage />);
 
     // First batch: skeleton, no count yet; the header carries the fixed description (no eyebrow, no Back to home).
-    expect(screen.getByRole("status", { name: "报告加载中" })).toBeTruthy();
+    expect(await screen.findByRole("status", { name: "报告加载中" })).toBeTruthy();
     expect(screen.queryByTestId("reports-total")).toBeNull();
     expect(screen.getByText("对话里生成的报告，可以打开、分享或下载。")).toBeTruthy();
     expect(screen.queryByText("回主页")).toBeNull();
@@ -274,7 +274,7 @@ describe("ReportsPage export history link", () => {
     renderIntl(<ReportsPage />);
     expect(screen.queryByTestId("exports-drawer")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "exports-param" }));
+    fireEvent.click(await screen.findByRole("button", { name: "exports-param" }));
 
     expect(screen.getByTestId("exports-drawer").getAttribute("data-canvas")).toBe("cv_9");
   });

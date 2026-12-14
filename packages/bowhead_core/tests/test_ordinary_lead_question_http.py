@@ -198,12 +198,15 @@ async def test_original_answer_continues_non_document_tools_without_replaying_he
     lead_tools = ("subagent_spawn", "clarification_ask", "skill_list", own_tool)
     orchestrator = case.app.state.orchestrator
     if mode in {"answer_card", "legacy_card_entry"}:
-        from bowhead_core.answer_cards import TOOL, break_even_spec
+        from bowhead_core.answer_cards import INTERACTIVE_TOOL, TOOL, break_even_spec, interactive_answer_spec
 
         # A plain first send offers the answer-card Tool; the resumed generation must offer the same Tools.
         if not orchestrator.tool_registry.has(TOOL):
             orchestrator.tool_registry.register(break_even_spec())
-        lead_tools = (*lead_tools, TOOL)
+        monkeypatch.setenv("FEATURE_INTERACTIVE_ANSWERS", "1" if mode == "answer_card" else "0")
+        if not orchestrator.tool_registry.has(INTERACTIVE_TOOL):
+            orchestrator.tool_registry.register(interactive_answer_spec())
+        lead_tools = (*lead_tools, TOOL, INTERACTIVE_TOOL)
     if mode == "legacy_card_entry":
         from bowhead_core import ordinary_lead_runtime
 
@@ -648,10 +651,8 @@ async def test_original_answer_continues_non_document_tools_without_replaying_he
         own = 1 if mode == "mixed_prefix" else 0
         assert len(lead_calls) == (3 if refused else 5 if protocol_repair else 4) + own
         if mode == "answer_card":
-            from bowhead_core.answer_cards import TOOL
-
-            # The paused and the resumed generations advertise the same answer-card Tool.
-            assert all(TOOL in {item["function"]["name"] for item in body.get("tools", [])} for body in lead_calls)
+            # The paused and resumed generations advertise both tools with identical schemas.
+            assert all({TOOL, INTERACTIVE_TOOL} <= {item["function"]["name"] for item in body.get("tools", [])} for body in lead_calls)
         messages = lead_calls[(3 if protocol_repair else 2) + own]["messages"]
         if own:
             listed = [m for m in lead_calls[1]["messages"] if m.get("tool_call_id") == "list-before-helper"]
@@ -676,6 +677,16 @@ async def test_original_answer_continues_non_document_tools_without_replaying_he
             json.loads(row["payload_json"]) for row in rows(case, "turn_events") if row["turn_id"] == turn_id and row["event_type"] == "tool_result"
         ]
         expected_returns = rejection_count if mode == "narrative" else 0 if mode == "no_tools" else 2 if repair else 1
+        if mode == "custom":
+            # A clarification resumes the Turn without relabeling the earlier delegation.
+            before = next(result for result in results if result.get("call_id") == "helper-native")
+            question_trace = next(result for result in results if result.get("call_id") == "question-native")
+            resumed = next(result for result in results if result.get("tool_name") == "skill_list")
+            actions = [before, question_trace, resumed]
+            assert len({item["action_id"] for item in actions}) == len({item["trace_call_id"] for item in actions}) == 3
+            starts = {event.payload["trace_call_id"]: event.payload for event in live_events if event.event_type == "llm.call_started"}
+            assert all(starts[item["trace_call_id"]]["subagent_id"] == item["subagent_id"] for item in actions)
+            assert starts[before["trace_call_id"]]["agent_execution_id"] == starts[resumed["trace_call_id"]]["agent_execution_id"]
         assert sum(result.get("tool_name") == "subagent_return" for result in results) == expected_returns
         assert sum(result.get("tool_name") == "skill_list" for result in results) == (0 if refused or mode == "second_question" else 1) + (
             own and own_tool == "skill_list"

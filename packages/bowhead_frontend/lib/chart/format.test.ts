@@ -19,6 +19,8 @@ import {
   formatExact,
   formatObservedValue,
   formatSourceValue,
+  formatHoverValue,
+  hoverFractionDigits,
   formatDisplayValue,
   resolveDisplayMagnitude,
   resolveAxisMagnitude,
@@ -590,6 +592,23 @@ describe("ordinary chart readouts", () => {
     expect(formatObservedValue(0.0009, "亿元")).toBe(`${digits}${unit}`);
     expect(tableHeaderWithUnit("Amount (亿元)", "亿元")).toBe("Amount (元)");
     expect(formatObservedPercentCell(0.123456, "fraction")).toBe(percent);
+  });
+
+  it("rounds a hover like a Table cell but keeps the supplied unit", () => {
+    setLocale("zh-CN");
+    expect(formatHoverValue(1234.56789, "USD")).toBe(formatObservedValue(1234.56789, "USD"));
+    expect(formatHoverValue(11.86027619821285)).toBe("11.8603");
+    expect(formatHoverValue(2000, "元", undefined, undefined, undefined, 2)).toBe("2,000.00元");
+    // A scaled money unit stays scaled and rounds to the cent; under 1 it keeps four decimals so 0.0167 亿元 is not 0.02.
+    expect(formatHoverValue(0.0167, "亿元")).toBe("0.0167亿元");
+    expect(formatHoverValue(-3.736878438839402, "亿元")).toBe("-3.74亿元");
+    expect(formatHoverValue(0.017, "亿元", undefined, undefined, undefined, hoverFractionDigits(0.0167, "亿元")!)).toBe("0.0170亿元");
+    // A fitted value in the column pads entered values to the cent, not to four decimals.
+    const fitted = Math.max(hoverFractionDigits(2900, "亿元")!, hoverFractionDigits(17542.328512, "亿元")!, hoverFractionDigits(0.0167, "亿元")!);
+    expect(formatHoverValue(2900, "亿元", undefined, undefined, undefined, fitted)).toBe("2,900.00亿元");
+    expect(formatHoverValue(17542.328512, "亿元", undefined, undefined, undefined, fitted)).toBe("17,542.33亿元");
+    expect(formatHoverValue(0.00000025, "亿元")).toBe("0.00000025亿元");
+    expect(formatHoverValue(1.5, "亿元", undefined, { decimal_mode: "fixed", decimal_places: 1 })).toBe("1.5亿元");
   });
 
   it("preserves unsafe integer tokens and compares them without Number coercion", () => {

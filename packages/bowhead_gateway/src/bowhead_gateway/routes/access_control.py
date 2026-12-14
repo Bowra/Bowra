@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import aiosqlite
+from bowhead_core.access_control import InactiveGroupError
 from bowhead_core.audit_actions import AuditAction
 from bowhead_core.resource_access import (
     SHAREABLE_KINDS,
@@ -23,7 +24,7 @@ from bowhead_core.subagent_write_boundary import (
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from bowhead_core import local_directory, share_service
+from bowhead_core import local_directory, share_service, team_departments
 from bowhead_gateway._entitlement_gate import require_not_readonly
 from bowhead_gateway.access_context import (
     access_context_to_dict,
@@ -82,10 +83,17 @@ class RuleConditions(BaseModel):
     department: str = Field(default="", max_length=200)
     title: str = Field(default="", max_length=200)
 
+    department_id: str | None = Field(default=None, min_length=1, max_length=80)
+    include_descendants: bool = False
+
     def to_rule(self, revision: int) -> local_directory.GroupRule:
-        rule = local_directory.GroupRule(self.department.strip(), self.title.strip(), revision)
-        if not (rule.department or rule.title):
-            raise HTTPException(422, {"code": "empty_rule"})
+        if self.department_id or self.include_descendants:
+            _require_departments()
+        rule = local_directory.GroupRule(self.department.strip(), self.title.strip(), revision, self.department_id, self.include_descendants)
+        try:
+            rule.encode()
+        except ValueError as exc:
+            raise _directory_error(exc) from exc
         return rule
 
 
@@ -93,7 +101,31 @@ class RuleUpdate(RuleConditions):
     revision: int = Field(ge=1)
 
 
+class RuleEdit(RuleUpdate):
+    preview_token: str | None = None
+
+
+class PreviewInput(RuleConditions):
+    group_id: str | None = None
+
+
+class DepartmentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    department_id: str | None = None
+    name: str = Field(default="", max_length=200)
+    parent_id: str | None = None
+    retire: bool = False
+    revision: str
+
+
+def _require_departments() -> None:
+    if not team_departments.departments_enabled():
+        raise HTTPException(404, {"code": "departments_disabled"})
+
+
 class ProfileUpdate(BaseModel):
+    department_ids: list[str] | None = None
+    directory_revision: str | None = None
     department: str = Field(max_length=200)
     title: str = Field(max_length=200)
     manager_id: str | None = Field(max_length=80)
@@ -107,11 +139,12 @@ def _require_local_directory() -> None:
 
 def _directory_error(exc: KeyError | ValueError) -> HTTPException:
     code = str(exc.args[0])
-    status_code = 404 if isinstance(exc, KeyError) else 409 if code == "stale_revision" else 422
+    status_code = 404 if isinstance(exc, KeyError) else 409 if code in ("stale_revision", "department_stale", "preview_stale") else 422
     return HTTPException(status_code, {"code": code})
 
 
 class GroupCreateDTO(BaseModel):
+    preview_token: str | None = None
     membership_rule: RuleConditions | None = None
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=500)
@@ -535,6 +568,7 @@ async def create_group(
             workspace_id=body.workspace_id,
             description=body.description,
             membership_rule=rule,
+            preview_token=body.preview_token,
             created_by=user.id,
         )
     except aiosqlite.IntegrityError as exc:
@@ -542,6 +576,8 @@ async def create_group(
     except SpaceGovernanceError as exc:
         raise _access_space_error(exc) from exc
     except ValueError as exc:
+        if rule:
+            raise _directory_error(exc) from exc
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc) or "invalid group") from exc
     await _audit(
         request=request,
@@ -567,22 +603,25 @@ async def list_groups(
 
 @router.post("/group-rules/preview", dependencies=[Depends(_require_local_directory)])
 async def preview_group_rule(
-    body: RuleConditions, user: User = Depends(_REQUIRE_ACCESS_ADMIN), access: AccessControlStore = Depends(_access_store)
+    body: PreviewInput, user: User = Depends(_REQUIRE_ACCESS_ADMIN), access: AccessControlStore = Depends(_access_store)
 ) -> local_directory.RulePreview:
-    return await local_directory.preview_rule(access.db_path, user.team_id, body.to_rule(1))
+    try:
+        return await local_directory.preview_rule(access.db_path, user.team_id, body.to_rule(1), body.group_id)
+    except (ValueError, KeyError) as exc:
+        raise _directory_error(exc) from exc
 
 
 @router.put("/groups/{group_id}/rule", dependencies=[Depends(_require_local_directory), Depends(require_not_readonly)])
 async def update_group_rule(
     group_id: str,
-    body: RuleUpdate,
+    body: RuleEdit,
     request: Request,
     user: User = Depends(_REQUIRE_ACCESS_ADMIN),
     access: AccessControlStore = Depends(_access_store),
     store: UserStore = Depends(_store),
 ) -> local_directory.GroupRule:
     try:
-        rule = await local_directory.update_rule(access.db_path, user.team_id, group_id, body.to_rule(body.revision))
+        rule = await local_directory.update_rule(access.db_path, user.team_id, group_id, body.to_rule(body.revision), body.preview_token)
     except (KeyError, ValueError) as exc:
         raise _directory_error(exc) from exc
     await _audit(
@@ -597,6 +636,50 @@ async def update_group_rule(
     return rule
 
 
+@router.get("/teams/{team_id}/departments", dependencies=[Depends(_require_departments)])
+async def list_departments(
+    team_id: str, user: User = Depends(_REQUIRE_ACCESS_ADMIN), access: AccessControlStore = Depends(_access_store)
+) -> team_departments.Directory:
+    if team_id != user.team_id:
+        raise HTTPException(404, {"code": "department_missing"})
+    return await team_departments.list_departments(access.db_path, team_id)
+
+
+@router.post("/teams/{team_id}/departments", dependencies=[Depends(_require_departments), Depends(require_not_readonly)])
+async def save_department(
+    team_id: str,
+    body: DepartmentUpdate,
+    request: Request,
+    user: User = Depends(_REQUIRE_ACCESS_ADMIN),
+    access: AccessControlStore = Depends(_access_store),
+    store: UserStore = Depends(_store),
+) -> dict[str, str]:
+    if team_id != user.team_id:
+        raise HTTPException(404, {"code": "department_missing"})
+    try:
+        unit = await team_departments.save_department(
+            access.db_path,
+            team_id,
+            department_id=body.department_id,
+            name=body.name,
+            parent_id=body.parent_id,
+            retire=body.retire,
+            revision=body.revision,
+        )
+    except (ValueError, KeyError) as exc:
+        raise _directory_error(exc) from exc
+    await _audit(
+        request=request,
+        store=store,
+        user=user,
+        action=AuditAction.TEAM_DEPARTMENT_UPDATED,
+        target_kind="department",
+        target_id=unit,
+        payload={"retired": body.retire, "created": body.department_id is None, "parent_id": body.parent_id},
+    )
+    return {"id": unit}
+
+
 @router.get("/teams/{team_id}/members/{member_id}/organization", dependencies=[Depends(_require_local_directory)])
 async def get_member_organization(
     team_id: str, member_id: str, user: User = Depends(_REQUIRE_ACCESS_ADMIN), access: AccessControlStore = Depends(_access_store)
@@ -606,6 +689,33 @@ async def get_member_organization(
     try:
         return await local_directory.read_profile(access.db_path, team_id, member_id)
     except KeyError as exc:
+        raise _directory_error(exc) from exc
+
+
+@router.post("/teams/{team_id}/members/{member_id}/organization/preview", dependencies=[Depends(_require_departments)])
+async def preview_member_organization(
+    team_id: str,
+    member_id: str,
+    body: ProfileUpdate,
+    user: User = Depends(_REQUIRE_ACCESS_ADMIN),
+    access: AccessControlStore = Depends(_access_store),
+) -> local_directory.ProfileImpact:
+    if team_id != user.team_id:
+        raise HTTPException(404, {"code": "member_not_found"})
+    if body.department_ids is None or body.directory_revision is None:
+        raise HTTPException(409, {"code": "department_stale"})
+    try:
+        return await local_directory.preview_profile(
+            access.db_path,
+            team_id,
+            member_id,
+            department=body.department.strip(),
+            title=body.title.strip(),
+            department_ids=body.department_ids,
+            directory_revision=body.directory_revision,
+            revision=body.revision,
+        )
+    except (KeyError, ValueError) as exc:
         raise _directory_error(exc) from exc
 
 
@@ -622,10 +732,14 @@ async def update_member_organization(
     if team_id != user.team_id:
         raise HTTPException(404, {"code": "member_not_found"})
     try:
+        if body.department_ids is not None:
+            _require_departments()
         profile = await local_directory.save_profile(
             access.db_path,
             team_id,
             member_id,
+            department_ids=body.department_ids,
+            directory_revision=body.directory_revision,
             department=body.department.strip(),
             title=body.title.strip(),
             manager_id=body.manager_id or None,
@@ -645,6 +759,36 @@ async def update_member_organization(
     return profile
 
 
+@router.delete(
+    "/groups/{group_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(_require_local_directory), Depends(require_not_readonly)],
+)
+async def delete_rule_group(
+    group_id: str,
+    request: Request,
+    revision: int = Query(ge=1),
+    user: User = Depends(_REQUIRE_ACCESS_ADMIN),
+    access: AccessControlStore = Depends(_access_store),
+    store: UserStore = Depends(_store),
+) -> None:
+    try:
+        revoked = await access.delete_rule_group(user.team_id, group_id, revision=revision)
+    except TeamSubagentWriteBoundaryError as exc:
+        raise HTTPException(409, {"code": "group_subagent_grant"}) from exc
+    except (ValueError, KeyError) as exc:
+        raise _directory_error(exc) from exc
+    await _audit(
+        request=request,
+        store=store,
+        user=user,
+        action=AuditAction.ACCESS_RULE_GROUP_DELETED,
+        target_kind="group",
+        target_id=group_id,
+        payload={"revision": revision, "revoked_grants": revoked},
+    )
+
+
 @router.get("/groups/{group_id}", response_model=GroupDTO)
 async def get_group(
     group_id: str,
@@ -652,7 +796,7 @@ async def get_group(
     access_store: AccessControlStore = Depends(_access_store),
 ) -> GroupDTO:
     group = await access_store.get_group(user.team_id, group_id)
-    if group is None:
+    if group is None or group.status != "active":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "group not found")
     return _group_to_dto(group)
 
@@ -663,7 +807,8 @@ async def list_group_members(
     user: User = Depends(_REQUIRE_ACCESS_ADMIN),
     access_store: AccessControlStore = Depends(_access_store),
 ) -> GroupMemberListDTO:
-    if await access_store.get_group(user.team_id, group_id) is None:
+    group = await access_store.get_group(user.team_id, group_id)
+    if group is None or group.status != "active":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "group not found")
     members = await access_store.list_group_members(user.team_id, group_id)
     return GroupMemberListDTO(items=[_member_to_dto(m) for m in members])
@@ -854,6 +999,8 @@ async def upsert_resource_grant(
             resource_workspace_id=resource_workspace_id,
             expires_at=_validate_expires_at(body.expires_at),
         )
+    except InactiveGroupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "group not found") from exc
     except SpaceGovernanceError as exc:
         raise _access_space_error(exc) from exc
     await _audit(

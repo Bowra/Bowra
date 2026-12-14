@@ -80,19 +80,13 @@ class CanvasPdfExportProcessor:
         context: ExportExecutionContext,
     ) -> ExportCompletion:
         if not self.supports(job.fmt, job.profile):
-            raise ExportProcessingError(
-                "unsupported_required_capability",
-                "该导出范围暂不支持",
-            )
+            raise ExportProcessingError("unsupported_required_capability")
         snapshot = await self.snapshot_store.get_snapshot(job.snapshot_id)
         if snapshot is None or not _snapshot_matches_job(
             snapshot=snapshot,
             job=job,
         ):
-            raise ExportProcessingError(
-                "snapshot_unavailable",
-                "导出快照不可用，请重新导出",
-            )
+            raise ExportProcessingError("snapshot_unavailable")
         attempt_dir = _prepare_attempt_dir(
             staging_root=self.staging_root,
             job_id=job.id,
@@ -150,11 +144,7 @@ class CanvasPdfExportProcessor:
                 on_progress=context.advance,
             )
             if outcome.quality_status == "rejected":
-                raise ExportProcessingError(
-                    "export_validation_rejected",
-                    "导出完整性校验未通过，请重新导出",
-                    quality_status="rejected",
-                )
+                raise ExportProcessingError("export_validation_rejected", quality_status="rejected")
             await context.ensure_current()
             await context.advance(
                 "persisting",
@@ -175,10 +165,7 @@ class CanvasPdfExportProcessor:
         except (ExportAttemptStale, ExportProcessingError):
             raise
         except Exception as exc:
-            raise ExportProcessingError(
-                "renderer_failed",
-                "导出处理失败，请重新导出",
-            ) from exc
+            raise ExportProcessingError("renderer_failed") from exc
         finally:
             _cleanup_attempt(
                 staging_root=self.staging_root,
@@ -198,7 +185,7 @@ class CanvasPdfExportProcessor:
     ) -> ExportCompletion:
         await context.ensure_current()
         if not current_manifest_payload_matches(manifest, job_id=job_id, fmt=snapshot.fmt):
-            raise ExportProcessingError("export_manifest_invalid", "导出校验清单无效，请重新导出")
+            raise ExportProcessingError("export_manifest_invalid")
         manifest_content = json.dumps(
             manifest,
             ensure_ascii=False,
@@ -207,7 +194,7 @@ class CanvasPdfExportProcessor:
             separators=(",", ":"),
         ).encode("utf-8")
         if len(manifest_content) > MAX_COPY_MANIFEST_BYTES:
-            raise ExportProcessingError("export_manifest_too_large", "导出校验清单过大，请缩小报告后重试")
+            raise ExportProcessingError("export_manifest_too_large")
         base_name = _safe_export_title(snapshot.title)
         staged_artifacts: list[StagedArtifact] = []
         published = False
@@ -310,10 +297,7 @@ def _include_appendix(snapshot: ExportSnapshot) -> bool:
     options = request.get("options") if isinstance(request, dict) else None
     value = options.get("include_appendix") if isinstance(options, dict) else None
     if not isinstance(value, bool):
-        raise ExportProcessingError(
-            "invalid_options",
-            "导出选项无效，请重新导出",
-        )
+        raise ExportProcessingError("invalid_options")
     return value
 
 
@@ -330,10 +314,7 @@ def _assert_pdf_plan(
     )
     invalid = [item for item in plan if item.action not in {"render", "fallback"}]
     if invalid:
-        raise ExportProcessingError(
-            "unsupported_required_capability",
-            "完整报告包含当前无法可靠导出的内容",
-        )
+        raise ExportProcessingError("unsupported_required_capability")
 
 
 def _prepare_attempt_dir(
@@ -343,24 +324,15 @@ def _prepare_attempt_dir(
     attempt: int,
 ) -> Path:
     if not staging_root.is_absolute() or not re.fullmatch(r"exp_[a-zA-Z0-9_-]+", job_id) or attempt < 1:
-        raise ExportProcessingError(
-            "export_staging_invalid",
-            "导出执行环境不可用，请稍后重试",
-        )
+        raise ExportProcessingError("export_staging_invalid")
     staging_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if staging_root.is_symlink() or not staging_root.is_dir():
-        raise ExportProcessingError(
-            "export_staging_invalid",
-            "导出执行环境不可用，请稍后重试",
-        )
+        raise ExportProcessingError("export_staging_invalid")
     attempt_dir = staging_root / job_id / f"attempt-{attempt}"
     try:
         attempt_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
     except FileExistsError as exc:
-        raise ExportProcessingError(
-            "export_staging_conflict",
-            "导出执行环境冲突，请重新导出",
-        ) from exc
+        raise ExportProcessingError("export_staging_conflict") from exc
     return attempt_dir
 
 

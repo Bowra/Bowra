@@ -25,6 +25,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from bowhead_core.citation_marks import CITE_MARKER_RE, NUMBERED_RE
+from bowhead_core.magnitude_words import MAGNITUDE_WORD, word_scale
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -46,7 +47,12 @@ _PRESETS: dict[str, str] = {
 # Current numbered sources and turn-scoped chart/source references both survive rewriting.
 # Source-linked numeric adjacency follows the frontend citation plugin. Spell
 # out ASCII word boundaries: Python's Unicode \w would exclude adjacent CJK text.
-_CITED_NUM_RE = re.compile(r"(?<![A-Za-z0-9_.])([+\-−]?[0-9][0-9,，.]*(?:e[+-]?[0-9]+)?(?:\s?[^\s\[\]]{1,4})?)\s\[([0-9]{1,3})\]")  # noqa: RUF001 regex intentionally includes Unicode minus and fullwidth comma
+# A magnitude word (`967 million [1]`, `5,96 Mrd. € [1]`) is part of the cited value, with an optional currency
+# token after it, as the binder places `[N]` after it (`citation_marks._WORD_CURRENCY_SWALLOW_RE`).
+_CITED_NUM_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])([+\-−]?[0-9][0-9,，.]*(?:e[+-]?[0-9]+)?"  # noqa: RUF001 regex intentionally includes Unicode minus and fullwidth comma
+    rf"(?:\s?(?:{MAGNITUDE_WORD}(?:\s[^\s\[\]]{{1,4}})?|[^\s\[\]]{{1,4}}))?)\s\[([0-9]{{1,3}})\]"
+)
 _BARE_YEAR_RE = re.compile(r"^[+\-−]?(19|20)\d{2}\s?年?$")  # noqa: RUF001 regex intentionally includes Unicode minus
 _CUSTOM_PROMPT_MAX = 1000
 # Literal comparison only: keep decimal/group separators, signs and common scale
@@ -56,13 +62,25 @@ _CUSTOM_PROMPT_MAX = 1000
 # remove it, and counting it raised a numbers-changed warning on unchanged values.
 _NUMERIC_TOKEN_RE = re.compile(
     r"(?P<number>[+\-\u2212]?\d+(?:[.,\uff0c'\u2019\u00a0\u202f]\d+| \d{3}(?!\d))*(?:[eE][+\-]?\d+)?)"
-    r"(?:[ \u00a0\u202f]?(?P<suffix>[%\uff05\u2030]|[\u4e07\u4ebf\u5343\u5146]|[KMBT](?![A-Za-z])|pp\b))?"
+    rf"(?:[ \u00a0\u202f]?(?P<suffix>{MAGNITUDE_WORD}|[%\uff05\u2030]|[\u4e07\u4ebf\u5343\u5146]|[KMBT](?![A-Za-z])|pp\b))?"
 )
+
+
+def _numeric_token(match: re.Match[str]) -> str:
+    """One literal numeric token; a magnitude word keeps one space and its case is ignored ("967 million")."""
+    suffix = match["suffix"] or ""
+    if suffix and word_scale(suffix) is not None:
+        return f"{match['number']} {suffix.lower()}"
+    return match["number"] + suffix
+
+
+def _has_custom_instruction(custom_prompt: str | None) -> bool:
+    return bool(custom_prompt and custom_prompt.strip())
 
 
 def validate_rewrite_request(preset: str | None, custom_prompt: str | None) -> None:
     """Validate the P1-B rewrite contract before starting an SSE response."""
-    if custom_prompt and custom_prompt.strip():
+    if _has_custom_instruction(custom_prompt):
         return
     if preset is None or preset in _PRESETS:
         return
@@ -80,9 +98,25 @@ def _safety_suffix() -> str:
     )
 
 
+def _custom_safety_suffix() -> str:
+    # A preset only rewords. The user's own instruction may ask to remove content
+    # ("drop the second sentence", "cut it to half"); the number warning still
+    # flags removed numbers and citations, so the user sees what went.
+    return (
+        "Safety boundary: never add or replace facts, numbers, SQL, chart/table content, examples, conclusions, "
+        "source_refs or citations. Remove content only when the instruction explicitly asks to remove or cut it: "
+        "then you may delete the sentences, facts, numbers, examples or conclusions it covers, together with the "
+        "citation markers attached to them. Without such a request, remove nothing. "
+        "Everything you keep stays exact: each kept citation marker [N] or [cite:N] stays unchanged next to the same number. "
+        "If the original has no citation markers, the output must not add any. "
+        "Keep the original language unless translation is explicitly requested. "
+        "Expansion may explain only the supplied content; it cannot introduce new facts."
+    )
+
+
 def _resolve_prompt(preset: str | None, custom_prompt: str | None) -> str:
-    if custom_prompt:
-        return f"{custom_prompt.strip()[:_CUSTOM_PROMPT_MAX]}\n\n{_safety_suffix()}"
+    if custom_prompt and custom_prompt.strip():
+        return f"{custom_prompt.strip()[:_CUSTOM_PROMPT_MAX]}\n\n{_custom_safety_suffix()}"
     if preset and preset in _PRESETS:
         return f"{_PRESETS[preset]}\n\n{_safety_suffix()}"
     validate_rewrite_request(preset, custom_prompt)
@@ -93,13 +127,26 @@ def _build_messages(
     selection_text: str,
     instruction: str,
     source_refs: list[dict[str, Any]] | None,
+    *,
+    removal_allowed: bool = False,
 ) -> list[dict[str, str]]:
+    if removal_allowed:
+        content_rule = (
+            "Never add, replace or reorder facts, numbers, SQL, chart/table content, source_refs or citations. "
+            "Remove content only when the user's instruction explicitly asks to remove or cut it; the citation "
+            "markers attached to removed content are removed with it. Without such a request, remove nothing. "
+            "Every citation marker [N] you keep stays exactly as written; "
+        )
+    else:
+        content_rule = (
+            "不得新增、删除、替换或重排事实、数字、SQL、图表/table 内容、source_refs 或 citation. 引用角标 [N] 必须**原样保留**, 出现次数与原文一致; "
+        )
     sys = (
         "你是 Bowhead 报告改写助手. "
         "用户给一段报告文字 + 指令, 你按指令改写. "
         "**强约束**: 输出**只**包含改写后的纯文本, 不加引号 / 解释 / 前后缀. "
-        "不得新增、删除、替换或重排事实、数字、SQL、图表/table 内容、source_refs 或 citation. "
-        "引用角标 [N] 必须**原样保留**, 出现次数与原文一致; 角标前锚定的数字（如 `9627万元 [1]`）"
+        f"{content_rule}"
+        "角标前锚定的数字（如 `9627万元 [1]`）"
         "本体也不得改动——改了会让「已验证」视觉套在错数字上. "
         "即使用户要求补数据或补引用, 也只能改写表达, 不能创造新数字或新 citation."
     )
@@ -127,7 +174,7 @@ def _detect_numeric_drift(original: str, rewritten: str) -> list[str]:
 
     def tokens(text: str) -> Counter[str]:
         prose = CITE_MARKER_RE.sub("", NUMBERED_RE.sub("", text or ""))
-        return Counter(match["number"] + (match["suffix"] or "") for match in _NUMERIC_TOKEN_RE.finditer(prose))
+        return Counter(_numeric_token(match) for match in _NUMERIC_TOKEN_RE.finditer(prose))
 
     before, after = tokens(original), tokens(rewritten)
     return sorted(set((after - before) + (before - after)))
@@ -220,7 +267,7 @@ async def stream_rewrite(
     from bowhead_router import LLMRequest, LLMResponse, Message
 
     instruction = _resolve_prompt(preset, custom_prompt)
-    msg_dicts = _build_messages(selection_text, instruction, source_refs)
+    msg_dicts = _build_messages(selection_text, instruction, source_refs, removal_allowed=_has_custom_instruction(custom_prompt))
 
     # _build_messages produces [{role:system,...},{role:user,...}]; split into LLMRequest.system
     # and user Message(s) for the router (its contract gives system a separate field).

@@ -8,7 +8,7 @@
  * Toast states (spike C17 findings, branch table):
  * - running: info, format icon, `running_title` / `running_sub`, indeterminate progress (never auto-dismisses);
  * - done: success, `ready_title`, "file · size" (+ `legacy_notice`), Download link; a legacy contract adds Regenerate;
- * - failed job: error, `failed_title`, the job's reason or `failed_generic`, Retry; a PPTX with a template adds
+ * - failed job: error, `failed_title`, the job's reason (`exportJobFailureText`) or `failed_generic`, Retry; a PPTX with a template adds
  *   "retry with default theme";
  * - failed to start: as failed, with `exportStartErrorInfo` copy, Retry only when retryable, and copyable diagnostics;
  * - timed out (polling gives up after ~60 s; the job may still finish): warning, `timeout_title` / `timeout_sub`, and
@@ -38,6 +38,7 @@ import {
 } from "@/lib/api";
 import {
   ExportTaskIcon,
+  exportJobFailureText,
   exportReadyDescription,
   exportStartErrorInfo,
   openExportHistoryHere,
@@ -279,7 +280,7 @@ function taskToastFields(task: ExportTask): ToastPatch {
       text: t("failed_title", { fmt: fmtLabel }),
       description: startInfo
         ? (startInfo.retryable ? `${t(startInfo.key)} ${t("start_retry_hint")}` : t(startInfo.key))
-        : job?.error || t("failed_generic"),
+        : (job ? exportJobFailureText(job, t) : null) ?? t("failed_generic"),
       actions: actions.length ? actions : undefined,
       diagnostics: startError ? { error: startError, surface: "export" } : undefined,
     };

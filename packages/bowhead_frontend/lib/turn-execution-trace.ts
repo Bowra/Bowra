@@ -1,4 +1,6 @@
 import type { TurnEventDTO, TurnPromptPreviewDTO } from "@/lib/api";
+import { clarificationHeadingMessage } from "./clarification-heading";
+import { staticTranslator } from "./locale-messages";
 
 export type TraceKind = "input" | "prompt" | "model" | "tool" | "wait" | "answer" | "resume" | "output" | "event";
 
@@ -58,7 +60,13 @@ function waitId(event: string, payload: Record<string, unknown>): string | undef
 
 function waitQuestion(payload: Record<string, unknown>): string | undefined {
   const first = Array.isArray(payload.questions) ? payload.questions[0] as { question?: unknown } | undefined : undefined;
-  return preview(first?.question) ?? preview(payload.title) ?? preview(payload.fallback_text) ?? preview(payload.prompt);
+  return preview(first?.question) ?? preview(payload.title) ?? preview(payload.fallback_text) ?? preview(codedHeading(payload)) ?? preview(payload.prompt);
+}
+
+/** A product-written card heading (`fallback_kind`), worded in the interface language. */
+function codedHeading(payload: Record<string, unknown>): string | undefined {
+  const message = clarificationHeadingMessage(payload.fallback_kind, payload.fallback_params);
+  return message ? staticTranslator("clarification")(message.key, message.values) : undefined;
 }
 
 function waitAnswer(payload: Record<string, unknown>, options: unknown): string | undefined {

@@ -2,14 +2,42 @@ import { responseRequestId } from "./error-presentation";
 import { attachHttpCause, HttpResponseFailure, isHtmlErrorBody } from "./user-facing-error";
 import { appFetch as fetch } from "@/lib/base-path";
 
-export interface RuleConditions { department: string; title: string }
+export interface Department {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  path: string;
+  depth: number;
+  member_count: number;
+}
+export interface DepartmentDirectory { items: Department[]; revision: string }
+export interface DepartmentUpdate {
+  department_id: string | null;
+  name: string;
+  parent_id: string | null;
+  revision: string;
+  retire: boolean;
+}
+export interface RuleConditions {
+  department: string;
+  title: string;
+  department_id?: string;
+  include_descendants?: boolean;
+}
 export interface GroupRule extends RuleConditions { revision: number }
-export interface OrganizationProfile extends RuleConditions {
+export interface OrganizationProfile extends Pick<RuleConditions, "department" | "title"> {
+  department_ids?: string[];
+  directory_revision?: string;
   manager_id: string | null;
   manager_label: string | null;
   revision: number;
 }
 export interface RulePreview {
+  token?: string;
+  added?: RulePreview["items"];
+  removed?: RulePreview["items"];
+  added_count?: number;
+  removed_count?: number;
   total: number;
   items: { user_id: string; display_name: string | null; email: string }[];
 }
@@ -158,11 +186,61 @@ export function createAccessGroup(input: {
   description?: string;
   workspace_id?: string | null;
   membership_rule?: RuleConditions;
+  preview_token?: string;
 }, teamId?: string): Promise<AccessGroup> {
   return req("/api/v1/groups", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(teamId ? { "X-Team-Id": teamId } : {}) },
     body: JSON.stringify(input),
+  });
+}
+
+export function fetchDepartments(teamId: string): Promise<DepartmentDirectory> {
+  return req("/api/v1/teams/" + encodeURIComponent(teamId) + "/departments", {
+    cache: "no-store", headers: { "X-Team-Id": teamId },
+  });
+}
+
+function postDepartment(teamId: string, update: DepartmentUpdate): Promise<{ id: string }> {
+  return req("/api/v1/teams/" + encodeURIComponent(teamId) + "/departments", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Team-Id": teamId }, body: JSON.stringify(update),
+  });
+}
+
+function interrupted(error: unknown): boolean {
+  return error instanceof TypeError || error instanceof SyntaxError ||
+    (error instanceof AdminAccessError && [408, 502, 503, 504].includes(error.status));
+}
+
+export async function saveDepartment(teamId: string, update: DepartmentUpdate): Promise<{ id: string }> {
+  const id = update.department_id;
+  if (!update.retire || !id) return postDepartment(teamId, update);
+  // A lost response can mean the retirement committed. Never replay a create,
+  // target a same-named replacement or automatically accept a new tree revision.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await postDepartment(teamId, update);
+    } catch (err) {
+      const reference = err instanceof AdminAccessError ? err.requestId : undefined;
+      const stale = err instanceof AdminAccessError && err.code === "department_stale";
+      if (!interrupted(err) && !stale) throw err;
+      let latest: DepartmentDirectory;
+      try {
+        latest = await fetchDepartments(teamId);
+      } catch (readFailure) {
+        if (readFailure instanceof AdminAccessError && [401, 403].includes(readFailure.status)) throw readFailure;
+        throw new AdminAccessError(0, "retirement_unconfirmed", "", reference);
+      }
+      if (!latest.items.some(item => item.id === id)) return { id };
+      if (stale || latest.revision !== update.revision) throw new AdminAccessError(409, "department_stale", "", reference);
+      if (attempt > 0) throw new AdminAccessError(0, "retirement_interrupted", "", reference);
+    }
+  }
+}
+
+export function deleteRuleGroup(teamId: string, groupId: string, revision: number): Promise<void> {
+  return req(`/api/v1/groups/${encodeURIComponent(groupId)}?revision=${revision}`, {
+    method: "DELETE", headers: { "X-Team-Id": teamId },
   });
 }
 
@@ -174,19 +252,31 @@ export function fetchOrganizationProfile(teamId: string, userId: string): Promis
   return req(organizationPath(teamId, userId), { cache: "no-store", headers: { "X-Team-Id": teamId } });
 }
 
+export interface ProfileImpact {
+  added: string[];
+  removed: string[];
+  retained_by_name: string[];
+}
+
+export function previewOrganizationProfile(teamId: string, userId: string, profile: Omit<OrganizationProfile, "manager_label">): Promise<ProfileImpact> {
+  return req(organizationPath(teamId, userId) + "/preview", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Team-Id": teamId }, body: JSON.stringify(profile),
+  });
+}
+
 export function saveOrganizationProfile(teamId: string, userId: string, profile: Omit<OrganizationProfile, "manager_label">): Promise<OrganizationProfile> {
   return req(organizationPath(teamId, userId), {
     method: "PUT", headers: { "Content-Type": "application/json", "X-Team-Id": teamId }, body: JSON.stringify(profile),
   });
 }
 
-export function previewGroupRule(teamId: string, conditions: RuleConditions): Promise<RulePreview> {
+export function previewGroupRule(teamId: string, conditions: RuleConditions & { group_id?: string }): Promise<RulePreview> {
   return req("/api/v1/group-rules/preview", {
     method: "POST", headers: { "Content-Type": "application/json", "X-Team-Id": teamId }, body: JSON.stringify(conditions),
   });
 }
 
-export function saveGroupRule(teamId: string, groupId: string, rule: GroupRule): Promise<GroupRule> {
+export function saveGroupRule(teamId: string, groupId: string, rule: GroupRule & { preview_token?: string }): Promise<GroupRule> {
   return req(`/api/v1/groups/${encodeURIComponent(groupId)}/rule`, {
     method: "PUT", headers: { "Content-Type": "application/json", "X-Team-Id": teamId }, body: JSON.stringify(rule),
   });

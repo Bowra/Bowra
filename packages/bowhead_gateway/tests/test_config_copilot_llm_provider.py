@@ -80,7 +80,9 @@ async def test_runtime_key_normalized_and_noted(reg_and_ctx) -> None:
     registration, ctx = reg_and_ctx()
     result = await registration.materializer(ctx, _draft(name="  阿里 DashScope 接入  "))
     assert result.normalized["name"] == "dashscope"  # Strip Chinese/spaces, lowercase, trim hyphens.
-    assert result.notes["name"] == "已规范化为 dashscope"
+    assert result.notes["name"] == "Normalized to dashscope."
+    # The interface words the note from its code (English run audit S7).
+    assert result.note_codes["name"] == {"code": "provider_name_normalized", "params": {"name": "dashscope"}}
     assert not [issue for issue in result.issues if issue.field == "name"]
 
 
@@ -99,6 +101,7 @@ async def test_base_url_tail_stripped(reg_and_ctx) -> None:
     result = await registration.materializer(ctx, _draft(base_url="https://api.x.com/v1/chat/completions"))
     assert result.normalized["base_url"] == "https://api.x.com/v1"
     assert "base_url" in result.notes
+    assert result.note_codes["base_url"] == {"code": "base_url_tail_removed", "params": {"tail": "/chat/completions"}}
 
 
 @pytest.mark.asyncio
@@ -112,6 +115,7 @@ async def test_caps_filtered_by_protocol(reg_and_ctx) -> None:
         ),
     )
     assert [issue.code for issue in result.issues] == ["cap_unsupported"]
+    assert result.issues[0].params == {"protocol": "anthropic_compatible", "caps": "rerank"}
     assert result.normalized["models"][0]["caps"] == ["chat"]
 
 

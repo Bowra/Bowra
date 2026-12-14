@@ -261,19 +261,7 @@
 .catalogTable td {
   vertical-align: middle;
 }
-.groupRow th {
-  padding: 10px 12px 6px;
-  background: var(--c-bg);
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm, 0.75rem);
-  font-weight: 600;
-  text-align: start;
-}
-/* A built-in Plugin's group switch sits in the Team switch column of the group row (Tools page). */
-.groupRow td {
-  padding: 10px 12px 6px;
-  background: var(--c-bg);
-}
+/* A built-in Plugin's group switch sits in the Team switch column of its group row (Tools page). */
 .groupSwitch {
   display: inline-flex;
   align-items: center;
@@ -296,7 +284,7 @@
 .subgroupItem {
   padding-inline-start: 28px;
 }
-/* 管理连接 after a team connection group's note: the exact connection on the team tab. */
+/* 管理连接 at the end of a team connection group: the exact connection on the team tab. */
 .groupLink {
   margin-left: 12px;
   color: var(--c-accent-text);

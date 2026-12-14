@@ -112,7 +112,6 @@ function Sessions() {
         onQueryChange={() => undefined}
         onPick={() => undefined}
         onTogglePin={() => undefined}
-        archiveEnabled
         onArchive={() => "success" as const}
         onDelete={(id) => {
           window.deletedSessions.push(id);

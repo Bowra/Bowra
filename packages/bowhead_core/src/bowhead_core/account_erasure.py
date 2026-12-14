@@ -60,6 +60,9 @@ _PARENTS = {
 }
 _ROOTS = {
     "llm_request_chunks": "turn_id IN (SELECT turn_id FROM llm_request_records WHERE user_id=?)",
+    "trace_model_decisions": "record_id IN (SELECT id FROM llm_request_records WHERE user_id=?)",
+    "trace_tool_actions": "record_id IN (SELECT id FROM llm_request_records WHERE user_id=?)",
+    "trace_observations": "record_id IN (SELECT id FROM llm_request_records WHERE user_id=?)",
     "llm_request_changes": "record_id IN (SELECT id FROM llm_request_records WHERE user_id=?)",
     "terminal_auth_scope_epochs": "(scope_kind='user_account' AND scope_ref=?) OR (scope_kind='session_visibility' AND scope_ref IN (SELECT id FROM sessions WHERE user_id=?))",
     "terminal_authority_scope_epochs": "scope_kind='user_account' AND scope_ref=?",

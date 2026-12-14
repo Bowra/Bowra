@@ -13,7 +13,6 @@ import { FolderOpen } from "lucide-react";
 
 import { LucideGlyph } from "@/components/icon-refresh";
 import { requestResultsTurnFiles } from "@/lib/canvas-workspace-focus";
-import { useResultsWorkspaceCapabilitySnapshot } from "@/lib/use-results-workspace-capability";
 
 export function TurnWorkFiles({
   count,
@@ -27,7 +26,6 @@ export function TurnWorkFiles({
   turnId?: string | null;
 }) {
   const t = useTranslations("attachment");
-  const resultsWorkspace = useResultsWorkspaceCapabilitySnapshot();
   if (count <= 0) return null;
   const text = running && !delivered
     ? t("work_files_line_live", { count })
@@ -40,7 +38,7 @@ export function TurnWorkFiles({
       <span>{text}</span>
     </>
   );
-  if (!turnId || !resultsWorkspace) {
+  if (!turnId) {
     return <p className="chat-work-files" data-testid="turn-work-files">{content}</p>;
   }
   return (

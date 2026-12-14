@@ -111,7 +111,7 @@ export function resultPinTitle(pin: ResultPin): string {
  */
 export function resultPinRoute(pin: ResultPin): string {
   if (pin.kind === "report") {
-    return pin.session_id ? reportHrefForSession(pin.session_id) : "/reports/";
+    return pin.session_id ? reportHrefForSession(pin.session_id) : `/reports/?canvas_id=${encodeURIComponent(pin.pin_id)}&scope=all_spaces`;
   }
   // The shared-file viewer accepts only the file's identity (its first version); the others open the version shown.
   if (pin.opens === "shared_view") return `/files/view/?file=${encodeURIComponent(pin.pin_id)}`;

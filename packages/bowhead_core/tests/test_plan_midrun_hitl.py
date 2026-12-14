@@ -86,7 +86,7 @@ async def test_picker_card_midrun_shape() -> None:
         sctx=_sctx("plan_x"),
         clarification_store=clar,
         accessible=_WS,
-        prompt_prefix="计划执行中发现需要选择:你在北极九章有",
+        heading_kind="datarc_workspace_plan_running",
         resume_context={"plan_midrun_plan_id": "plan_x", "session_id": "s"},
         log_tag="test",
     )
@@ -96,6 +96,11 @@ async def test_picker_card_midrun_shape() -> None:
     assert len(evs) == 1 and evs[0].payload["clarification_id"] == cid
     assert evs[0].payload["kind"] == "tool_context_select"
     assert [o["value"] for o in evs[0].payload["options"]] == ["101", "102"]
+    # The card names its heading by code; each display surface words it in its own language.
+    assert evs[0].payload["fallback_text"] is None
+    assert (evs[0].payload["fallback_kind"], evs[0].payload["fallback_params"]) == ("datarc_workspace_plan_running", {"count": 2})
+    # The stored rationale keeps the English text that model-facing resume paths read.
+    assert clar.puts[0]["rationale"] == ("The running plan needs a choice: you have 2 accessible Datarc workspaces. Choose one to continue.")
 
 
 @pytest.mark.asyncio
@@ -105,7 +110,7 @@ async def test_picker_card_no_store_returns_empty() -> None:
         sctx=_sctx("plan_x"),
         clarification_store=None,
         accessible=_WS,
-        prompt_prefix="x",
+        heading_kind="datarc_workspace_plan",
         resume_context={},
         log_tag="test",
     )

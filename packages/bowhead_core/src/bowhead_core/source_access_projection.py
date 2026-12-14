@@ -1100,8 +1100,8 @@ def merge_viewer_patch_preserving_provenance(
                     raise SourcePatchError("source_shape_conflict", "Explicit bindings must be authored by the native tool")
                 if current_explicit is not None:
                     safe_spec = _redact_unregistered_source_like_fields("chart", {"spec": current_spec})["spec"]
-                    for field in ("explicit_presentation", "kind", "rows", "row_count"):
-                        if field in incoming_spec and incoming_spec[field] != safe_spec.get(field):
+                    for bound_field in ("explicit_presentation", "kind", "rows", "row_count"):
+                        if bound_field in incoming_spec and incoming_spec[bound_field] != safe_spec.get(bound_field):
                             raise SourcePatchError("source_shape_conflict", "Explicit field bindings and prepared data require native revalidation")
                     if "columns" in incoming_spec:
                         fields = ("key", "type", "role", "y_axis_id")

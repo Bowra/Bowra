@@ -45,6 +45,7 @@ Why not migrate ALL 73 sites in one go?
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 if TYPE_CHECKING:
@@ -75,6 +76,7 @@ class LeadTurnTransient(TypedDict, total=False):
     _resume_answer_context: str | None
 
     answer_card_entry: bool
+    interactive_answer_entry: bool
 
     # === V4 streaming event surface ===
     # Sprint phase-plan-removal: 6 turn.plan/phase.update fields removed
@@ -132,6 +134,7 @@ def init_lead_transient(
     Idempotent: safe to call multiple times (always overwrites). But the
     convention is one call per turn, at peer_ctx construction.
     """
+    ctx.interactive_answer_entry = os.environ.get("FEATURE_INTERACTIVE_ANSWERS") == "1"
     ctx.answer_card_entry = (
         getattr(request, "execution_generation", 1) == 1
         and getattr(request, "planning_mode", None) != "planning"

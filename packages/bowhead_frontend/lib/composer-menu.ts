@@ -38,6 +38,45 @@ export function focusComposerFallback(
 }
 
 /**
+ * Puts the cursor in the composer and keeps it there while the page settles. After a client navigation the App
+ * Router focuses the new page's first element (`<main>` here) once the segment commits, which can come after the
+ * composer has taken focus. While `ms` lasts, focus that lands on the page or that container goes back to the
+ * composer; a control the person moved to keeps it, and their first key or pointer press ends the hold. Returns
+ * the function that ends it early (an effect's cleanup).
+ */
+export function holdComposerFocus(target: () => HTMLElement | null, ms = 1500): () => void {
+  let done = false;
+  const frames = new Set<number>();
+  const settled = () => {
+    const active = document.activeElement;
+    return !active || active === document.body || (active instanceof HTMLElement && active.matches("main"));
+  };
+  const place = () => {
+    const frame = requestAnimationFrame(() => {
+      frames.delete(frame);
+      if (!done && settled()) target()?.focus();
+    });
+    frames.add(frame);
+  };
+  const stop = () => {
+    done = true;
+    frames.forEach((frame) => cancelAnimationFrame(frame));
+    clearTimeout(timer);
+    document.removeEventListener("focusin", place, true);
+    document.removeEventListener("focusout", place, true);
+    window.removeEventListener("pointerdown", stop, true);
+    window.removeEventListener("keydown", stop, true);
+  };
+  const timer = setTimeout(stop, ms);
+  document.addEventListener("focusin", place, true);
+  document.addEventListener("focusout", place, true);
+  window.addEventListener("pointerdown", stop, true);
+  window.addEventListener("keydown", stop, true);
+  place();
+  return stop;
+}
+
+/**
  * `returnFocusFallback` for `useMenu`. Record the composer root after every commit: when menu and toolbar
  * unmount, the ref is already cleared, but we still need to know which composer to return to.
  */

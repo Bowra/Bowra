@@ -169,7 +169,7 @@ describe("SettingsSidebarNav", () => {
   it.each(["member", "audit_admin"] as const)("hides Team settings on a denied deep link for %s", (role) => {
     mockData();
     space.items = [{ id: "ws_1", name: "零售经营分析", desc: "", role: "viewer" }];
-    renderIntl(<Harness me={user(role, { feedback_loop: true })} active={{ tab: "people", admin: null }} />);
+    renderIntl(<Harness me={user(role)} active={{ tab: "people", admin: null }} />);
     expect(groupTitles()).toEqual(["个人", "空间 · 零售经营分析"]);
     expect(screen.queryByTestId("settings-nav-tab:people")).toBeNull();
     expect(api.fetchFeedbackPendingCount).not.toHaveBeenCalled();
@@ -177,11 +177,10 @@ describe("SettingsSidebarNav", () => {
 
   it("removes gated entries and current selection when capabilities are revoked", async () => {
     mockData();
-    const view = renderIntl(<Harness me={user("owner", { access_requests: true, feedback_loop: true })} active={{ tab: "feedback-inbox", admin: null }} />);
+    const view = renderIntl(<Harness me={user("owner", { access_requests: true })} active={{ tab: "access-requests", admin: null }} />);
     await screen.findByRole("link", { name: /建议收件箱/ });
     expect(screen.getByTestId("settings-nav-tab:access-requests")).toBeTruthy();
-    view.rerender(<NextIntlClientProvider locale="zh-CN" messages={zhMessages}><Harness me={user("owner")} active={{ tab: "feedback-inbox", admin: null }} /></NextIntlClientProvider>);
-    expect(screen.queryByTestId("settings-nav-tab:feedback-inbox")).toBeNull();
+    view.rerender(<NextIntlClientProvider locale="zh-CN" messages={zhMessages}><Harness me={user("owner")} active={{ tab: "access-requests", admin: null }} /></NextIntlClientProvider>);
     expect(screen.queryByTestId("settings-nav-tab:access-requests")).toBeNull();
     expect(screen.queryByTestId("settings-nav-tab:openapi")).toBeNull();
   });
@@ -230,16 +229,16 @@ describe("SettingsSidebarNav", () => {
     expect(screen.getByRole("link", { current: "page" }).getAttribute("href")).toBe("/admin/approvals/");
   });
 
-  it("shows the suggestion inbox pending pill for admins with the feedback loop", async () => {
+  it("shows the suggestion inbox pending pill for admins", async () => {
     mockData();
-    renderIntl(<Harness me={user("owner", { feedback_loop: true })} />);
+    renderIntl(<Harness me={user("owner")} />);
     await waitFor(() => expect(screen.getByRole("link", { name: /建议收件箱/ }).textContent).toContain("4 个待处理"));
     expect(api.fetchFeedbackPendingCount).toHaveBeenCalledTimes(1);
   });
 
   it("shares one set of count requests between directories and reuses it within the TTL", async () => {
     mockData();
-    const owner = user("owner", { feedback_loop: true, access_requests: true });
+    const owner = user("owner", { access_requests: true });
     const view = renderIntl(
       <>
         <Harness me={owner} context="administration" />

@@ -113,6 +113,7 @@
     "team_llm_verification_batches",
     "team_llm_verification_items",
     "team_llm_verification_plans",
+    "team_departments",
     "team_members",
     "team_openapi_call_logs",
     "team_openapi_keys",
@@ -5294,7 +5295,7 @@
       "owner_columns": []
     },
     "feishu_connections": {
-      "columns": ["id", "team_id", "app_id", "enabled", "event_ingress", "credentials", "bot_open_id", "group_public_answers_enabled", "revision", "event_verified", "card_verified", "api_verified", "public_base"],
+      "columns": ["id", "team_id", "app_id", "enabled", "event_ingress", "credentials", "bot_open_id", "group_public_answers_enabled", "revision", "event_verified", "card_verified", "api_verified", "public_base", "login_allowed", "login_revision"],
       "owner_columns": []
     },
     "feishu_inbox": {
@@ -5441,6 +5442,40 @@
         "context_fingerprint",
         "strategy",
         "payload_json"
+      ],
+      "owner_columns": [
+        "user_id"
+      ]
+    },
+    "home_timeline_item": {
+      "columns": [
+        "user_id",
+        "item_key",
+        "item_type",
+        "first_shown_at",
+        "clicked_at",
+        "done_at",
+        "done_session_id",
+        "done_turn_id",
+        "dismissed_at",
+        "dismiss_key",
+        "updated_at"
+      ],
+      "owner_columns": [
+        "user_id"
+      ]
+    },
+    "home_timeline_text": {
+      "columns": [
+        "user_id",
+        "item_key",
+        "locale",
+        "candidate_digest",
+        "status",
+        "label",
+        "prompt",
+        "model_ref",
+        "created_at"
       ],
       "owner_columns": [
         "user_id"
@@ -8517,6 +8552,18 @@
       ],
       "owner_columns": []
     },
+    "team_departments": {
+      "columns": [
+        "id",
+        "team_id",
+        "parent_id",
+        "name",
+        "name_key",
+        "retired",
+        "revision"
+      ],
+      "owner_columns": []
+    },
     "team_members": {
       "columns": [
         "id",
@@ -10535,6 +10582,51 @@
           ]
         }
       ]
+    },
+    "trace_model_decisions": {
+      "columns": [
+        "turn_id",
+        "record_id",
+        "trace_call_id",
+        "schema_version",
+        "state",
+        "digest",
+        "ciphertext",
+        "created_at",
+        "expires_at"
+      ],
+      "owner_columns": []
+    },
+    "trace_tool_actions": {
+      "columns": [
+        "turn_id",
+        "record_id",
+        "action_id",
+        "schema_version",
+        "state",
+        "digest",
+        "ciphertext",
+        "created_at",
+        "expires_at"
+      ],
+      "owner_columns": []
+    },
+    "trace_observations": {
+      "columns": [
+        "turn_id",
+        "record_id",
+        "field",
+        "item_ordinal",
+        "block_ordinal",
+        "action_id",
+        "schema_version",
+        "state",
+        "digest",
+        "ciphertext",
+        "created_at",
+        "expires_at"
+      ],
+      "owner_columns": []
     },
     "turn_trace_steps": {
       "columns": [

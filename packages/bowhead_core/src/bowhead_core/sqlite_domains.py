@@ -141,6 +141,8 @@ DOMAIN_TABLES: dict[str, tuple[str, ...]] = {
         "group_memberships",
         "groups",
         "home_proposal_cache",
+        "home_timeline_item",
+        "home_timeline_text",
         "identity_provider_realms",
         "installation_identity",
         "invite_intents",
@@ -246,6 +248,7 @@ DOMAIN_TABLES: dict[str, tuple[str, ...]] = {
         "team_llm_verification_batches",
         "team_llm_verification_items",
         "team_llm_verification_plans",
+        "team_departments",
         "team_members",
         "team_openapi_call_logs",
         "team_openapi_keys",
@@ -469,6 +472,9 @@ DOMAIN_TABLES: dict[str, tuple[str, ...]] = {
         "notification_recipients",
     ),
     "observability": (
+        "trace_model_decisions",
+        "trace_tool_actions",
+        "trace_observations",
         "llm_request_changes",
         "llm_request_chunks",
         "llm_request_records",
@@ -482,6 +488,12 @@ TABLE_DOMAINS = {table: domain for domain, tables in DOMAIN_TABLES.items() for t
 # The split's frozen map (`sqlite_domain_schema.json`) never lists them; a layout upgraded only to an
 # earlier revision does not have them yet.
 APPENDED_TABLES: dict[str, tuple[str, str]] = {
+    "trace_model_decisions": ("observability", "0258_trace_evidence"),
+    "trace_tool_actions": ("observability", "0258_trace_evidence"),
+    "trace_observations": ("observability", "0258_trace_evidence"),
+    "team_departments": ("core", "0259_team_departments"),
+    "home_timeline_item": ("core", "0257_home_timeline"),
+    "home_timeline_text": ("core", "0257_home_timeline"),
     "space_archive_clock": ("core", "0251_space_deletion"),
     "space_deletion_jobs": ("core", "0251_space_deletion"),
     "space_deletion_objects": ("core", "0251_space_deletion"),
@@ -520,6 +532,7 @@ APPENDED_COLUMNS: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
     "feishu_user_bindings": ((("space_intro_pending",), "0247_im_space_intro"),),
     "wecom_bindings": ((("space_intro_pending",), "0247_im_space_intro"),),
     "feishu_binding_sessions": ((("proof_digest", "redirect_uri"), "0244_feishu_connections"),),
+    "feishu_connections": ((("login_allowed", "login_revision"), "0256_feishu_login"),),
     "wecom_connections": ((("login_allowed", "login_revision"), "0246_wecom_login"),),
     "wecom_oauth_states": ((("started_at",), "0243_wecom_binding_revocation"),),
     "team_members": ((("org_profile", "org_manager_id", "org_revision"), "0241_local_directory"),),

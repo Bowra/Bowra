@@ -107,7 +107,13 @@ test("notification center shows action/update counts and supports read-all/archi
   await expect(panel).toContainText("1 待处理 · 0 未读更新");
   await expect(page.getByRole("button", { name: "通知，1 个待处理" })).toBeVisible();
 
+  await panel.getByRole("tab", { name: /^全部/ }).click();
+  // In 全部 the row that needs action carries a label; the update row does not.
+  await expect(panel.locator(".notification-row", { hasText: "有操作需要审批" }).locator(".ui-badge")).toHaveText("待处理");
+  await expect(panel.locator(".notification-row", { hasText: "审批已拒绝" }).locator(".ui-badge")).toHaveCount(0);
+
   await panel.getByRole("tab", { name: "待处理 1" }).click();
+  await expect(panel.locator(".notification-row .ui-badge")).toHaveCount(0);
   await panel.getByRole("button", { name: "归档通知" }).click();
   await expect(panel).toContainText("0 待处理 · 0 未读更新");
   await expect(panel).toContainText("没有待处理事项");

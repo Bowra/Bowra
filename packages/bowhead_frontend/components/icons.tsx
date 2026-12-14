@@ -53,6 +53,7 @@ import {
   Hand as LucideHand,
   Hash as LucideHash,
   History as LucideHistory,
+  House as LucideHouse,
   Inbox as LucideInbox,
   Info as LucideInfo,
   Layers as LucideLayers,
@@ -68,6 +69,7 @@ import {
   MessageSquare as LucideMessageSquare,
   Minimize2 as LucideMinimize2,
   Moon as LucideMoon,
+  Newspaper as LucideNewspaper,
   Package as LucidePackage,
   Palette as LucidePalette,
   PanelLeft as LucidePanelLeft,
@@ -160,6 +162,9 @@ export const Bell = /* @__PURE__ */ lucideIcon(LucideBell, 17);
 export const ArchiveBox = /* @__PURE__ */ lucideIcon(LucideArchive, 15);
 export const Inbox = /* @__PURE__ */ lucideIcon(LucideInbox, 18);
 export const Menu = /* @__PURE__ */ lucideIcon(LucideMenu, 20);
+/* Sidebar 首页 / 动态 pair (home-feed S3). */
+export const Home = /* @__PURE__ */ lucideIcon(LucideHouse, 16);
+export const Feed = /* @__PURE__ */ lucideIcon(LucideNewspaper, 16);
 
 /* ── settings nav glyphs ── */
 export const UserIcon = /* @__PURE__ */ lucideIcon(LucideUser, 16);

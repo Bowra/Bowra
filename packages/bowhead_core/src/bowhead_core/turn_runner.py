@@ -454,8 +454,12 @@ def _prep_to_step_done_payload(
     card_id: str,
     step_id: str,
     duration_ms: int,
+    model_reads_images: bool | None = None,
 ) -> dict[str, Any]:
-    """Build a step_done event payload dict from a PreparedAttachment result."""
+    """Build a step_done event payload dict from a PreparedAttachment result.
+
+    ``model_reads_images`` is whether the Turn's Lead model declares image input (None: unknown).
+    """
     base: dict[str, Any] = {
         "card_id": card_id,
         "step_id": step_id,
@@ -480,11 +484,44 @@ def _prep_to_step_done_payload(
         base["output_preview"] = preview
         # Turn visibility FR4: the interface words this ("已读入前 5,017 字"); the text above is for older readers.
         base["facts"] = step_facts.attachment_done(len(prep.extracted_text), bool(prep.truncated))
+    elif prep.image_base64:
+        # The parser's note is an instruction for the model, never row text: the row words the image facts.
+        base["output_preview"] = f"已解析 ({prep.size} bytes)"
+        base["facts"] = step_facts.attachment_image(_image_input(prep, model_reads_images))
     elif prep.note:
         base["output_preview"] = prep.note[:200]
     else:
         base["output_preview"] = f"已解析 ({prep.size} bytes)"
     return base
+
+
+def _image_input(prep: PreparedAttachment, model_reads_images: bool | None) -> str | None:
+    """What the Turn's model gets for a parsed image (step_facts ``image_input``); None when unknown."""
+    from bowhead_core.subagent import _VISION_MESSAGE_MIMES
+
+    if (prep.mime or "").lower() not in _VISION_MESSAGE_MIMES:
+        return "format_unsupported"
+    if model_reads_images is None:
+        return None
+    return "model_reads" if model_reads_images else "model_without_image_input"
+
+
+def _lead_reads_images(router: Any, ctx: Any) -> bool | None:
+    """Whether the Turn's Lead model declares image input, as visual self-check decides it; None when unknown."""
+    accepts = getattr(router, "accepts_images_for", None)
+    if not callable(accepts):
+        return None
+    from bowhead_core.subagent import model_pref_for_agent_type
+
+    try:
+        return (
+            accepts(
+                "lead", "lead", model_pref_for_agent_type("lead", getattr(ctx, "preferred_provider", None), getattr(ctx, "preferred_model", None))
+            )
+            is True
+        )
+    except Exception:  # noqa: BLE001 — an unknown answer only leaves the row without this fact.
+        return None
 
 
 async def _preprocess_attachments_with_events(
@@ -493,8 +530,11 @@ async def _preprocess_attachments_with_events(
     bus: TurnEventBus | None,
     turn_id: str,
     artifact_store: Any,
+    model_reads_images: bool | None = None,
 ) -> tuple[list[PreparedAttachment], str | None]:
     """Parse each snapshot item in parallel, emitting step_* events around each.
+
+    ``model_reads_images`` feeds an image row's facts (``_prep_to_step_done_payload``).
 
     Returns ``(parsed_results, failed_metadata)``:
     - ``parsed_results``: PreparedAttachment per attachment (success or error
@@ -610,6 +650,7 @@ async def _preprocess_attachments_with_events(
                                 card_id=turn_id,
                                 step_id=step_id,
                                 duration_ms=duration_ms,
+                                model_reads_images=model_reads_images,
                             ),
                         )
                     )
@@ -3098,6 +3139,11 @@ class TurnRunner:
                     bus=None if _reference_reparse_items is not None else bus,
                     turn_id=request.turn_id,
                     artifact_store=_astore_for_preprocess,
+                    model_reads_images=(
+                        _lead_reads_images(_eff_router, _peer_ctx)
+                        if any(str(_it.get("mime") or "").lower().startswith("image/") for _it in _prepared_items)
+                        else None
+                    ),
                 )
                 _peer_ctx._psi_parsed_results = (
                     [item for item in _parsed if item.artifact_id in (request.attachments or [])]
@@ -3252,14 +3298,18 @@ class TurnRunner:
                 tool_loads=int(getattr(bus, "_team_operation_tool_loads", 0) or 0),
                 llm_count=_summary_llm,
             )
-            await self._spawn_session_title(request, _lead_result)
+            await self._spawn_session_title(request, _lead_result, bus=bus)
         return _lead_result
 
-    async def _spawn_session_title(self, request: TurnRequest, lead_result: Any) -> None:
-        """Schedule a title after the first successful turn using its effective team router.
+    async def _spawn_session_title(self, request: TurnRequest, lead_result: Any, *, bus: Any = None) -> None:
+        """Schedule a title after the first Turn, when it completes or pauses on a question or plan card.
+
+        Uses the Turn's effective team router.
 
         Without a team router, retain the placeholder title. Runtime composition can
         supply a refusal-only process router, which cannot generate a useful title.
+        The title is written in the Turn's effective answer language (Turn pin, then
+        the language context), the language the user reads the answer in.
         """
 
         if request.context_maintenance is not None:
@@ -3273,7 +3323,10 @@ class TurnRunner:
             if not getattr(request, "interactive_session", False):
                 return
             status = getattr(lead_result, "status", None)
-            if getattr(status, "value", None) != "completed":
+            # A first Turn that pauses on a question or plan card ends clarification_pending.
+            # Later Turns are never titled, so skipping it left the question text as the
+            # title for good (116: 60 of 63 such sessions, 2026-11-01..12-12).
+            if getattr(status, "value", None) not in ("completed", "clarification_pending"):
                 return
             store = getattr(orch, "session_store", None)
             if store is None or not request.session_id:
@@ -3290,9 +3343,17 @@ class TurnRunner:
                 return
             from bowhead_router.usage import usage_context
 
+            from bowhead_core.effective_language import effective_output_language, read_turn_pin
             from bowhead_core.session_title import generate_and_store_title
             from bowhead_core.terminal_llm_invocation import (
                 create_detached_auxiliary_task,
+            )
+
+            # Without a language context or Turn pin (i18n kill switch), the answer followed the
+            # question's language, so the title request asks for that instead of a fixed default.
+            language_context = getattr(request, "language_context", None)
+            title_language = (
+                effective_output_language(bus=bus, language_context=language_context) if language_context is not None or read_turn_pin(bus) else None
             )
 
             async def _run_titled() -> None:
@@ -3309,7 +3370,7 @@ class TurnRunner:
                         final_answer=getattr(lead_result, "final_answer", "") or "",
                         agent_type=orch.config.llm_agent_type,
                         trace_id=f"{request.turn_id}:title_on_success",
-                        language_context=request.language_context,
+                        output_language=title_language,
                     )
 
             task = create_detached_auxiliary_task(

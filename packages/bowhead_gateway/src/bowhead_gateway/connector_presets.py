@@ -22,13 +22,18 @@ class ConnectorPreset:
     icon: str  # FE PD_ICONS key (git/doc/hash/card/layers/cloud/…)
     kind: str  # "openapi" | "mcp"
     auth: str  # none | bearer | api_key | basic | oauth
+    # English catalog text. The frontend shows its own copy for each preset id in the interface
+    # language (create_tool.preset_blurb) and falls back to this for an id it has no copy for.
     blurb: str
     spec_url: str | None = None  # openapi: doc URL
     mcp_url: str | None = None  # mcp: remote endpoint
+    # The service acts as the signed-in person's own account across their other apps, so a team source
+    # would let every member act through one member's account: offered under My connections only.
+    personal_only: bool = False
 
     def public_dict(self) -> dict[str, object]:
         # drop None fields so the FE gets exactly {id,name,icon,kind,auth,blurb,(spec_url|mcp_url)}
-        return {k: v for k, v in asdict(self).items() if v is not None}
+        return {k: v for k, v in asdict(self).items() if v is not None and k != "personal_only"}
 
 
 # Verified 2026-07-23 (hosted MCP; oauth → create-then-authorize, none → direct preview+enumerate).
@@ -39,17 +44,45 @@ CURATED_PRESETS: tuple[ConnectorPreset, ...] = (
     # rather than `oauth` is what makes it usable at all: its authorization server implements no
     # dynamic client registration, so the DCR-only OAuth path can never complete, and a PAT needs no
     # callback — which also means it works on a plain-HTTP deployment.
-    ConnectorPreset("github", "GitHub", "git", "mcp", "bearer", "仓库 / Issue / PR 检索", mcp_url="https://api.githubcopilot.com/mcp/"),
-    ConnectorPreset("notion", "Notion", "doc", "mcp", "oauth", "检索页面与数据库", mcp_url="https://mcp.notion.com/mcp"),
-    ConnectorPreset("linear", "Linear", "layers", "mcp", "oauth", "Issue 与项目进度", mcp_url="https://mcp.linear.app/mcp"),
-    ConnectorPreset("stripe", "Stripe", "card", "mcp", "oauth", "支付 / 客户 / 发票查询", mcp_url="https://mcp.stripe.com"),
+    ConnectorPreset("github", "GitHub", "git", "mcp", "bearer", "Search repos, issues and PRs", mcp_url="https://api.githubcopilot.com/mcp/"),
+    ConnectorPreset("notion", "Notion", "doc", "mcp", "oauth", "Search pages and databases", mcp_url="https://mcp.notion.com/mcp"),
+    ConnectorPreset("linear", "Linear", "layers", "mcp", "oauth", "Issues and project progress", mcp_url="https://mcp.linear.app/mcp"),
+    ConnectorPreset("stripe", "Stripe", "card", "mcp", "oauth", "Payments, customers and invoices", mcp_url="https://mcp.stripe.com"),
+    # Zapier MCP, verified 2026-12-09 with begin_mcp_oauth: dynamic registration as a public client is
+    # accepted and the authorization URL leads to Zapier's sign-in. The grant is bound to the signing-in
+    # Zapier account and its MCP server, and tool calls use that account's app connections and Zapier
+    # tasks; Zapier's own guidance is one server per user, never shared. Hence personal only.
+    ConnectorPreset(
+        "zapier",
+        "Zapier",
+        "plug",
+        "mcp",
+        "oauth",
+        "Thousands of apps, via your Zapier account",
+        mcp_url="https://mcp.zapier.com/api/v1/connect",
+        personal_only=True,
+    ),
+    # Composio Connect, verified 2026-12-12 with a real sign-in through My connections: dynamic
+    # registration as a public client is accepted (Composio's consent page marks such a client as
+    # self-declared and not verified), and the token is bound to the signing-in Composio account. Tool
+    # calls use that account's app connections and its balance for paid tools. Hence personal only.
+    ConnectorPreset(
+        "composio",
+        "Composio",
+        "plug",
+        "mcp",
+        "oauth",
+        "1,000+ apps, via your Composio account",
+        mcp_url="https://connect.composio.dev/mcp",
+        personal_only=True,
+    ),
     # No-auth hosted MCP: direct preview/enumerate without an OAuth callback. Verified 2026-07-23.
-    ConnectorPreset("deepwiki", "DeepWiki", "search", "mcp", "none", "GitHub 仓库文档问答", mcp_url="https://mcp.deepwiki.com/mcp"),
-    ConnectorPreset("context7", "Context7", "braces", "mcp", "none", "开源库 API 文档检索", mcp_url="https://mcp.context7.com/mcp"),
+    ConnectorPreset("deepwiki", "DeepWiki", "search", "mcp", "none", "Ask about GitHub repository docs", mcp_url="https://mcp.deepwiki.com/mcp"),
+    ConnectorPreset("context7", "Context7", "braces", "mcp", "none", "Search open-source library API docs", mcp_url="https://mcp.context7.com/mcp"),
 )
 
 
-def presets_for(*, mcp_licensed: bool, oauth_callback_https: bool = True) -> list[dict[str, object]]:
+def presets_for(*, mcp_licensed: bool, oauth_callback_https: bool = True, personal: bool = False) -> list[dict[str, object]]:
     """Curated presets the team may actually create AND finish authorizing.
 
     Tool-source create/preview are all ``mcp``-feature gated, so an unlicensed team could only 422 →
@@ -68,10 +101,16 @@ def presets_for(*, mcp_licensed: bool, oauth_callback_https: bool = True) -> lis
     need NO callback are unaffected — no-auth ones, and static-credential ones such as GitHub, whose
     hosted MCP server takes a Personal Access Token as a Bearer. That is why a plain-HTTP 116 still
     catalogues DeepWiki, Context7 and GitHub.
+
+    ``personal=False`` (the team catalog) leaves out ``personal_only`` presets.
     """
     if not mcp_licensed:
         return []
-    return [p.public_dict() for p in CURATED_PRESETS if _preset_is_usable(p, oauth_callback_https=oauth_callback_https)]
+    return [
+        p.public_dict()
+        for p in CURATED_PRESETS
+        if (personal or not p.personal_only) and _preset_is_usable(p, oauth_callback_https=oauth_callback_https)
+    ]
 
 
 def _preset_is_usable(preset: ConnectorPreset, *, oauth_callback_https: bool) -> bool:

@@ -13,14 +13,12 @@ import {
 
 /** First page host: only the current authorized Space, without admitting a Chat target. */
 export function useSettingsCanvas({
-  enabled,
   scope,
   canManageSpace,
   searchParams,
   sessionId,
   onRouteSelectionChange,
 }: {
-  enabled: boolean;
   scope: { userId: string; teamId: string; workspaceId: string } | null;
   canManageSpace: boolean;
   searchParams: URLSearchParams;
@@ -39,7 +37,7 @@ export function useSettingsCanvas({
   const scopeKey = scope ? JSON.stringify([scope.userId, scope.teamId, scope.workspaceId]) : null;
   const request = readSettingsCanvasTarget(searchParams);
   const requestKey = request ? settingsCanvasKey(request) : null;
-  const authorized = enabled && canManageSpace && scope !== null;
+  const authorized = canManageSpace && scope !== null;
   const visibleTarget = authorized && scope && target && settingsCanvasTargetMatches(target, scope) ? target : null;
   const current = useRef({ targets, target, selected, authorized, scope });
   current.current = { targets, target, selected, authorized, scope };

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 
+import pytest
 from bowhead_core.turn_log_store import TurnEventRow
 from bowhead_core.workflow_distill import (
     _sanitize_description,
@@ -287,6 +288,14 @@ def test_build_prompt_has_untrusted_partition_and_skeleton_markers():
     assert "[few-shot]" in user and "[slot 硬规则]" in user and "[截断硬规则]" in user
     # Trace content remains inside its partition (full sandbox source + plan).
     assert "import pandas" in user
+
+
+@pytest.mark.parametrize(("ui_language", "language"), [("en-US", "American English"), ("zh-CN", "Simplified Chinese"), (None, "American English")])
+def test_build_prompt_names_the_interface_language_for_the_draft_card(ui_language, language):
+    """English run audit: display_name was asked for in Chinese for every user; the card shows it as written."""
+    d = parse_trace("t_demo", _single_peer_events())
+    _system, user = build_distill_prompt(d, ui_language=ui_language)
+    assert f"Interface language: {language}." in user and "中文短名" not in user
 
 
 # ---- Spawn polymorphism (fresh IDs defeat deduplication, detecting mutations A/B/stage) -----------

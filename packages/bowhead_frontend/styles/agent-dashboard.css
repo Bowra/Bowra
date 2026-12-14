@@ -3,7 +3,7 @@
 .ad-page > * { width: min(1120px, 100%); margin-inline: auto; }
 .ad-page > :not(.ui-page-header) a { color: var(--c-accent); text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; }
 .ad-page > :not(.ui-page-header) a:hover { text-decoration: underline; }
-.ad-page > :not(.ui-page-header) a:focus-visible, .ac-admin-link a:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 3px; border-radius: var(--r-3); }
+.ad-page > :not(.ui-page-header) a:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 3px; border-radius: var(--r-3); }
 /* When the numbers were read: secondary state under the head's description, not a second description. */
 .ad-read-at { color: var(--c-ink-3); font-size: var(--fs-sm); line-height: 1.5; }
 /* Stat band (StatTiles, Chart Embed Spec D6); what the numbers leave out is the one footnote at the bottom. */
@@ -30,14 +30,12 @@
 .ad-footer { margin-top: 28px; color: var(--c-ink-3); font-size: var(--fs-sm); line-height: 1.7; }
 .ad-status { color: var(--c-ink-3); font-size: var(--fs-md); line-height: 1.6; margin-bottom: 20px; }
 .ad-loading { height: 260px; background: var(--c-surface-2); border-radius: var(--r-4); }
-.ac-admin-link:has(a) { margin-top: 12px; }
-.ac-admin-link a { display: inline-flex; align-items: center; min-height: 32px; font-size: var(--fs-md); color: var(--c-accent); }
 @media (max-width: 1100px) {
   .ad-panels { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
   .ad-panel { padding: 16px; }
   .ad-attention .ad-panel-header { flex-direction: column; gap: 6px; }
-  .ad-page > :not(.ui-page-header) a, .ac-admin-link a { min-height: 44px; }
+  .ad-page > :not(.ui-page-header) a { min-height: 44px; }
 }
-@media (pointer: coarse) { .ad-page > :not(.ui-page-header) a, .ac-admin-link a { min-height: 44px; } }
+@media (pointer: coarse) { .ad-page > :not(.ui-page-header) a { min-height: 44px; } }

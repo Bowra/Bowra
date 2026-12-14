@@ -68,6 +68,8 @@ import "../../styles/ui-refresh-kb.css";
 import "../../styles/ui-refresh-page-frame.css";
 // Chat cards: one card shell for the conversation stream (components/ui/card.tsx); restyles chat objects above, imported last.
 import "../../styles/ui-refresh-cards.css";
+// 动态 (/feed/): the day-grouped card list and its summary column; page-local classes only.
+import "../../styles/ui-refresh-feed.css";
 
 // Build-time locale: shared with ClientLocaleProvider, <html lang>, and metadata.
 const BUILD_LOCALE = buildLocale();

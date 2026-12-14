@@ -52,7 +52,7 @@ class TestBasicShape:
 
     def test_zh_context_basic_structure(self, lang_ctx_zh: LanguageContext) -> None:
         out = build_language_directive(lang_ctx_zh, AGENT_LEAD)
-        assert out.startswith("\n\n## 输出语言与术语规范")
+        assert out.startswith("\n\n## Output language and terminology")
         assert "output_language=zh-CN" in out
         assert "data_language=zh-CN" in out
         assert "monday" in out
@@ -68,7 +68,7 @@ class TestRealisticScenarios:
         assert "data_language=zh-CN" in out
         # Tool constraints must emphasize Chinese entities.
         assert "data_language=zh-CN" in out
-        assert "保留原文不翻译" in out
+        assert "as written, untranslated" in out
 
 
 class TestGlossaryInjection:
@@ -102,7 +102,7 @@ class TestGlossaryInjection:
 
     def test_no_catalog_skips_glossary(self, lang_ctx_zh: LanguageContext) -> None:
         out = build_language_directive(lang_ctx_zh, AGENT_LEAD)  # No catalog
-        assert "产品术语" not in out
+        assert "Use product terms exactly" not in out
 
 
 class TestToolConstraint:
@@ -111,7 +111,7 @@ class TestToolConstraint:
         lang_ctx_en_with_zh_data: LanguageContext,
     ) -> None:
         out = build_language_directive(lang_ctx_en_with_zh_data, AGENT_LEAD)
-        assert "Tool 调用约束" in out
+        assert "## Tool-call rules" in out
         assert "verify it with an available Tool" in out
         assert "state the uncertainty instead of guessing" in out
         assert "Inspect column labels with an available schema Tool" in out
@@ -125,7 +125,7 @@ class TestToolConstraint:
             AGENT_LEAD,
             include_tool_constraint=False,
         )
-        assert "Tool 调用约束" not in out
+        assert "## Tool-call rules" not in out
 
     def test_tool_constraint_uses_data_language(self) -> None:
         ctx = LanguageContext(

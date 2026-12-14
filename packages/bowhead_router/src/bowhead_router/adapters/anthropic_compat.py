@@ -70,6 +70,7 @@ from bowhead_router.outbound import (
     resolve_outbound_params,
 )
 from bowhead_router.reasoning import REASONING_BLOCK_TYPES, anthropic_reasoning, matching_blocks
+from bowhead_router.request_record import RequestRecordRef
 from bowhead_router.ssrf_guard import build_guarded_async_client
 from bowhead_router.tool_args import loads_tool_arguments
 from bowhead_router.tool_names import ToolNameMap, to_wire_tool_name
@@ -194,7 +195,9 @@ class AnthropicCompatibleAdapter:
     # ─────────────────────────────────────────────────────────
     async def invoke(self, req: LLMRequest) -> LLMResponse:
         body = self._build_body(req, stream=False)
+        record_ref = RequestRecordRef()
         attempt = await begin_physical_invocation(
+            record_ref=record_ref,
             provider=self.provider_name,
             model=req.model,
             adapter_contract_key=f"anthropic_compatible/{self._transport_plan.adapter_contract_version}",
@@ -288,7 +291,9 @@ class AnthropicCompatibleAdapter:
                     rejected_outbound,
                 )
             body = self._build_body(req, stream=False)
+            record_ref = RequestRecordRef()
             attempt = await begin_physical_invocation(
+                record_ref=record_ref,
                 provider=self.provider_name,
                 model=req.model,
                 adapter_contract_key=f"anthropic_compatible/{self._transport_plan.adapter_contract_version}",
@@ -389,6 +394,7 @@ class AnthropicCompatibleAdapter:
             usage=authoritative_usage,
             response=data,
         )
+        record_ref.attach(response)
         return response
 
     async def stream(self, req: LLMRequest) -> AsyncIterator[LLMChunk]:
@@ -411,7 +417,9 @@ class AnthropicCompatibleAdapter:
         import json as _json
 
         body = self._build_body(req, stream=True)
+        record_ref = RequestRecordRef()
         attempt = await begin_physical_invocation(
+            record_ref=record_ref,
             provider=self.provider_name,
             model=req.model,
             adapter_contract_key=f"anthropic_compatible/{self._transport_plan.adapter_contract_version}",
@@ -708,6 +716,7 @@ class AnthropicCompatibleAdapter:
                         model=req.model,
                     ),
                     diagnostics=LLMResponseDiagnostics(
+                        selected_request_id=record_ref.record_id,
                         transport_mode="stream",
                         upstream_tool_call_count=len(upstream_tool_indices),
                         upstream_finish_reason=upstream_finish_reason,

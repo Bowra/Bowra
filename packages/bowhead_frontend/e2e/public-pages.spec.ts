@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "../lib/product-identity";
+import { BUILD_EDITION, PRODUCT_NAME } from "../lib/product-identity";
 /**
  * Critical paths of signed-out public pages (sign-in, password reset, invitation acceptance): layout order, field error association, keyboard order,
  * dark-mode following, brand injection and white-labelling, result cards. Spec: the "公开页面" (public pages) section of docs/design/组件统一-技术设计.md.
@@ -57,7 +57,7 @@ async function mockPublicApi(
     } else if (pathname.endsWith("/auth/login-capabilities")) {
       await route.fulfill({
         json: sso
-          ? { oauth_providers: ["feishu"], enterprise_oidc: false }
+          ? { oauth_providers: ["feishu"], enterprise_oidc: false, enterprise_wecom: true }
           : { oauth_providers: [], enterprise_oidc: false },
       });
     } else if (pathname.endsWith("/bootstrap/status")) {
@@ -105,17 +105,28 @@ test.describe("public pages: sign-in", () => {
     await page.goto("/login/");
 
     const feishu = page.getByRole("button", { name: "使用飞书登录" });
+    const wecom = page.getByRole("button", { name: "企业微信登录" });
     const divider = page.getByText("或使用邮箱登录");
     const email = page.getByLabel("邮箱");
-    await expect(feishu).toBeVisible();
+    for (const [button, provider] of [[feishu, "feishu"], [wecom, "wecom"]] as const) {
+      const icon = button.locator("img");
+      await expect(button).toBeVisible();
+      if (BUILD_EDITION === "business") {
+        await expect(icon).toHaveAttribute("src", `/login-providers/${provider}.png`);
+        await expect(icon).toHaveJSProperty("naturalWidth", 48);
+      } else {
+        await expect(icon).toHaveCount(0);
+      }
+    }
     const ys = await Promise.all(
-      [feishu, divider, email].map(async (locator) => (await locator.boundingBox())!.y),
+      [feishu, wecom, divider, email].map(async (locator) => (await locator.boundingBox())!.y),
     );
     expect(ys).toEqual([...ys].sort((a, b) => a - b));
 
     await page.locator("body").click({ position: { x: 5, y: 5 } });
     const expected = [
       "使用飞书登录",
+      "企业微信登录",
       "邮箱",
       "密码",
       "显示密码",

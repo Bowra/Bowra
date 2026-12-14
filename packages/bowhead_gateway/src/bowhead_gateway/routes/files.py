@@ -25,7 +25,7 @@ from urllib.parse import urlencode
 
 import aiosqlite
 import anyio
-from bowhead_core.access_control import FileShareAction
+from bowhead_core.access_control import FileShareAction, InactiveGroupError
 from bowhead_core.artifact_classifier import is_legacy_category, normalize_category
 from bowhead_core.artifact_store import (
     CSS_MIME,
@@ -1875,7 +1875,7 @@ async def build_file_preview(store: ArtifactStore, art: Any, *, mode: str, max_r
                 error_code="file_preview_failed",
             )
 
-    from bowhead_core.attachments_injector import extract_attachment_bounded
+    from bowhead_core.attachments_injector import extract_attachment_bounded, strip_truncation_marker
 
     # Resource-bounded + off-loop parse (S3 follow-up): build_file_preview is an
     # async handler; a synchronous in-process parse would block the event loop.
@@ -1888,6 +1888,9 @@ async def build_file_preview(store: ArtifactStore, art: Any, *, mode: str, max_r
             error_code="file_preview_failed",
         )
     text = (prep.extracted_text or "").strip()
+    if prep.truncated:
+        # The viewer words the cut from `truncated` in the interface language; the marker is for the model.
+        text = strip_truncation_marker(text)
     return FilePreviewDTO(
         family=family,
         mode="text",
@@ -2173,14 +2176,17 @@ async def _write_html_share(request: Request, art: Artifact, action: FileShareAc
                 valid = group is not None and group.status == "active" and not group.workspace_id
             if not valid:
                 raise _file_error(422, "file_share_invalid_recipient")
-    result = await access_store.write_file_share(
-        team_id=team_id,
-        lineage_id=latest.lineage_root,
-        owner_id=owner_id,
-        versioned=await store.versions_supported(),
-        action=action,
-        principal=principal,
-    )
+    try:
+        result = await access_store.write_file_share(
+            team_id=team_id,
+            lineage_id=latest.lineage_root,
+            owner_id=owner_id,
+            versioned=await store.versions_supported(),
+            action=action,
+            principal=principal,
+        )
+    except InactiveGroupError as exc:
+        raise _file_error(422, "file_share_invalid_recipient") from exc
     if not result.found:
         raise _file_not_found()
     if action == "add" and result.grant_id and principal is not None:

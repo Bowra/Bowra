@@ -10,10 +10,9 @@ import { PRODUCT_NAME } from "@/lib/product-identity";
 
 import {
   buildBandModel,
-  humanLabel,
   rowOf,
-  stripInternal,
 } from "./running-band-model";
+import { stepDisplayName, stripInternal } from "./step-name";
 import { getToolMeta } from "./tool-catalog";
 import type { StepView } from "./types";
 
@@ -78,34 +77,34 @@ describe("stripInternal — 只管内部串，不管形状", () => {
   });
 });
 
-describe("humanLabel — 认不出就留空，绝不出裸 slug", () => {
+describe("stepDisplayName — 认不出就留空，绝不出裸 slug", () => {
   it("后端中文抬头优先", () => {
-    expect(humanLabel(step({ headerZh: "查 schema · 27 测度" }), false)).toBe("查 schema · 27 测度");
+    expect(stepDisplayName(step({ headerZh: "查 schema · 27 测度" }), false)).toBe("查 schema · 27 测度");
   });
 
   it("抬头被禁词滤掉 → 落回工具目录的人话", () => {
     const s = step({ toolName: "python_sandbox", headerZh: "运行: python_sandbox" });
-    expect(humanLabel(s, false)).toBe("运行代码");
+    expect(stepDisplayName(s, false)).toBe("运行代码");
     // active uses verb form (catalog activeName when present).
-    expect(humanLabel(s, true)).toBe("运行代码");
+    expect(stepDisplayName(s, true)).toBe("运行代码");
   });
 
   it("★ 认不出的工具 → 空串（渲染层写「处理中」），不是裸工具名", () => {
-    expect(humanLabel(step({ toolName: "brand_new_tool", headerZh: null }), true)).toBe("");
+    expect(stepDisplayName(step({ toolName: "brand_new_tool", headerZh: null }), true)).toBe("");
     // Heading identical to tool name = no human-readable backend copy, also unrecognized → catalog fallback.
     // tool_aliases.yaml controls wording; guard only the absence of a raw slug,
     // rather than the previous fixed `搜索网页`, which falsely failed on copy changes instead of testing this invariant.
-    const fallback = humanLabel(step({ toolName: "web_search", headerZh: "web_search" }), false);
+    const fallback = stepDisplayName(step({ toolName: "web_search", headerZh: "web_search" }), false);
     expect(fallback).not.toBe("web_search");
     expect(fallback).toBe(getToolMeta("web_search")?.name);
   });
 
-  it("★ 团队工具（teammcp.*）不吐目录合成的裸 operation", () => {
-    // getToolMeta synthesizes { name: <op> } for teammcp.*, a slug rather than human-readable copy.
-    expect(humanLabel(step({ toolName: "teammcp.jira.list_issues", headerZh: null }), true))
-      .toBe("");
-    // Use human-readable backend headings normally when provided.
-    expect(humanLabel(step({ toolName: "teammcp.jira.list_issues", headerZh: "查 Jira 工单" }), true))
+  it("★ Team tools (teammcp.*) get a localized prefix, never the bare operation", () => {
+    // getToolMeta names teammcp.* "<Team Tool> · <op>" from messages; the bare op alone was a slug.
+    expect(stepDisplayName(step({ toolName: "teammcp.jira.list_issues", headerZh: null }), true))
+      .toBe("团队工具 · list_issues");
+    // In the Chinese UI a backend heading still comes first.
+    expect(stepDisplayName(step({ toolName: "teammcp.jira.list_issues", headerZh: "查 Jira 工单" }), true))
       .toBe("查 Jira 工单");
   });
 });
@@ -469,7 +468,7 @@ describe("★★ 116 dogfood 逮到的两条", () => {
   it("★★ 当前行取**不带「正在」**的名字（渲染层会包一层「正在{what}」）", () => {
     // Catalog `activeName` already contains `正在`; wrapping it with `band_doing` produces
     // `正在正在整理结果`. Previously backend headings almost always prevented catalog fallback.
-    // Mutation: restore `humanLabel(cur, false)` to `true` → this test fails.
+    // Mutation: restore `stepDisplayName(cur, false)` to `true` → this test fails.
     const m = buildBandModel({
       steps: [step({
         stepId: "r", state: "active",

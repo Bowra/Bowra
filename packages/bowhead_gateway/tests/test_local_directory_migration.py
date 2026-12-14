@@ -34,8 +34,13 @@ def test_local_directory_preserves_existing_rosters(tmp_path, monkeypatch):
     monkeypatch.setattr(ScriptDirectory, "get_heads", lambda _: [migration.revision])
     upgrade(url)
     upgrade(url)
+    departments = import_module("bowhead_core.migrations.versions.0259_team_departments")
+    monkeypatch.setattr(ScriptDirectory, "get_heads", lambda _: [departments.revision])
+    upgrade(url)
+    upgrade(url)
     for domain, filename in DOMAIN_TARGET_FILES.items():
         with closing(connect_sync(tmp_path / filename)) as db:
+            assert bool(db.execute("SELECT 1 FROM sqlite_master WHERE name='team_departments'").fetchone()) == (domain == "core")
             assert bool(db.execute("SELECT 1 FROM sqlite_master WHERE name='local_directory_matches'").fetchone()) == (domain == "core")
     with closing(connect_sync(core)) as db:
         assert db.execute("SELECT id,membership_rule,directory_managed FROM groups ORDER BY id").fetchall() == [

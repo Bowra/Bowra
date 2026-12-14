@@ -120,15 +120,33 @@ class FormContext:
 class FieldIssue:
     field: str
     code: str
+    #: English text for the repair prompt and for readers without copy for ``code``.
     message: str
     repairable: bool = True  # False = server environment issue (e.g. missing workspace); no repair.
+    #: Values the interface words ``code`` with (settings.config_copilot.issue.<code>). Never secret values.
+    params: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class MaterializeResult:
     normalized: dict[str, Any]
     issues: list[FieldIssue] = field(default_factory=list)
-    notes: dict[str, str] = field(default_factory=dict)  # field -> explanation (e.g. duplicate-name suffix).
+    notes: dict[str, str] = field(default_factory=dict)  # field -> English explanation (e.g. duplicate-name suffix).
+    #: field -> {"code", "params"} for a note the interface words itself (settings.config_copilot.note.<code>);
+    #: ``notes`` keeps the English text for the model and for readers without copy for the code.
+    note_codes: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def coded_note(code: str, text: str, **params: Any) -> tuple[str, dict[str, Any]]:
+    """An English note plus the code and parameters the interface words it with."""
+    return text, {"code": code, "params": params}
+
+
+def field_note_meta(note_code: dict[str, Any] | None) -> dict[str, Any]:
+    """``note_code`` / ``note_params`` keys of a field_meta entry; empty when the note has no code."""
+    if not note_code:
+        return {}
+    return {"note_code": note_code["code"], "note_params": dict(note_code.get("params") or {})}
 
 
 @dataclass(frozen=True)
@@ -370,7 +388,7 @@ def generation_schema(registration: FormRegistration) -> dict[str, Any]:
     return schema
 
 
-def _system_prompt(registration: FormRegistration, context_text: str) -> str:
+def _system_prompt(registration: FormRegistration, context_text: str, ui_language: str | None = None) -> str:
     schema_json = json.dumps(generation_schema(registration), ensure_ascii=False)
     # Batch 1-c §4-1: explicitly withhold/forbid inventing secret values (model generates only keys/structure).
     secret_note = (
@@ -391,7 +409,17 @@ def _system_prompt(registration: FormRegistration, context_text: str) -> str:
         '"needs_confirm": {"字段名": "原因"} | {}, "clarification": "必须先问用户的一个问题" | null}\n'
         "规则：资料里没有的信息不要编造；描述清楚时 clarification 必须为 null；"
         "描述缺关键信息且无法合理默认时才提 clarification（至多一个问题）。"
+        f"{_display_language_fact(ui_language)}"
     )
+
+
+def _display_language_fact(ui_language: str | None) -> str:
+    """Which outputs the user reads as written, and in which language (English run audit 2026-12-11)."""
+    from bowhead_core.language_directive import language_name_in_english
+    from bowhead_core.presentation_locale import resolve_presentation_locale
+
+    language = language_name_in_english(resolve_presentation_locale(ui_language))
+    return f"\n用户界面语言：{language}。needs_confirm 的原因和 clarification 会原样显示给用户，用这个语言书写；config 的取值不受影响。"
 
 
 def _parse_envelope(raw: str) -> _Envelope | None:
@@ -487,11 +515,25 @@ def _scrub_secret_values(
             continue  # Already blank: called before/after; idempotence prevents duplicate issues.
         # Keep keys/structure only; user directly fills pasted values (batch 1-d bypass).
         scrubbed[name] = blanked
-        issues.append(FieldIssue(field=name, code="secret_value_withheld", message="该字段的值需要你自己填写（模型看不到密钥值）", repairable=False))
+        issues.append(
+            FieldIssue(
+                field=name,
+                code="secret_value_withheld",
+                message="Fill in this value yourself: the model cannot see secret values.",
+                repairable=False,
+            )
+        )
     for name, value in list(scrubbed.items()):
         if _has_redacted(value):
             scrubbed[name] = _blank_redacted(value)
-            issues.append(FieldIssue(field=name, code="redacted_placeholder", message="模型照抄了脱敏占位符，该字段需手填", repairable=False))
+            issues.append(
+                FieldIssue(
+                    field=name,
+                    code="redacted_placeholder",
+                    message="The model copied a redaction placeholder; fill in this field yourself.",
+                    repairable=False,
+                )
+            )
     return scrubbed, issues
 
 
@@ -550,15 +592,17 @@ async def generate_config_draft(
     from bowhead_router import LLMRequest, Message
 
     messages = [Message(role="user", content=user_block)]
-    system = _system_prompt(registration, context_text)
+    system = _system_prompt(registration, context_text, ctx.locale)
 
     last_issues: list[FieldIssue] = []
     fields: dict[str, Any] = {}
     notes: dict[str, str] = {}
+    note_codes: dict[str, dict[str, Any]] = {}
     envelope: _Envelope | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         # R3 review P2-4 (batch 0.5 fix): reset each iteration; failed repair validation must not pair prior notes with new fields.
         notes = {}
+        note_codes = {}
         raw: str | None = None
         try:
             with anyio.move_on_after(_invoke_timeout_seconds()) as scope:
@@ -615,6 +659,7 @@ async def generate_config_draft(
                 validated = result.normalized
                 material_issues = result.issues
                 notes = result.notes
+                note_codes = result.note_codes
             # Batch 1-c review P2-2 (deterministic, replacing entropy fallback) + P1-4 (single exit, same gate on both branches):
             # ① Unconditionally discard secret_value_fields values (unseen true values imply placeholders/hallucinations), retain keys/structure;
             # ② Clear fields containing REDACTED (avoid copied <untrusted_*> [REDACTED] causing silent misconfiguration).
@@ -644,7 +689,10 @@ async def generate_config_draft(
         name: {
             "origin": "generated" if registration.field_policy.get(name, POLICY_GENERATED) == POLICY_GENERATED else "server",
             "needs_confirm": name in needs_confirm,
+            # A model-written reason is shown as written (the prompt names the interface language);
+            # a server note also carries its code for the interface to word.
             "note": needs_confirm.get(name) or notes.get(name),
+            **({} if needs_confirm.get(name) else field_note_meta(note_codes.get(name))),
         }
         for name in fields
     }

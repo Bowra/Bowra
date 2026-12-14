@@ -14,6 +14,7 @@ import clsx from "clsx";
 
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
 import { ArchiveBox, Arrow, Bell, Check, Inbox } from "@/components/icons";
+import { Badge } from "@/components/ui/badge";
 import { ListTime } from "@/components/ui/list-time";
 import { Tab, TabList, Tabs } from "@/components/ui/tabs";
 import {
@@ -48,9 +49,7 @@ function hasStatus(error: unknown, status: number): boolean {
 export function NotificationCenter() {
   const t = useTranslations("notifications");
   const router = useAppRouter();
-  const [disabled, setDisabled] = useState(
-    process.env.NEXT_PUBLIC_BOWHEAD_NOTIFICATION_CENTER === "0",
-  );
+  const [disabled, setDisabled] = useState(false);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<NotificationTab>("action");
   const [counts, setCounts] = useState<NotificationCountDTO | null>(null);
@@ -405,6 +404,8 @@ export function NotificationCenter() {
                     key={item.id}
                     item={item}
                     busy={busyIds.has(item.id)}
+                    // Every row in the Action tab needs action; elsewhere a label says which ones do.
+                    labelActionRequired={tab !== "action"}
                     onOpen={(url) => void handleAction(item, url)}
                     onArchive={() => void handleArchive(item.id)}
                   />
@@ -448,11 +449,13 @@ export function rowActions(item: NotificationItemDTO): NotificationItemDTO["acti
 function NotificationRow({
   item,
   busy = false,
+  labelActionRequired = false,
   onOpen,
   onArchive,
 }: {
   item: NotificationItemDTO;
   busy?: boolean;
+  labelActionRequired?: boolean;
   onOpen: (url?: string | null) => void;
   onArchive: () => void;
 }) {
@@ -465,7 +468,7 @@ function NotificationRow({
   const teamName = item.teamName;
   return (
     <article
-      className={clsx("notification-row", { unread, action: actionRequired, "is-busy": busy, "has-actions": actions.length > 0 })}
+      className={clsx("notification-row", { unread, "is-busy": busy, "has-actions": actions.length > 0 })}
       aria-busy={busy || undefined}
     >
       <button
@@ -481,6 +484,9 @@ function NotificationRow({
             <span className={clsx("notification-row__chip", priorityClass(item.priority))}>
               {notificationTypeLabel(item, t)}
             </span>
+            {labelActionRequired && actionRequired ? (
+              <Badge tone="warning" size="sm">{t("row_action_required")}</Badge>
+            ) : null}
           </span>
           {copy.body ? <span className="notification-row__text">{copy.body}</span> : null}
           {teamName ? (

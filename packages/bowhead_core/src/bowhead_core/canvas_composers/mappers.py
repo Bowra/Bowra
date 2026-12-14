@@ -19,6 +19,9 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from bowhead_core.agents._lead_context import get_current_ui_language
+from bowhead_core.report_chrome_text import chrome_text, chrome_text_variants
+
 if TYPE_CHECKING:
     from bowhead_core.types import IntentType, ToolInvocation
 
@@ -67,8 +70,6 @@ def _map_code_block(mi: MapperInput) -> list[dict[str, Any]]:
     bi_attribute (synthetic-SQL fallback). Replaces _map_sql_block. Returns list
     (turn may have ≥1 sandbox call); composer caller flattens into sections.
     """
-    from bowhead_core.scrubber import scrub_with_count
-
     out: list[dict[str, Any]] = []
     for inv in mi.tool_invocations:
         if inv.error or not inv.result:
@@ -106,8 +107,11 @@ def _map_code_block(mi: MapperInput) -> list[dict[str, Any]]:
                         input_ids.append(ref["artifact_id"])
                         _fn = ref.get("filename") or ref["artifact_id"]
                         _binding_lines.append(f"#   INPUTS[{alias!r}] = {_fn}")
-            if _binding_lines and not code.lstrip().startswith("# 输入数据"):
-                code = "# 输入数据 (由沙箱通过 INPUTS 注入):\n" + "\n".join(_binding_lines) + "\n\n" + code
+            if _binding_lines and not code.lstrip().startswith(chrome_text_variants("code_inputs_header")):
+                # The header is part of the persisted code, so it is written once in this Turn's interface
+                # language; code that already starts with any locale's header keeps it.
+                header = chrome_text("code_inputs_header", get_current_ui_language())
+                code = header + "\n" + "\n".join(_binding_lines) + "\n\n" + code
             r = inv.result if isinstance(inv.result, dict) else {}
             sandbox_res = r.get("result_json") if isinstance(r.get("result_json"), dict) else r
             # D17: only persist a SUCCESSFUL sandbox run. A failed/scratch run returns a
@@ -130,17 +134,12 @@ def _map_code_block(mi: MapperInput) -> list[dict[str, Any]]:
                     if ref:
                         output_artifacts.append(ref)
                         output_ids.append(ref["artifact_id"])
+            # The preview is the run's own printed output, as in the live step and the run output file the
+            # same card opens; it is not masked (a phone-number rule read amounts such as 16534928991 as one).
             stdout_raw = str(
                 r.get("stdout") or (sandbox_res.get("stdout") if isinstance(sandbox_res, dict) else "") or "",
             )
-            stdout_clean, hit_counts = scrub_with_count(stdout_raw)
-            if hit_counts:
-                logger.info(
-                    "code_block.scrubbed call_id=%s counts=%s",
-                    inv.call_id,
-                    hit_counts,
-                )
-            stdout_preview = _truncate_stdout(stdout_clean, limit=1024)
+            stdout_preview = _truncate_stdout(stdout_raw, limit=1024)
             out.append(
                 {
                     "call_id": inv.call_id,
@@ -284,7 +283,7 @@ def _map_code_block(mi: MapperInput) -> list[dict[str, Any]]:
 
 
 def _truncate_stdout(s: str, *, limit: int = 1024) -> str:
-    """Cap the scrubbed stdout preview retained in the Canvas payload."""
+    """Cap the stdout preview retained in the Canvas payload."""
     if not s:
         return ""
     if len(s) <= limit:

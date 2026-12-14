@@ -24,7 +24,7 @@ import {
   type PendingCandidate,
   type TurnMemoryReceiptEntry,
 } from "@/lib/memory-api";
-import { useMemoryScopeLabel, withoutMemoryIds } from "@/lib/memory-display";
+import { useCandidateReason, useMemoryScopeLabel } from "@/lib/memory-display";
 import { personalSettingsPath } from "@/lib/personal-settings-paths";
 import type { CandidateDecision } from "@/lib/use-memory-candidates";
 
@@ -79,6 +79,7 @@ export function MemoryCandidateCard({
   undoEntry,
 }: Props) {
   const t = useTranslations("memory_card");
+  const candidateReason = useCandidateReason();
   const scopeLabel = useMemoryScopeLabel();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [states, setStates] = useState<Record<string, CardState>>({});
@@ -304,7 +305,7 @@ export function MemoryCandidateCard({
   const pendingCard = (c: PendingCandidate) => {
     const st = stateOf(c.id);
     const busy = actingId !== null;
-    const reason = withoutMemoryIds(c.display_reason ?? c.reason);
+    const reason = candidateReason(c);
     const body = (
       <>
         <p className="ui-card__text">{candidateText(c)}</p>

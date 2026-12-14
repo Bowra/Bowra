@@ -10,7 +10,6 @@ const target = {
   workspaceId: "ws_original",
 };
 const options = () => ({
-  enabled: true,
   scope: target,
   canManageSpace: true,
   searchParams: new URLSearchParams(window.location.search),
@@ -38,13 +37,11 @@ it("keeps the admitted page while switching views and cannot reopen from a dismi
   expect(result.current.target).toEqual(target);
 });
 
-it("requires both capability and current Space-admin admission", () => {
+it("requires current Space-admin admission", () => {
   window.history.replaceState(null, "", settingsCanvasHref(target));
   const { result, rerender } = renderHook(useSettingsCanvas, {
     initialProps: { ...options(), canManageSpace: false },
   });
-  expect(result.current.target).toBeNull();
-  rerender({ ...options(), enabled: false });
   expect(result.current.target).toBeNull();
   rerender(options());
   expect(result.current.target).toEqual(target);
@@ -198,15 +195,13 @@ it("history removal hides the selected page without disposing its controller and
   expect(result.current.targets).toEqual([target]);
 });
 
-it("retries an unconsumed pointer after scope matches without bypassing capability or role admission", () => {
+it("retries an unconsumed pointer after scope matches without bypassing role admission", () => {
   window.history.replaceState(null, "", settingsCanvasHref(target));
   const { result, rerender } = renderHook(useSettingsCanvas, {
     initialProps: { ...options(), scope: { ...target, workspaceId: "ws_other" } },
   });
   expect(result.current.target).toBeNull();
   rerender({ ...options(), canManageSpace: false });
-  expect(result.current.target).toBeNull();
-  rerender({ ...options(), enabled: false });
   expect(result.current.target).toBeNull();
   rerender(options());
   expect(result.current.target).toEqual(target);

@@ -4,7 +4,6 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 import { requestCanvasDataFocus } from "@/lib/canvas-workspace-focus";
-import { useResultsWorkspaceCapabilitySnapshot } from "@/lib/use-results-workspace-capability";
 import {
   Download as LucideDownload,
 } from "lucide-react";
@@ -42,7 +41,6 @@ export interface ChatInlineImageData {
 export function ChatInlineImage({ data }: { data: ChatInlineImageData }) {
   const tAttach = useTranslations("attachment");
   const resultsT = useTranslations("results_workspace");
-  const resultsWorkspaceEnabled = useResultsWorkspaceCapabilitySnapshot();
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
   // URL change (hydrate replacement / multiple-image reuse) → reset loading state to prevent stale loaded/error.
   useEffect(() => {
@@ -51,49 +49,31 @@ export function ChatInlineImage({ data }: { data: ChatInlineImageData }) {
   const alt = data.alt || data.filename || tAttach("image_alt_fallback");
 
   if (state === "error") {
-    if (resultsWorkspaceEnabled) {
-      return (
-        <div
-          className="chat-inline-image chat-inline-image--error"
-          role="group"
-          aria-label={data.filename}
-        >
-          <button
-            type="button"
-            className="chat-inline-image__error-open"
-            onClick={() => requestCanvasDataFocus(data.id, {
-              entryPoint: "chat",
-            })}
-          >
-            <span aria-hidden="true"><CharIcon ch="🖼️" aria-hidden /></span>
-            <span>{tAttach("image_preview_failed", { filename: data.filename })}</span>
-            <span>{resultsT("open_object", { filename: data.filename })}</span>
-          </button>
-          <a
-            href={data.downloadUrl}
-            aria-label={tAttach("image_download", { filename: data.filename })}
-            rel="noreferrer"
-          >
-            {tAttach("image_download", { filename: data.filename })}
-          </a>
-        </div>
-      );
-    }
     return (
-      <a
-        href={data.downloadUrl}
-        rel="noreferrer"
-        style={{
-          display: "flex", alignItems: "center", gap: 8,
-          margin: "10px 0 0", padding: "10px 14px",
-          border: "1px solid var(--c-line)", borderRadius: 10,
-          fontSize: "0.78125rem", color: "var(--c-ink-2)", textDecoration: "none",
-          background: "var(--c-surface-2)",
-        }}
+      <div
+        className="chat-inline-image chat-inline-image--error"
+        role="group"
+        aria-label={data.filename}
       >
-        <span aria-hidden="true"><CharIcon ch="🖼️" aria-hidden /></span>
-        <span>{tAttach("image_preview_failed", { filename: data.filename })}</span>
-      </a>
+        <button
+          type="button"
+          className="chat-inline-image__error-open"
+          onClick={() => requestCanvasDataFocus(data.id, {
+            entryPoint: "chat",
+          })}
+        >
+          <span aria-hidden="true"><CharIcon ch="🖼️" aria-hidden /></span>
+          <span>{tAttach("image_preview_failed", { filename: data.filename })}</span>
+          <span>{resultsT("open_object", { filename: data.filename })}</span>
+        </button>
+        <a
+          href={data.downloadUrl}
+          aria-label={tAttach("image_download", { filename: data.filename })}
+          rel="noreferrer"
+        >
+          {tAttach("image_download", { filename: data.filename })}
+        </a>
+      </div>
     );
   }
 
@@ -145,19 +125,17 @@ export function ChatInlineImage({ data }: { data: ChatInlineImageData }) {
           {tAttach("image_loading")}
         </div>
       ) : null}
-      {resultsWorkspaceEnabled ? (
-        <button
-          type="button"
-          className="chat-inline-image__open"
-          onClick={() => requestCanvasDataFocus(data.id, {
-            entryPoint: "chat",
-          })}
-          aria-label={resultsT("open_object", { filename: data.filename })}
-          title={resultsT("open_object", { filename: data.filename })}
-        >
-          {image}
-        </button>
-      ) : image}
+      <button
+        type="button"
+        className="chat-inline-image__open"
+        onClick={() => requestCanvasDataFocus(data.id, {
+          entryPoint: "chat",
+        })}
+        aria-label={resultsT("open_object", { filename: data.filename })}
+        title={resultsT("open_object", { filename: data.filename })}
+      >
+        {image}
+      </button>
       <a
         // ui-image-download: only appearance-refresh styles read this (P2 column material); when disabled, use the inline styles below.
         className="ui-image-download"

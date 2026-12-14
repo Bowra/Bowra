@@ -34,7 +34,6 @@ import {
   requestCanvasDataFocus,
   requestCanvasResultOpen,
 } from "@/lib/canvas-workspace-focus";
-import { useResultsWorkspaceCapabilitySnapshot } from "@/lib/use-results-workspace-capability";
 import { Dialog } from "@/components/ui/dialog";
 import { CharIconText } from "@/components/char-icon";
 
@@ -170,7 +169,6 @@ export function SourcePanel() {
 
 function SourcePanelActions({ ref_ }: { ref_: _Ref }) {
   const t = useTranslations("source_panel");
-  const resultsWorkspaceEnabled = useResultsWorkspaceCapabilitySnapshot();
   const artifactId = ref_.artifact_id ?? "";
   const fileId = ref_.kb_file_id ?? "";
   const codeAvailable = Boolean(ref_.tool_call_id);
@@ -178,7 +176,7 @@ function SourcePanelActions({ ref_ }: { ref_: _Ref }) {
     !ref_.safe_url
     && !artifactId
     && !fileId
-    && !(resultsWorkspaceEnabled && codeAvailable)
+    && !codeAvailable
   ) {
     return null;
   }
@@ -192,10 +190,10 @@ function SourcePanelActions({ ref_ }: { ref_: _Ref }) {
           })}
           className="legacy-source-panel-action"
         >
-          {resultsWorkspaceEnabled ? t("open_in_results") : t("open_in_data")}
+          {t("open_in_results")}
         </button>
       ) : null}
-      {!artifactId && resultsWorkspaceEnabled && codeAvailable ? (
+      {!artifactId && codeAvailable ? (
         <button
           type="button"
           onClick={() => requestCanvasResultOpen(
@@ -250,6 +248,7 @@ function SourceArtifactBody({
   preview: import("@/lib/api").FilePreview | null;
 }) {
   const t = useTranslations("source_panel");
+  const tCommon = useTranslations("common");
   const { sections } = useCanvasContext();
   const inlinePreviewText = ref_.safe_preview ?? "";
   const rowsPreviewText = inlinePreviewText ? "" : previewTextFromRows(ref_);
@@ -274,7 +273,7 @@ function SourceArtifactBody({
         <div className="legacy-source-panel-query">
           {query && (
             <div className="legacy-source-panel-query-line">
-              {t("query_label")}：<em>{query.length > 120 ? query.slice(0, 120) + "…" : query}</em>
+              {t("query_label")}{tCommon("label_separator")}<em>{query.length > 120 ? query.slice(0, 120) + "…" : query}</em>
             </div>
           )}
         </div>

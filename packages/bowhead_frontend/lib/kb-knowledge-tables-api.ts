@@ -65,6 +65,20 @@ export interface KbDocTypeDTO {
   row_count?: number;
   /** kb-matrix-sharing: copied-team-template lineage (null=not copied; to_dict always emits). */
   copied_from_team_template_id?: string | null;
+  /** Seeded built-in rows only: which displayed elements still hold the seed's own text (lib/kb-seed-copy.ts). */
+  seed_copy?: DocTypeSeedCopy | null;
+}
+
+/**
+ * A seeded template or extraction table (server kb/seed_copy.py). The row's name is the seed's; `description` and each
+ * listed field's `description` / `extraction_hint` say whether that stored text is still the seed's own. Fields are keyed
+ * by their stored name, which stays the record key.
+ */
+export interface DocTypeSeedCopy {
+  group: "template" | "doc_type";
+  key: string;
+  description: boolean;
+  fields: Record<string, { key: string; description: boolean; extraction_hint: boolean }>;
 }
 
 // Sprint 2 Phase C: aggregate stats from kb_extracted_records, returned by

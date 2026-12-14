@@ -627,6 +627,8 @@ class ApprovalDTO(BaseModel):
     toolName: str
     arguments: dict[str, Any] = Field(default_factory=dict)
     reason: str | None = None
+    #: Set when the call gave no reason: ``write_needs_admin_approval``, worded by the page.
+    reasonCode: str | None = None
     riskLevel: str | None = None
     status: str
     decidedBy: str | None = None
@@ -757,6 +759,10 @@ class MemoryCandidateDTO(BaseModel):
     scope_conflict: dict[str, Any] | None = None
     display_value: str | None = None
     display_reason: str | None = None
+    #: A reason the interface words itself: ``nl_intent`` (found in the user's own message) with
+    #: ``reason_confidence`` (0–1). ``reason`` and ``display_reason`` are then null.
+    reason_code: str | None = None
+    reason_confidence: float | None = None
     expires_at: str | None = None
     #: Candidate pool: `dreaming_light` (background distillation) / `feedback_draft` (drafting a user's request).
     #: ★ Frontend uses this to decide whether editing is enabled; redrafting makes sense only for drafts
@@ -973,7 +979,9 @@ class ExportJobDTO(BaseModel):
     artifactId: str | None = None
     filename: str | None = None
     size: int | None = None
+    # Text stored by jobs that failed before codes replaced it; newer failures carry only errorCode.
     error: str | None = None
+    errorCode: str | None = None
     createdAt: str
     updatedAt: str
 
@@ -997,6 +1005,9 @@ class ExportJobV2DTO(BaseModel):
     artifact_id: str | None = None
     manifest_artifact_id: str | None = None
     download_url: str | None = None
+    # Failed jobs carry a stable code that the frontend words in the reader's language; `error` holds the
+    # stored text of jobs that failed before codes replaced it.
+    error_code: str | None = None
     error: str | None = None
     created_at: str
     updated_at: str

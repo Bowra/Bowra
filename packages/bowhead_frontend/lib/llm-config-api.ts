@@ -336,10 +336,6 @@ export function verifyProviderCapability(
   });
 }
 
-export function discoverProviderModels(body: VerifyProviderBody): Promise<VerifyProviderResult & { models: string[] }> {
-  return apiJson("/api/v1/admin/llm-config/providers/discover-models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-}
-
 export interface VerifyDraftProviderBody extends Omit<VerifyProviderBody, "api_key"> {
   api_key?: string;
 }
@@ -366,10 +362,6 @@ export function verifyDraftProviderCapability(
     "/api/v1/admin/llm-config/providers/verify-draft-capability",
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, provider_name: providerName }) },
   );
-}
-
-export function discoverDraftProviderModels(providerName: string, body: VerifyDraftProviderBody): Promise<VerifyProviderResult & { models: string[] }> {
-  return apiJson("/api/v1/admin/llm-config/providers/discover-draft-models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, provider_name: providerName }) });
 }
 
 export function reconcileVerifiedAssignments(): Promise<AdminLlmConfigResp> {

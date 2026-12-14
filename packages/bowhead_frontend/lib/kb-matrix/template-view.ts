@@ -15,6 +15,7 @@ import {
   listDocTypesWithStats,
   listRecords,
 } from "@/lib/kb-knowledge-tables-api";
+import type { SeedText } from "@/lib/kb-seed-copy";
 
 import type { MatrixCellVM, MatrixRowVM, MatrixSnapshot, TemplateViewSummary } from "./types";
 
@@ -175,9 +176,11 @@ export function buildCell(rec: KbRecordDTO, fname: string, extractedAt: string):
   };
 }
 
+/** `text` words a seeded table's title and column labels in the interface language; column ids stay the field names. */
 export async function loadTemplateSnapshot(
   workspaceId: string,
   docType: KbDocTypeDTO,
+  text?: SeedText,
 ): Promise<MatrixSnapshot> {
   const [records, fileNames] = await Promise.all([
     listAllRecords(docType.doc_type_id, workspaceId),
@@ -201,13 +204,13 @@ export async function loadTemplateSnapshot(
   });
   return {
     matrixId: viewIdFor(docType.doc_type_id),
-    title: docType.name,
+    title: text ? text.name(docType) : docType.name,
     readOnly: true,
     columns: docType.fields.map((f) => ({
       columnId: f.name, // M1: column identity == field name (records key by name)
-      name: f.name,
+      name: text ? text.fieldLabel(docType, f) : f.name,
       type: f.type,
-      question: f.description || undefined,
+      question: (text ? text.fieldDescription(docType, f) : f.description) || undefined,
     })),
     rows,
     seq: 0,

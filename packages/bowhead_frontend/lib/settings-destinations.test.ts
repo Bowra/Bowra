@@ -36,7 +36,7 @@ describe("visibleSettingsNavigation: Personal, current Space and Team settings",
     const groups = visibleSettingsNavigation(
       access({
         teamRole: "owner",
-        capabilities: { access_requests: true, feedback_loop: true },
+        capabilities: { access_requests: true },
         isLocalDeployment: true,
         teamOpenapiServed: true,
         canManageActiveSpace: true,
@@ -65,9 +65,8 @@ describe("visibleSettingsNavigation: Personal, current Space and Team settings",
   });
 
   it("places operations data after the suggestion inbox for team administrators", () => {
-    const owner = access({ teamRole: "owner", capabilities: { feedback_loop: true } });
-    expect(outline(visibleSettingsNavigation(owner, NONE)).team_operations).toEqual(["feedback-inbox", "team-operations"]);
-    expect(outline(visibleSettingsNavigation(access({ teamRole: "team_admin" }), NONE)).team_operations).toEqual(["team-operations"]);
+    expect(outline(visibleSettingsNavigation(access({ teamRole: "owner" }), NONE)).team_operations).toEqual(["feedback-inbox", "team-operations"]);
+    expect(outline(visibleSettingsNavigation(access({ teamRole: "team_admin" }), NONE)).team_operations).toEqual(["feedback-inbox", "team-operations"]);
     expect(outline(visibleSettingsNavigation(access({ teamRole: "member" }), NONE)).team_operations).toBeUndefined();
   });
 
@@ -99,12 +98,12 @@ describe("visibleSettingsNavigation: Personal, current Space and Team settings",
 
   it.each(["member", "audit_admin", null] as const)("never advertises Team settings for %s, including the current deep link", (teamRole) => {
     for (const tab of ["people", "workspaces", "llm", "run-limits", "datasource", "integrations", "email-service", "public-entries", "oidc", "license", "openapi", "team-appearance", "reference-retention", "feedback-inbox", "team-operations"] as const) {
-      const groups = visibleSettingsNavigation(access({ teamRole, isLocalDeployment: true, teamOpenapiServed: true, capabilities: { feedback_loop: true } }), { tab, admin: null });
+      const groups = visibleSettingsNavigation(access({ teamRole, isLocalDeployment: true, teamOpenapiServed: true }), { tab, admin: null });
       expect(groups.some((group) => group.key.startsWith("team_"))).toBe(false);
     }
   });
 
-  it.each(["access-requests", "feedback-inbox", "openapi", "oidc", "license"] as const)("keeps unavailable %s hidden even on its own route", (tab) => {
+  it.each(["access-requests", "openapi", "oidc", "license"] as const)("keeps unavailable %s hidden even on its own route", (tab) => {
     const groups = visibleSettingsNavigation(access({ teamRole: "owner" }), { tab, admin: null });
     expect(groups.flatMap((group) => group.items).some((item) => item.destination.id === tab)).toBe(false);
   });
@@ -117,13 +116,14 @@ describe("visibleSettingsNavigation: Personal, current Space and Team settings",
     expect(outline(visibleSettingsNavigation(access(), { tab: "instructions", admin: null })).workspace).toBeUndefined();
   });
 
-  it("marks access requests as pending", () => {
+  it("marks access requests and the suggestion inbox as pending", () => {
     const items = visibleSettingsNavigation(
       access({ teamRole: "owner", capabilities: { access_requests: true } }),
       NONE,
     ).flatMap((group) => group.items);
     expect(Object.fromEntries(items.filter((i) => i.counter).map((i) => [i.destination.id, i.counter]))).toEqual({
       "access-requests": "access_requests_pending",
+      "feedback-inbox": "feedback_pending",
     });
   });
 
@@ -131,7 +131,7 @@ describe("visibleSettingsNavigation: Personal, current Space and Team settings",
     const keys = visibleSettingsNavigation(
       access({
         teamRole: "owner",
-        capabilities: { access_requests: true, feedback_loop: true },
+        capabilities: { access_requests: true },
         isLocalDeployment: true,
         teamOpenapiServed: true,
         canManageActiveSpace: true,

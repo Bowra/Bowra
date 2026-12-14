@@ -359,6 +359,23 @@ describe("ClarificationAnsweredSummary", () => {
   });
 });
 
+// 2026-12-11 English run: the answered row joined answers with a Chinese "；" in the English UI.
+describe("ClarificationAnsweredSummary — answers join in the interface language", () => {
+  const values = ["Revenue (营业额)", "Month vs. previous month"];
+
+  it("en-US joins with a semicolon and a space", () => {
+    renderIntl(<ClarificationAnsweredSummary values={values} />, { locale: "en-US" });
+    const row = screen.getByTestId("clarification-answered").textContent ?? "";
+    expect(row).toContain("Revenue (营业额); Month vs. previous month");
+    expect(row).not.toContain("；");
+  });
+
+  it("zh-CN keeps the full-width semicolon", () => {
+    renderIntl(<ClarificationAnsweredSummary values={["华东", "按月"]} />);
+    expect(screen.getByTestId("clarification-answered").textContent).toContain("华东；按月");
+  });
+});
+
 it("submits the sixth analysis scope option with its canonical value", () => {
   const onMulti = vi.fn();
   const options = ["Revenue", "Profit", "Brands", "Stores", "Members", "Traffic"];

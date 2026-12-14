@@ -28,6 +28,7 @@ from bowhead_core.export_capabilities import (
     ExportTarget,
     capability_for_kind,
 )
+from bowhead_core.export_copy import export_text
 from bowhead_core.export_snapshot import ExportSnapshot
 from bowhead_core.export_visual_identity import (
     EXPORT_VISUAL_RENDERER_VERSION,
@@ -36,7 +37,6 @@ from bowhead_core.export_visual_identity import (
     sha256_canonical,
     visual_typed_data,
 )
-from bowhead_core.presentation_locale import resolve_presentation_locale
 from bowhead_core.provenance import strip_provenance_tags
 from bowhead_core.source_linkage_copy import (
     format_embedded_data_provenance,
@@ -668,14 +668,10 @@ def _adapt_visual(context: _AdapterContext) -> ExportIRBlock:
             body.append(
                 {
                     "kind": "narrative",
-                    "markdown": "原数据已变化或当前不可访问；此处保留已保存的观测，联动不可用。"
-                    if context.locale.lower().startswith("zh")
-                    else "The original dataset has changed or is unavailable. Saved observations remain readable; linked exploration is unavailable.",
+                    "markdown": export_text("dataset_unavailable", context.locale),
                 }
             )
-        unavailable = (
-            "说明原文已变化或当前不可访问" if context.locale.lower().startswith("zh") else "The original note has changed or is currently unavailable"
-        )
+        unavailable = export_text("note_unavailable", context.locale)
         for index, step in enumerate(plan.get("guide_steps", []), start=1):
             if not step["title"]:
                 continue
@@ -691,7 +687,7 @@ def _adapt_visual(context: _AdapterContext) -> ExportIRBlock:
                 if item.get("availability") == "available" and note["id"] in item.get("note_ids", []) and item.get("label")
             ]
             if cited:
-                prefix = {"zh": "图中备注", "de": "Anmerkung", "fr": "Annotation"}.get(context.locale[:2].lower(), "Annotation")
+                prefix = export_text("annotation_prefix", context.locale)
                 text += "\n\n" + prefix + ": " + " · ".join(item["label"] for item in cited)
             supplied = next((item for item in cited if item.get("role") in {"event", "coverage"}), None)
             if supplied:
@@ -886,15 +882,6 @@ def _adapt_sources(context: _AdapterContext) -> ExportIRBlock:
     )
 
 
-_INTERACTIVE_FALLBACK_COPY: dict[str, str] = {
-    "zh-CN": "请在在线报告中查看交互内容",
-    "en-US": "Please view the interactive content in the online report",
-    "de-DE": "Bitte öffnen Sie die interaktiven Inhalte im Online-Bericht.",
-    "fr-FR": "Consultez le contenu interactif dans le rapport en ligne.",
-    "es-ES": "Consulta el contenido interactivo en el informe en línea.",
-}
-
-
 def _adapt_interactive(context: _AdapterContext) -> ExportIRBlock:
     # Google Workspace cards: exported reports link to the file itself, not the in-canvas preview URL.
     raw_url = context.payload.get("open_url") or context.payload.get("url", context.payload.get("card_url", context.payload.get("cardUrl")))
@@ -907,7 +894,7 @@ def _adapt_interactive(context: _AdapterContext) -> ExportIRBlock:
     message = (
         format_embedded_data_provenance(provenance, context.locale)
         if context.kind == "html_artifact"
-        else _INTERACTIVE_FALLBACK_COPY[resolve_presentation_locale(context.locale)]
+        else export_text("interactive_fallback_message", context.locale)
     )
     return _make_block(
         context,
@@ -991,11 +978,11 @@ def _adapt_unknown(context: _AdapterContext) -> ExportIRBlock:
         context,
         block_kind="interactive_fallback",
         content={
-            "title": f"Unsupported section: {context.kind}",
+            "title": export_text("unsupported_section_title", context.locale, kind=context.kind),
             "interactive_kind": "unknown",
             "safe_url": None,
             "data": None,
-            "message": "此内容暂无法可靠导出，请在在线报告中查看",
+            "message": export_text("unsupported_section_message", context.locale),
         },
         warnings=("unknown_section_kind",),
     )

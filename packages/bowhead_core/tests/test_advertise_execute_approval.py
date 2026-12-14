@@ -183,6 +183,25 @@ async def test_refusal_message_states_configuration_not_transient(registry, monk
     assert "yet" not in msg.lower()
 
 
+@pytest.mark.asyncio
+async def test_gate_stores_no_reason_when_the_call_gives_none(registry, monkeypatch):
+    """The page words the default reason in the reader's language (English run audit S7); the call's own reason is kept."""
+    monkeypatch.setattr(approval_gate, "SUPPORTED_NATIVE_WRITE_TOOLS", frozenset({WRITE_TOOL}))
+    stored: list[Any] = []
+
+    class _Store:
+        async def enqueue_once(self, **kwargs: Any) -> tuple[Any, bool]:
+            stored.append(kwargs["reason"])
+            return SimpleNamespace(id=f"apr_{len(stored)}", risk_level="medium"), False
+
+    ctx = SimpleNamespace(turn_id="t1", session_id="s1", workspace_id="ws", member_uid="", user_id="u1")
+    gate = approval_gate.ApprovalGate(approval_store=_Store())  # type: ignore[arg-type]
+    await gate.maybe_gate(registry=registry, tool_name=WRITE_TOOL, arguments={}, ctx=ctx)
+    await gate.maybe_gate(registry=registry, tool_name=WRITE_TOOL, arguments={"reason": "  "}, ctx=ctx)
+    await gate.maybe_gate(registry=registry, tool_name=WRITE_TOOL, arguments={"reason": "Rename the measure"}, ctx=ctx)
+    assert stored == [None, None, "Rename the measure"]
+
+
 # ═══════════ Surface 2: <team_tools> prompt block ═══════════
 
 

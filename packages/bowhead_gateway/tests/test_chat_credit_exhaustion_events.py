@@ -242,6 +242,73 @@ async def test_cancelled_turn_deducts_partial_usage_once(tmp_path: Any) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("worker_end", ["reports_failed", "raises"])
+async def test_completed_turn_whose_worker_fails_afterwards_is_billed_once(tmp_path: Any, worker_end: str) -> None:
+    """116 (1.8.69): Lead's history save failed after the Turn was recorded completed, and the Turn went unbilled.
+
+    The completed record decides: this generation's share of its usage is billed once, never the
+    earlier generation's share that record also holds.
+    """
+
+    class _Orchestrator:
+        async def run_turn(self, req):
+            assert await self.session_store.mark_completed(
+                turn_id=req.turn_id,
+                intent="lookup",
+                final_answer="ok",
+                tokens_input=1_500,
+                tokens_output=500,
+                cost_usd=0.0,
+            )
+            if worker_end == "raises":
+                raise RuntimeError("history publication failed")
+            return SimpleNamespace(status="failed", tokens_input=0, tokens_output=0)
+
+    class _Store(_CreditEventStore):
+        def __init__(self) -> None:
+            super().__init__(user_balance=100, team_balance=100)
+            self.deductions: list[dict] = []
+
+        async def try_deduct_credit(self, **kwargs):
+            self.deductions.append(kwargs)
+            return True, "ok"
+
+    req = SimpleNamespace(
+        user_id="u_1",
+        workspace_id="ws_1",
+        turn_id="t_failed_after_completion",
+        session_id="s_failed_after_completion",
+        text="hi",
+        execution_generation=2,
+        plan_execution_id=None,
+    )
+    store = _Store()
+    orchestrator = _Orchestrator()
+    admitted_bus = await _prepare_worker(orchestrator, req, tmp_path)
+    async with aiosqlite.connect(orchestrator.session_store.db_path) as db:
+        # A resumed Turn: the first generation used 1,000 / 100 and its own worker billed it.
+        await db.execute(
+            "UPDATE turns SET execution_generation=2,generation_base_tokens_input=1000,generation_base_tokens_output=100 WHERE id=?",
+            (req.turn_id,),
+        )
+        await db.commit()
+    await chat_routes._run_turn_and_cleanup(
+        orchestrator,
+        req,
+        user_store=store,
+        team_id="team_a",
+        admitted_legacy_bus=admitted_bus,
+        cleanup_grace_s=0,
+    )
+
+    persisted = await orchestrator.session_store.get_turn(req.turn_id)
+    assert (persisted.status, persisted.tokens_input, persisted.tokens_output) == ("completed", 2_500, 600)
+    assert len(store.deductions) == 1
+    assert (store.deductions[0]["tokens_input"], store.deductions[0]["tokens_output"]) == (1_500, 500)
+    assert store.deductions[0]["cost_credits"] == 2
+
+
+@pytest.mark.asyncio
 async def test_turn_that_outspends_balance_blocks_next_send(tmp_path: Any, monkeypatch) -> None:
     """余额 100、本轮花 150 ⇒ 照实扣到 -50 ⇒ 下一次 send 402。
 

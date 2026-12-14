@@ -352,6 +352,18 @@ def test_user_skill_charter_carries_the_import_rules_and_never_reroutes():
     assert r.draft is not None and len(r.draft.rationale) == len(long_rationale)
 
 
+@pytest.mark.parametrize(("ui_language", "language"), [("en-US", "American English"), ("zh-CN", "Simplified Chinese")])
+def test_charter_names_the_readers_interface_language(ui_language: str, language: str):
+    """English run audit: the reader sees the rationale as written; a background draft with no reader stays unchanged."""
+    from bowhead_core.coach_drafting import _charter
+
+    for kind in ("team_skill", "user_skill"):
+        assert "Interface language" not in _charter(kind)
+        charter = _charter(kind, ui_language)
+        assert f"Interface language: {language}." in charter and "edited_content keeps the asset's own wording and language." in charter
+    assert "reroute" not in _charter("user_skill", ui_language)  # Still no rerouting for an imported skill.
+
+
 def test_default_timeout_covers_a_provider_fallback_chain(monkeypatch: pytest.MonkeyPatch):
     """116 真机（2026-09-09）：5053 字符系统提示词，deepseek 402 → qwen timeout → 豆包成功，端到端 141.7s。
 

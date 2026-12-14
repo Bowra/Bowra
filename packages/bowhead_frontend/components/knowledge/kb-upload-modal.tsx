@@ -51,6 +51,7 @@ import {
   type KbDocTypeDTO as DocTypeDTO,
   listKnowledgeTables as listDocTypes,
 } from "@/lib/kb-knowledge-tables-api";
+import { useSeedText } from "@/lib/kb-seed-copy";
 import { type KbFileErrorKey, kbFileError } from "@/lib/kb-file-error";
 import {
   KB_ACCEPTED_EXT,
@@ -97,6 +98,7 @@ export function KbUploadModal({ defaultKnowledgeBaseId = null, onClose, onUpload
   const tBasesCommon = useTranslations("knowledge_bases.common");
   const tKb = useTranslations("knowledge_base");
   const tErr = useTranslations("knowledge_base.errors");
+  const seedText = useSeedText();
   const tDrive = useTranslations("google_drive");
   const googleDriveAvailable = useOptionalAuthSession()?.me?.capabilities?.google_workspace === true;
   useEffect(() => {
@@ -491,7 +493,7 @@ export function KbUploadModal({ defaultKnowledgeBaseId = null, onClose, onUpload
                   <option value="">{t("no_doctype")}</option>
                   {docTypes.map((dt) => (
                     <option key={dt.doc_type_id} value={dt.doc_type_id}>
-                      {t("doctype_option", { name: dt.name, n: dt.fields.length })}
+                      {t("doctype_option", { name: seedText.name(dt), n: dt.fields.length })}
                     </option>
                   ))}
                 </select>

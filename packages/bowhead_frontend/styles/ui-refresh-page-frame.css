@@ -388,3 +388,124 @@
     justify-content: space-between;
   }
 }
+
+/* Keep Files and Results on the same title/action layout. */
+:root:root .library-reader-bar {
+  display: contents;
+}
+@media (min-width: 768px) {
+  :root:root .library-reader-bar + .artifact-viewer-title {
+    order: -1;
+  }
+}
+:root:root .my-results .library-list .ui-list-row-leading:has(> svg:only-child) {
+  pointer-events: none;
+}
+:root:root .my-results .results-row-details {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  gap: .5rem;
+}
+:root:root .my-results .results-row-details .ui-list-row-label + .ui-list-row-label {
+  max-width: 35%;
+  flex-shrink: 0;
+  color: var(--c-ink);
+}
+:root:root .my-results .results-row-details time {
+  flex: none;
+  margin-inline-start: auto;
+}
+:root:root .my-results .library-reader-head .library-reader-source {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+:root:root .my-results .library-reader:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: -2px;
+}
+/* My Results shares the Files split and reader. Keep filters outside its scroll panes. */
+:root:root .my-results .results-library-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  min-width: 0;
+}
+:root:root .my-results .results-library-search {
+  flex: 0 1 15.625rem;
+  margin-inline-start: auto;
+  min-width: 0;
+}
+:root:root .my-results .library-panel {
+  padding-top: .875rem;
+  gap: 1rem;
+}
+:root:root .my-results .library-reader-head .artifact-viewer-title {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+:root:root .my-results .library-reader .library-preview {
+  min-width: 0;
+  min-height: 100%;
+}
+:root:root .my-results .library-reader .canvas-report-shell.results-reading {
+  padding: 1.25rem var(--library-inset);
+  background: var(--c-surface);
+  overflow-wrap: anywhere;
+}
+:root:root .my-results .library-reader .canvas-report-article {
+  background: var(--c-surface);
+  font-size: var(--fs-base);
+}
+@media (max-width: 960px) {
+  :root:root .my-results .results-library-tools .ui-segmented {
+    display: flex;
+    flex: 1 0 100%;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  :root:root .my-results .results-library-tools .ui-segmented [role="radio"] {
+    flex: 1 0 max-content;
+  }
+  :root:root .my-results .results-library-search {
+    flex: 1 1 0;
+  }
+}
+@media (max-width: 767px) {
+  :root:root .my-results .library-preview .library-reader-head:has(.library-reader-bar) {
+    display: contents;
+  }
+  :root:root .my-results .library-reader-bar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--control-h-touch);
+    background: var(--c-surface);
+    border-bottom: var(--hairline) solid var(--c-separator);
+  }
+  :root:root .my-results .library-reader-bar .library-reader-back {
+    flex: none;
+    margin-inline-start: .5rem;
+  }
+  :root:root .my-results .library-reader-bar + .artifact-viewer-title {
+    border-top: 0;
+  }
+  :root:root .my-results .library-reader-head .library-reader-actions {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  :root:root .my-results .results-library-tools .ui-segmented [role="radio"] {
+    padding-inline: .25rem;
+    min-width: var(--control-h-touch);
+  }
+}
+@media (pointer: coarse) {
+  :root:root .my-results .results-library-tools .ui-segmented [role="radio"] {
+    min-height: var(--control-h-touch);
+  }
+}

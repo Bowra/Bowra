@@ -1676,6 +1676,32 @@ async def _resolve_postflight_billing_state(
     return _PostFlightBillingState.MALFORMED
 
 
+async def _completed_generation_usage(orchestrator: Any, req: Any) -> Any:
+    """This generation's usage as its durable completed record counted it, or None.
+
+    The record adds this generation's usage to the earlier generations' (each billed by
+    its own worker), so only this generation's share is returned, the same count a
+    normal completion bills.
+    """
+    from types import SimpleNamespace
+
+    from bowhead_core._db import open_shared_ctx
+    from bowhead_core.sqlite_domains import domain_database_path
+
+    async with (
+        open_shared_ctx(domain_database_path(orchestrator.session_store.db_path, "execution")) as db,
+        db.execute(
+            "SELECT tokens_input-generation_base_tokens_input,tokens_output-generation_base_tokens_output "
+            "FROM turns WHERE id=? AND status='completed' AND execution_generation=?",
+            (req.turn_id, req.execution_generation),
+        ) as cursor,
+    ):
+        row = await cursor.fetchone()
+    if row is None:
+        return None
+    return SimpleNamespace(tokens_input=max(0, int(row[0] or 0)), tokens_output=max(0, int(row[1] or 0)))
+
+
 async def _billable_turn_usage(
     orchestrator: Any,
     terminal_runtime: Any,
@@ -6774,20 +6800,31 @@ async def _run_turn_and_cleanup(
                         "turn terminal fact is not confirmed after worker return",
                     )
                     result = None
-                elif result is not None:
-                    _reported_status = getattr(
-                        getattr(result, "status", None),
-                        "value",
-                        getattr(result, "status", None),
-                    )
-                    if str(_reported_status or "") != _durable_result_status:
-                        log.error(
-                            "worker.result_terminal_fact_mismatch",
-                            turn_id=req.turn_id,
-                            reported_status=str(_reported_status or ""),
-                            durable_status=_durable_result_status,
+                else:
+                    _reported_status = (
+                        getattr(
+                            getattr(result, "status", None),
+                            "value",
+                            getattr(result, "status", None),
                         )
-                        result = None
+                        if result is not None
+                        else None
+                    )
+                    if result is None or str(_reported_status or "") != _durable_result_status:
+                        # The durable record decides billing. A Turn recorded completed has
+                        # delivered its answer, so a worker that fails afterwards (116, 1.8.69:
+                        # Lead's history save failed after completion) still bills the usage that
+                        # record counted; its own failed result counts none.
+                        billed = await _completed_generation_usage(orchestrator, req) if _durable_result_status == "completed" else None
+                        if result is not None:
+                            log.error(
+                                "worker.result_terminal_fact_mismatch",
+                                turn_id=req.turn_id,
+                                reported_status=str(_reported_status or ""),
+                                durable_status=_durable_result_status,
+                                billing="durable_record" if billed is not None else "skipped",
+                            )
+                        result = billed
         # P4.5.10: post-flight credit deduction errors remain log-only, matching prior behavior;
         # never touch a completed turn's status/token ledger.
         if user_store is not None and team_id and result is not None:

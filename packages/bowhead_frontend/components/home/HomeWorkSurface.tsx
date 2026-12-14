@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { ButtonLink } from "@/components/ui/button-link";
 import { useBrand } from "@/components/brand-provider";
 import { AlertTriangle, Arrow, Bell, Bolt, Chat, Check, Doc, Folder, Info, RefreshCw, Spark } from "@/components/icons";
 import {
@@ -29,6 +30,8 @@ import { normalizeAppActionUrl } from "@/lib/legacy-app-links";
 import { reportDisplayTitle } from "@/lib/report-title";
 import { localizeNotification } from "@/lib/notification-copy";
 import { useAppRouter } from "@/lib/use-app-router";
+import type { HomePrefillOutcome, HomePrefillPayload } from "@/lib/home-prefill";
+import { HomeTimeline, type HomeTimelineView } from "@/components/home/HomeTimeline";
 
 interface HomeWorkSurfaceProps {
   workspaceId: string | null;
@@ -36,7 +39,11 @@ interface HomeWorkSurfaceProps {
   workspaceLoading: boolean;
   workspaceError?: string | null;
   readOnly: boolean;
-  onStartPrompt: (prompt: string) => Promise<boolean> | boolean;
+  /** Fills the composer with a card's prompt and never sends it; "occupied" keeps unsent input untouched. */
+  onPrefill: (payload: HomePrefillPayload) => HomePrefillOutcome;
+  /** FEATURE_HOME_TIMELINE: the timeline replaces the proposals whenever it has items. */
+  resultsEnabled?: boolean;
+  timelineEnabled?: boolean;
   onWorkspaceInvalidated?: () => Promise<void> | void;
   /**
    * Single-column home: page supplies composer after title/before proposals (DOM order = focus/screen-reader order).
@@ -282,7 +289,9 @@ export function HomeWorkSurface({
   workspaceLoading,
   workspaceError = null,
   readOnly,
-  onStartPrompt,
+  onPrefill,
+  resultsEnabled = false,
+  timelineEnabled = false,
   onWorkspaceInvalidated,
   composerSlot,
   composerOnly = false,
@@ -292,12 +301,16 @@ export function HomeWorkSurface({
   const locale = useLocale();
   const router = useAppRouter();
   const t = useTranslations("home");
+  const resultsT = useTranslations("my_results");
   const { brand } = useBrand();
   const [snapshot, setSnapshot] = useState<HomeSnapshot | null>(null);
   const [clockAnchor, setClockAnchor] = useState<SnapshotClockAnchor | null>(null);
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
   const [proposalState, setProposalState] = useState<ProposalState | null>(null);
   const [proposalSettledScope, setProposalSettledScope] = useState<string | null>(null);
+  // The last card click met unsent input in the composer, so nothing was filled.
+  const [composerOccupied, setComposerOccupied] = useState(false);
+  const [timelineView, setTimelineView] = useState<HomeTimelineView>("loading");
   const [unavailableScope, setUnavailableScope] = useState<string | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const proposalRequestRef = useRef<AbortController | null>(null);
@@ -559,8 +572,9 @@ export function HomeWorkSurface({
   const workHidden = composerOnly || Boolean(creationHeading);
 
   useEffect(() => {
-    // Hidden proposals were not seen.
+    // Hidden proposals were not seen, including while the timeline loads or replaces them.
     if (!workspaceId || proposalSettledScope !== currentProposalScope || showInitialLoading || noWorkspace || workHidden) return;
+    if (timelineEnabled && timelineView !== "fallback") return;
     for (const proposal of displayProposals) {
       const key = `${workspaceId}:${displayProposalGeneration}:${proposal.id}`;
       if (proposalImpressionRef.current.has(key)) continue;
@@ -580,17 +594,20 @@ export function HomeWorkSurface({
     noWorkspace,
     proposalSettledScope,
     showInitialLoading,
+    timelineEnabled,
+    timelineView,
     workHidden,
     workspaceId,
   ]);
 
-  const startProposal = async (proposal: DisplayProposal) => {
+  const startProposal = (proposal: DisplayProposal) => {
     let accepted = false;
     try {
-      accepted = await onStartPrompt(proposal.prompt);
+      accepted = onPrefill({ text: proposal.prompt }) === "applied";
     } catch {
       accepted = false;
     } finally {
+      setComposerOccupied(!accepted);
       trackInteraction("bowhead_home_proposal_ui_total", {
         action: "start",
         strategy: displayProposalStrategy,
@@ -659,7 +676,9 @@ export function HomeWorkSurface({
             <div className="home-work-group home-work-group-output">
               <div className="home-work-group-label">
                 <span>{t("outputs")}</span>
-                <strong>{currentSnapshot.counts.outputs}</strong>
+                {resultsEnabled && workspaceId
+                  ? <ButtonLink size="sm" variant="plain" href={"/results/?workspace_id=" + encodeURIComponent(workspaceId)}>{resultsT("view_all")}</ButtonLink>
+                  : <strong>{currentSnapshot.counts.outputs}</strong>}
               </div>
               <div className="home-work-rows">
                 {currentSnapshot.outputs.map((item) => (
@@ -709,7 +728,7 @@ export function HomeWorkSurface({
               type="button"
               key={proposal.id}
               disabled={readOnly || !workspaceId}
-              onClick={() => void startProposal(proposal)}
+              onClick={() => startProposal(proposal)}
               aria-label={t("startProposal", { title: proposal.title })}
             >
               <span className={`home-work-proposal-icon home-work-proposal-icon-${proposal.kind}`} aria-hidden="true">
@@ -729,6 +748,11 @@ export function HomeWorkSurface({
       {readOnly && workspaceId ? (
         <p className="home-work-proposal-blocked" data-testid="home-proposals-blocked">
           {t("proposalsReadOnly")}
+        </p>
+      ) : null}
+      {composerOccupied && !readOnly ? (
+        <p className="home-work-proposal-blocked" role="status" data-testid="home-proposals-occupied">
+          {t("proposalComposerOccupied")}
         </p>
       ) : null}
       <p className="home-work-proposal-note">
@@ -842,7 +866,19 @@ export function HomeWorkSurface({
           </section>
         ) : workHidden ? null : (
           <div className="home-work-layout">
-            {[proposalsSection, briefSection]}
+            {[
+              timelineEnabled && workspaceId ? (
+                <HomeTimeline
+                  key="timeline"
+                  workspaceId={workspaceId}
+                  readOnly={readOnly}
+                  onPrefill={onPrefill}
+                  onViewChange={setTimelineView}
+                  fallback={proposalsSection}
+                />
+              ) : proposalsSection,
+              briefSection,
+            ]}
           </div>
         )}
 

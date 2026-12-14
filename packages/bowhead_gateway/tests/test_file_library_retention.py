@@ -494,3 +494,249 @@ async def test_default_preview_returns_its_authorized_page_and_navigation(librar
         unsupported = client.get(url, params={"initial_preview": "true", "q": "binary.bin"}).json()
         assert unsupported["items"][0]["file_id"] == ids[-1]
         assert unsupported["previous_cursors"] == []
+
+
+@pytest.mark.anyio
+async def test_saved_revision_keeps_delivery_evidence_on_the_received_version(library_ctx, monkeypatch):
+    from bowhead_gateway.routes import results
+    from bowhead_gateway.routes.auth import _current_user
+
+    c = library_ctx
+    monkeypatch.setenv("FEATURE_MY_RESULTS", "1")
+
+    async def enable_versioning(db):
+        await db.execute("UPDATE artifacts SET kind='deliverable' WHERE id=?", (c.delivered,))
+
+    await run_sqlite_authority_write(c.store.db_path, enable_versioning)
+    revision = await c.store.put_bytes(
+        content=b"edited",
+        filename="delivered.txt",
+        mime="text/plain",
+        kind="deliverable",
+        source="sandbox_output",
+        session_id=c.sid,
+        created_by=c.user,
+        workspace_id=c.space,
+        created_by_turn="t_filelibrary0001",
+        version_of_target=c.delivered,
+    )
+    user = await c.users.get_user(c.user)
+    with http_library(c) as client:
+        client.app.include_router(results.router, prefix="/api/v1/results")
+        client.app.dependency_overrides[_current_user] = lambda: user
+        response = client.post(
+            "/api/v1/results/library/query",
+            json={
+                "view": "deliverables",
+                "workspace_id": c.space,
+                "target": {"kind": "artifact", "id": c.delivered},
+            },
+        )
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert page["items"][0]["file_id"] == revision.id
+        assert page["items"][0]["version_delivered_at"] is None
+        assert page["selection"]["item"]["version_delivered_at"] == c.delivered_at
+        versions = client.get(f"/api/v1/files/library/items/{revision.id}/versions").json()
+        assert [(v["file_id"], v["version_delivered_at"]) for v in versions] == [(revision.id, None), (c.delivered, c.delivered_at)]
+
+
+@pytest.mark.anyio
+async def test_results_library_combines_verified_deliveries_and_reports(library_ctx, monkeypatch):
+    from bowhead_core.canvas_store import CanvasStore
+    from bowhead_gateway.routes import results
+    from bowhead_gateway.routes.auth import _current_user
+
+    c = library_ctx
+    store = CanvasStore(c.core)
+    await store.initialize()
+    report = await store.ensure_canvas(session_id=c.sid, workspace_id=c.space, user_id=c.user, title="Weekend")
+    section = await store.append_section(
+        canvas_id=report.id, kind="narrative", payload={"markdown": "Stock positions", "metadata": {"title": "hidden reference"}}
+    )
+    user = await c.users.get_user(c.user)
+    with http_library(c) as client:
+        from bowhead_gateway.routes import home
+
+        client.app.include_router(home.router, prefix="/api/v1/home")
+        client.app.state.session_store = c.sessions
+        client.app.state.canvas_store = store
+        client.app.include_router(results.router, prefix="/api/v1/results")
+        client.app.dependency_overrides[_current_user] = lambda: user
+
+        def query(**kwargs):
+            return client.post("/api/v1/results/library/query", json={"workspace_id": c.space, **kwargs})
+
+        monkeypatch.setenv("FEATURE_MY_RESULTS", "0")
+        assert query().status_code == 404
+        monkeypatch.setenv("FEATURE_MY_RESULTS", "1")
+        assert query(view="reports", source_session_id=c.sid).status_code == 422
+        assert query(view="deliverables", source_session_id=c.sid, source_query="other").status_code == 422
+        assert query(view="deliverables", q="delivered").json()["items"][0]["open_session_id"] == c.sid
+        assert query(view="deliverables", q="scratch").json()["items"] == []
+        response = query(limit=1, target={"kind": "artifact", "id": c.delivered})
+        assert response.status_code == 200, response.text
+        assert "no-store" in response.headers["cache-control"]
+        page = response.json()
+        assert not page["issues"], page
+        assert page["items"][0]["canvas_id"] == report.id
+        assert page["selection"]["item"]["file_id"] == c.delivered
+        snapshot = client.get("/api/v1/home/snapshot", params={"workspace_id": c.space})
+        assert snapshot.status_code == 200, snapshot.text
+        outputs = snapshot.json()["outputs"]
+        assert [row["kind"] for row in outputs] == ["report", "deliverable"]
+        assert outputs[1]["metadata"]["artifactId"] == c.delivered
+        assert "artifact_id=" + c.delivered in outputs[1]["actionUrl"]
+        token = page["next_cursor"]
+        assert token
+        assert query(limit=1, cursor=token, sort="oldest").status_code == 409
+        assert query(limit=1, cursor=token).json()["items"][0]["file_id"] == c.delivered
+        assert query(sort="oldest").json()["items"][0]["file_id"] == c.delivered
+        assert query(q="positions").json()["items"][0]["canvas_id"] == report.id
+        assert query(q="hidden reference").json()["items"] == []
+        assert query(q="markdown").json()["items"] == []
+        assert query(view="deliverables", source_session_id=c.sid).json()["items"][0]["file_id"] == c.delivered
+        assert query(view="deliverables", source_session_id="ses_unavailable").json()["items"] == []
+        assert query(target={"kind": "artifact", "id": c.transient}).json()["selection"] == {"state": "unavailable"}
+        await store.set_status(report.id, "archived")
+        assert query(view="reports").json()["items"] == []
+        assert query(view="reports", report_state="archived").json()["items"][0]["canvas_id"] == report.id
+        await store.set_status(report.id, "active")
+        assert query(view="shared").status_code == 503
+        from bowhead_core.access_control import AccessControlStore
+
+        from bowhead_core import share_service
+        from bowhead_gateway import results_library
+
+        access = AccessControlStore(c.core)
+        await access.initialize()
+        client.app.state.access_control_store = access
+        monkeypatch.setattr(share_service, "_content_sharing_cache", True)
+        other = await c.users.create_user(team_id=c.team, email="author@example.test", password="Passw0rd!")
+        source = await c.sessions.ensure_session(session_id=None, workspace_id=c.space, user_id=other.id)
+        shared = await store.ensure_canvas(session_id=source.id, workspace_id=c.space, user_id=other.id, title="Shared forecast")
+        await store.append_section(canvas_id=shared.id, kind="narrative", payload={"markdown": "Visible forecast"})
+        grant = await share_service.add_grant(
+            access,
+            kind="report",
+            resource_id=source.id,
+            team_id=c.team,
+            principal_type="user",
+            principal_id=c.user,
+            actor_id=other.id,
+            user_store=c.users,
+        )
+        shared_items = query(view="shared").json()["items"]
+        assert [item["canvas_id"] for item in shared_items] == [shared.id]
+        assert "source" not in shared_items[0] and shared_items[0]["capabilities"] == ["read"]
+        assert query(q="forecast").json()["items"] == []
+        assert await access.revoke_resource_grant(c.team, grant.id)
+        assert query(view="shared", target={"kind": "report", "id": shared.id}).json()["selection"] == {"state": "unavailable"}
+
+        async def unavailable(*args, **kwargs):
+            raise RuntimeError("Sharing service unavailable")
+
+        monkeypatch.setattr(results_library, "grants_for_viewer", unavailable)
+        assert query(view="shared").status_code == 503
+        assert query(workspace_id="ws_unknown").status_code == 403
+        assert query(scope="all_spaces").status_code == 422
+        await store.append_section(canvas_id=report.id, kind="code_block", payload={"text": "code"})
+
+        async def replace(db):
+            await db.execute("UPDATE canvas_sections SET superseded=1 WHERE id=?", (section.id,))
+
+        await run_sqlite_authority_write(domain_database_path(c.core, "content"), replace)
+        assert query(view="reports").json()["items"] == []
+        client.app.state.canvas_store = None
+        incomplete = query().json()
+        assert incomplete["items"][0]["file_id"] == c.delivered
+        assert incomplete["issues"][0]["source"] == "reports" and not incomplete["next_cursor"]
+        assert query(view="reports").status_code == 503
+
+
+@pytest.mark.anyio
+async def test_session_results_use_the_final_receipt_for_tool_data(library_ctx, monkeypatch):
+    from bowhead_core.canvas_store import CanvasStore
+    from bowhead_gateway.results_contracts import ResultsFiltersV1, ResultsQueryRequestV1
+    from bowhead_gateway.results_cursor import ResultsCursorCodec
+    from bowhead_gateway.results_query_service import query_owner_results
+
+    c = library_ctx
+    monkeypatch.setenv("FEATURE_MY_RESULTS", "1")
+    sessions = c.sessions
+    canvas = CanvasStore(c.core)
+    await canvas.initialize()
+    session = await sessions.get_session(c.sid)
+    assert session is not None
+
+    async def query(group, text=""):
+        return await query_owner_results(
+            session=session,
+            team_id=c.team,
+            session_store=sessions,
+            canvas_store=canvas,
+            scale_nav=True,
+            artifact_store=c.store,
+            cursor_codec=ResultsCursorCodec.from_environment(),
+            request_body=ResultsQueryRequestV1(surface="explorer", query=text, filters=ResultsFiltersV1(primary=group)),
+        )
+
+    page = await query("deliverables")
+    assert page.projection_status.delivery_evidence == "ready"
+    assert [item.key for item in page.items] == ["artifact:" + c.delivered]
+    assert page.items[0].primary_group == "deliverables"
+    assert [item.key for item in (await query("all", "deliverable")).items] == ["artifact:" + c.delivered]
+    assert page.group_counts.evidence == 1
+    assert [item.key for item in (await query("evidence")).items] == ["artifact:" + c.transient]
+
+    async def unavailable(*args, **kwargs):
+        raise RuntimeError("Receipt source unavailable")
+
+    monkeypatch.setattr(file_library, "deliveries", unavailable)
+    page = await query("deliverables")
+    assert page.projection_status.delivery_evidence == "unavailable"
+    assert page.items == []
+
+
+@pytest.mark.anyio
+async def test_results_library_tied_delivery_times_across_pages(library_ctx, monkeypatch):
+    from bowhead_core.canvas_store import CanvasStore
+    from bowhead_gateway.routes import results
+    from bowhead_gateway.routes.auth import _current_user
+
+    c = library_ctx
+    monkeypatch.setenv("FEATURE_MY_RESULTS", "1")
+    ids = [f"art_page{i:04}" for i in range(51)]
+
+    async def seed(db):
+        await db.executemany(
+            """INSERT INTO artifacts(id,filename,mime,size,source,path,created_at,kind,created_by,workspace_id,created_by_turn,status)
+            SELECT ?,?,mime,size,source,?,created_at,kind,created_by,workspace_id,created_by_turn,status FROM artifacts WHERE id=?""",
+            [(aid, "plan.txt", aid, c.delivered) for aid in ids],
+        )
+
+    async def deliver(db):
+        await db.execute(
+            "UPDATE turn_events SET payload_json=? WHERE id='evt_filelibrary0001'",
+            (json.dumps({"inline_artifacts": [{"kind": "file", "id": aid} for aid in ids]}),),
+        )
+
+    await run_sqlite_authority_write(domain_database_path(c.core, "content"), seed)
+    await run_sqlite_authority_write(domain_database_path(c.core, "execution"), deliver)
+    user = await c.users.get_user(c.user)
+    with http_library(c) as client:
+        client.app.state.canvas_store = CanvasStore(c.core)
+        client.app.include_router(results.router, prefix="/api/v1/results")
+        client.app.dependency_overrides[_current_user] = lambda: user
+        url = "/api/v1/results/library/query"
+        for order in ("newest", "oldest"):
+            request = {"view": "deliverables", "workspace_id": c.space, "sort": order, "source_session_id": c.sid}
+            first = client.post(url, json=request).json()
+            assert len(first["items"]) == 50
+            cursor = first["next_cursor"]
+            assert cursor
+            changed = {**request, "cursor": cursor, "source_session_id": "", "source_query": c.sid}
+            assert client.post(url, json=changed).status_code == 409
+            second = client.post(url, json={**request, "cursor": cursor}).json()
+            assert second["next_cursor"] is None
+            assert [r["file_id"] for r in first["items"] + second["items"]] == sorted(ids, reverse=order == "newest")

@@ -620,7 +620,7 @@ def test_required_visual_asset_and_surface_mismatch_fail_closed() -> None:
     [
         ("de-DE", "Bitte öffnen Sie die interaktiven Inhalte im Online-Bericht."),
         ("fr-FR", "Consultez le contenu interactif dans le rapport en ligne."),
-        ("es-MX", "Consulta el contenido interactivo en el informe en línea."),
+        ("es-MX", "Consulte el contenido interactivo en el informe en línea."),
     ],
 )
 def test_interactive_export_fallback_uses_snapshot_locale(locale: str, message: str) -> None:
@@ -699,3 +699,55 @@ def test_chart_display_precision_changes_visual_identity_but_not_typed_observati
     assert before.visual_input_sha256 != after.visual_input_sha256
     assert before.typed_data_sha256 == after.typed_data_sha256
     assert after.content["payload"]["spec"]["columns"] == section["payload"]["spec"]["columns"]
+
+
+@pytest.mark.parametrize(
+    ("locale", "title", "message"),
+    [
+        ("en-US", "Unsupported section: future_widget", "This content can't be exported reliably yet. View it in the online report."),
+        ("zh-CN", "不支持的分节：future_widget", "此内容暂无法可靠导出，请在在线报告中查看"),
+    ],
+)
+def test_unknown_section_fallback_uses_snapshot_locale(locale: str, title: str, message: str) -> None:
+    """A section kind the exporter does not know becomes a placeholder worded in the export's locale."""
+    from bowhead_core.export_ir import _adapt_unknown, _AdapterContext
+
+    block = _adapt_unknown(
+        _AdapterContext(
+            top_section_id="sec_future",
+            top_section_rev=1,
+            kind="future_widget",
+            payload={},
+            source_refs=(),
+            block_key="sec_future",
+            order=0,
+            section_path=(0,),
+            surface_placement="main",
+            locale=locale,
+            theme_hash=f"sha256:{'e' * 64}",
+            renderer_version="test",
+            asset_content_hashes={},
+            resolved_chart_rows={},
+            renderer_contract_version=1,
+            frozen_chart_presentation=None,
+        )
+    )
+    assert (block.content["title"], block.content["message"]) == (title, message)
+
+
+def test_export_copy_has_every_key_in_all_five_locales() -> None:
+    from string import Formatter
+
+    from bowhead_core.export_copy import _EXPORT_COPY, export_text
+
+    def fields(text: str) -> set[str]:
+        return {name for _literal, name, _spec, _conv in Formatter().parse(text) if name}
+
+    for key, table in _EXPORT_COPY.items():
+        assert set(table) == {"en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"}, key
+        assert all(text.strip() for text in table.values()), key
+        assert len({frozenset(fields(text)) for text in table.values()}) == 1, key
+    # Unknown or regional locales use the supported language, then the English default.
+    assert export_text("appendix", "ja-JP") == "Appendix"
+    assert export_text("appendix", "zh-TW") == "附录"
+    assert export_text("appendix", "es-MX") == "Anexo"

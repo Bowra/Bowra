@@ -50,7 +50,8 @@ def test_aggregate_failure_becomes_caveat_alongside_substantive() -> None:
     assert merged is not None
     assert merged["title"] == "营收分析"
     cavs = merged.get("caveats") or []
-    assert any("financial-analyst" in c and "执行失败" in c for c in cavs), cavs
+    # No language context: the caveat is report chrome in the English default.
+    assert any("The “financial-analyst” subtask failed" in c for c in cavs), cavs
     # review2 P2-2: raw machine codes stay out of user deliverables (kind/message belong to events).
     assert all("peer_failed" not in c and "subagent_failed" not in c for c in cavs), cavs
 
@@ -251,3 +252,20 @@ async def test_payload_peer_bag_unchanged() -> None:
     bag = getattr(ctx, "_m137_subagent_payloads", None) or []
     assert len(bag) == 1
     assert bag[0]["payload"] is payload
+
+
+def test_failure_caveat_follows_the_report_language() -> None:
+    from types import SimpleNamespace
+
+    from bowhead_core.language_context import LanguageContext
+
+    zh_ctx = SimpleNamespace(language_context=LanguageContext(ui_language="zh-CN", output_language="zh-CN"))
+    merged = _aggregate_subagent_payloads(zh_ctx, bag=[_substantive("compute"), _failure("financial-analyst")])
+    assert merged is not None
+    assert any("「financial-analyst」子任务执行失败，其负责的部分未纳入本报告。" in c for c in merged.get("caveats") or [])
+    unnamed = _failure("")
+    unnamed["profile"] = ""
+    en_ctx = SimpleNamespace(language_context=LanguageContext(ui_language="en-US", output_language="en-US"))
+    merged = _aggregate_subagent_payloads(en_ctx, bag=[_substantive("compute"), unnamed])
+    assert merged is not None
+    assert any("A subtask failed; its part is not included in this report." in c for c in merged.get("caveats") or [])

@@ -301,6 +301,20 @@ describe("CreateToolCard source step", () => {
     expect(previewSource).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["en-US", "Read tools", "This looks like a code repository link."],
+    ["zh-CN", "读取工具", "这看起来是代码仓库链接。"],
+  ] as const)("words a repository route-away from its code in %s", async (locale, readTools, wording) => {
+    // English run audit: the server's Chinese hint reached English pages; the code is the fact the page words.
+    previewSource.mockResolvedValue({ route_away: true, kind: "repo", hint: "server text", hint_code: "repo" });
+    renderIntl(<CreateToolCard onClose={() => {}} />, { locale });
+    typeAddress("https://github.com/acme/my-api");
+    fireEvent.click(screen.getByRole("button", { name: readTools }));
+
+    expect(await screen.findByText((text) => text.includes(wording))).toBeTruthy();
+    expect(screen.queryByText(/server text/)).toBeNull();
+  });
+
   it("shows a no-key MCP preset under the MCP tab and clears an earlier address error", async () => {
     previewSource.mockResolvedValue({ route_away: false, kind: "mcp", operations: [], count: 0, tags: [], tools_schema: [] });
     renderIntl(

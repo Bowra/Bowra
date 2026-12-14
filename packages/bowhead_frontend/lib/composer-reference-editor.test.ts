@@ -13,10 +13,14 @@ import {
 } from "./composer-input-document";
 import {
   captureReferenceInsertion,
+  convertPastedText,
   editorContentToInputDocument,
+  findPastedText,
   inputDocumentToEditorContent,
   insertReference,
+  pastedTextSize,
   referenceEditorOptions,
+  removePastedText,
   updateReferenceParameters,
   type ReferenceEditorHooks,
 } from "./composer-reference-editor";
@@ -651,5 +655,95 @@ describe("input event boundary", () => {
     paste(editor, "replacement");
     expect(read()).toEqual(documentWith(skill()));
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("large pastes become a Pasted text block (long-user-input S3)", () => {
+  const pasteBlock = {
+    label: (number: number) => (number > 1 ? `粘贴的文本 ${number}` : "粘贴的文本"),
+    meta: (lines: number, characters: number) => `${lines} 行 · ${characters} 字`,
+    name: (number: number, lines: number, characters: number) => `block ${number}, ${lines}, ${characters}`,
+  };
+  const survey = Array.from({ length: 30 }, (_, index) => `第 ${index + 1} 节 😀`).join("\n");
+  function pasteAtEnd(editor: Editor, text: string) {
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.atEnd(editor.state.doc)));
+    paste(editor, text);
+  }
+  const blocks = (editor: Editor) => editor.view.dom.querySelectorAll<HTMLElement>(".composer-paste-block");
+  const blockId = (editor: Editor, index = 0) => blocks(editor)[index]!.dataset.pastedTextId!;
+
+  it("folds a paste of 20 or more lines into one block that sends its full text in place", () => {
+    // Mutation: serialize the block as its label → the message and the clipboard lose the survey.
+    const { editor, read, hooks } = setup(inputDocumentFromText("请回答："), { pasteBlock });
+    pasteAtEnd(editor, survey);
+    editor.view.dispatch(editor.state.tr.insertText("谢谢"));
+    const { lines, characters } = pastedTextSize(survey);
+    expect(lines).toBe(30);
+    expect(blocks(editor)).toHaveLength(1);
+    expect(blocks(editor)[0].textContent).toBe(`粘贴的文本${lines} 行 · ${characters} 字`);
+    expect(blocks(editor)[0].getAttribute("aria-label")).toBe(`block 1, ${lines}, ${characters}`);
+    const sent = inputDocumentFromText(`请回答：${survey}谢谢`);
+    expect(read()).toEqual(sent);
+    expect(hooks.onChange).toHaveBeenLastCalledWith(sent);
+    const slice = editor.state.doc.slice(0, editor.state.doc.content.size);
+    expect(editor.view.someProp("clipboardTextSerializer", (serialize) => serialize(slice, editor.view))).toBe(`请回答：${survey}谢谢`);
+  });
+
+  it("folds 2,000 characters on one line too, numbers a second block, and leaves short pastes as text", () => {
+    const { editor, read } = setup(inputDocumentFromText(""), { pasteBlock });
+    pasteAtEnd(editor, "短\n文本");
+    expect(blocks(editor)).toHaveLength(0);
+    pasteAtEnd(editor, "长".repeat(2000));
+    pasteAtEnd(editor, survey);
+    expect(blocks(editor)).toHaveLength(2);
+    expect(blocks(editor)[1].querySelector(".composer-paste-block__label")?.textContent).toBe("粘贴的文本 2");
+    expect(read()).toEqual(inputDocumentFromText(`短\n文本${"长".repeat(2000)}${survey}`));
+  });
+
+  it("stays plain text when the editor has no block labels", () => {
+    const { editor, read } = setup(inputDocumentFromText(""));
+    pasteAtEnd(editor, survey);
+    expect(blocks(editor)).toHaveLength(0);
+    expect(read()).toEqual(inputDocumentFromText(survey));
+  });
+
+  it("is one unit: Backspace removes it and undo brings it back", () => {
+    const { editor, read } = setup(inputDocumentFromText("问："), { pasteBlock });
+    pasteAtEnd(editor, survey);
+    key(editor, "Backspace");
+    expect(read()).toEqual(inputDocumentFromText("问："));
+    undo(editor.state, editor.view.dispatch);
+    expect(blocks(editor)).toHaveLength(1);
+    expect(read()).toEqual(inputDocumentFromText(`问：${survey}`));
+  });
+
+  it("Enter on a selected block opens its preview instead of sending", () => {
+    const onSubmit = vi.fn();
+    const onOpenPastedText = vi.fn();
+    const { editor } = setup(inputDocumentFromText("问："), { pasteBlock, onSubmit, onOpenPastedText });
+    pasteAtEnd(editor, survey);
+    const id = blockId(editor);
+    const found = findPastedText(editor.state.doc, id)!;
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, found.position)));
+    key(editor, "Enter");
+    expect(onOpenPastedText).toHaveBeenCalledWith(id);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("converts back to editable text, or is removed, each as one undoable step", () => {
+    const { editor, read } = setup(inputDocumentFromText("问："), { pasteBlock });
+    pasteAtEnd(editor, survey);
+    expect(convertPastedText(editor.state, blockId(editor), editor.view.dispatch)).toBe(true);
+    expect(blocks(editor)).toHaveLength(0);
+    expect(read()).toEqual(inputDocumentFromText(`问：${survey}`));
+    expect(editor.state.selection.from).toBe(1 + "问：".length + survey.length);
+    undo(editor.state, editor.view.dispatch);
+    expect(blocks(editor)).toHaveLength(1);
+
+    expect(removePastedText(editor.state, blockId(editor), editor.view.dispatch)).toBe(true);
+    expect(read()).toEqual(inputDocumentFromText("问："));
+    undo(editor.state, editor.view.dispatch);
+    expect(read()).toEqual(inputDocumentFromText(`问：${survey}`));
+    expect(removePastedText(editor.state, "missing", editor.view.dispatch)).toBe(false);
   });
 });

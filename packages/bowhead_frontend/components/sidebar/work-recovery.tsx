@@ -65,6 +65,7 @@ import { LoadMore } from "@/components/ui/load-more";
 import { OlderSessionsRow, type OlderSessionsPaging } from "./older-sessions-row";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 import { appPath } from "@/lib/base-path";
+import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { fileExtensionLabel, fileTypeIcon } from "@/lib/file-type-icon";
 import { resultPinErrorText } from "@/lib/use-result-pin-actions";
 import {
@@ -88,7 +89,6 @@ interface WorkRecoveryProps {
     sessionId: string,
     currentlyPinned: boolean,
   ) => void | Promise<void>;
-  archiveEnabled?: boolean;
   archivedCount?: number;
   onArchive?: (
     sessionId: string,
@@ -132,7 +132,6 @@ export function WorkRecovery({
   onQueryChange,
   onPick,
   onTogglePin,
-  archiveEnabled = false,
   archivedCount = 0,
   onArchive,
   onRestore,
@@ -148,8 +147,11 @@ export function WorkRecovery({
   resultPinsEnabled = false,
   onOpenResultPin,
 }: WorkRecoveryProps) {
+  // A host that can archive passes onArchive and onRestore, as it passes the delete, pin and rename handlers.
+  const archiveEnabled = Boolean(onArchive);
   const t = useTranslations("session");
   const tPins = useTranslations("result_pins");
+  const homeFeed = useOptionalAuthSession()?.me?.capabilities?.home_feed === true;
   const lifecycleErrorText = useSessionLifecycleErrorText();
   const { confirm, dialog: deleteDialog } = useConfirmDialog();
   const resultPins = useResultPins(workspaceId, { enabled: resultPinsEnabled });
@@ -1270,7 +1272,8 @@ export function WorkRecovery({
           // Reached only after the first load settled (loading and errors render listStatusSlot instead).
           <div className="unified-work-empty unified-work-empty--first" role="status">
             <strong>{t("rail_empty")}</strong>
-            <span>{t("rail_empty_hint")}</span>
+            {/* With 动态 (FEATURE_HOME_FEED) the sidebar names 新工作 首页. */}
+            <span>{t(homeFeed ? "rail_empty_hint_home" : "rail_empty_hint")}</span>
           </div>
         ) : null}
         {!globalSearchActive && total > 0 && filter && visibleTotal === 0 ? (

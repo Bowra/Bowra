@@ -25,7 +25,6 @@ const canvasState = {
 };
 let desktop = true;
 const resultsCapabilities = {
-  workspace: true,
   completeList: false,
   scaleNav: false,
   resolved: true,
@@ -150,7 +149,6 @@ beforeEach(() => {
   canvasState.canvasId = null;
   canvasState.sessionId = null;
   desktop = true;
-  resultsCapabilities.workspace = true;
   // Local jsdom localStorage is a broken stub (getItem not a function); ChatWorkbench preference reads need it.
   const store = new Map<string, string>();
   // These tests read the report pane: the reader left Results open in these conversations (chat running state R2.7,
@@ -238,11 +236,7 @@ describe("ChatWorkbench × ConfigDrawer 形态接缝", () => {
     expect(scrim.closest(".v2-ws-left, .v2-split-chat")).toBeNull();
   });
 
-  it.each([
-    ["成果工作区（生产形态）", true],
-    ["旧画布（后端未开成果工作区）", false],
-  ])("无 canvas + 桌面 → column：抽屉在文档流、零 scrim、grid 加 .with-config-drawer（%s）", (_label, workspace) => {
-    resultsCapabilities.workspace = workspace;
+  it("无 canvas + 桌面 → column：抽屉在文档流、零 scrim、grid 加 .with-config-drawer", () => {
     const { container } = renderWorkbench(true);
     expect(screen.getByTestId("config-drawer").getAttribute("data-layout")).toBe("column");
     expect(screen.queryByTestId("scrim")).toBeNull();
@@ -493,7 +487,6 @@ describe("ChatWorkbench × ConfigDrawer 形态接缝", () => {
   });
 
   it("Results 中切换到 artifact 时保持同一个 Report 实例挂载", async () => {
-    window.localStorage.setItem("bowhead.feature.results_workspace", "1");
     canvasState.canvasId = "cv_1";
     canvasState.sessionId = "s_1";
     canvasState.sections = [{ id: "sec_1", kind: "narrative", text: "Report" }];
@@ -533,22 +526,8 @@ describe("mobile chat / results switch labels", () => {
     return Array.from(document.querySelectorAll(".v2-ws-mobile-tab"), (el) => el.textContent?.trim() ?? "");
   }
 
-  it("names the restore edge after closing the right pane on the legacy canvas", async () => {
-    resultsCapabilities.workspace = false;
-    canvasState.sections = [{ id: "sec_1", kind: "narrative", text: "Report" }];
-    renderWorkbench(false);
-    fireEvent.click(screen.getByRole("button", { name: "关闭报告并返回对话独占视图" }));
-    const edge = await waitFor(() => {
-      const el = document.querySelector(".v2-ws-edge--canvas");
-      expect(el).toBeTruthy();
-      return el as HTMLElement;
-    });
-    await waitFor(() => expect(edge.getAttribute("aria-label")).toBe("重开成果"));
-  });
-
-  it("labels the legacy canvas tabs as chat / results", async () => {
+  it("labels the mobile tabs as chat / results", async () => {
     desktop = false;
-    resultsCapabilities.workspace = false;
     canvasState.sections = [{ id: "sec_1", kind: "narrative", text: "Report" }];
     renderWorkbench(false);
     await waitFor(() => expect(mobileTabLabels()).toEqual(["对话", "成果"]));
@@ -571,7 +550,6 @@ describe("mobile results new-content dot and the maximize shortcut", () => {
 
   it("marks the mobile results tab when new results arrive on the chat page and clears it after viewing", async () => {
     desktop = false;
-    resultsCapabilities.workspace = false;
     canvasState.sections = [{ id: "sec_1", kind: "narrative", text: "Report" }];
     renderWorkbench(false, { runner: runningRunner });
     const tab = await waitFor(() => {
@@ -675,7 +653,6 @@ describe("ChatWorkbench desktop layout switch", () => {
   it("keeps the chat column instance, draft, focus and scroll when the split layout falls back to the grid", async () => {
     // Opening a session renders the split layout while the results capability is unresolved; once it resolves
     // off, the workbench falls back to the chat-only grid. The chat column must survive that switch.
-    resultsCapabilities.workspace = false;
     resultsCapabilities.resolved = false;
     // Earlier cases leave results/maximize state in the URL; start from a plain session page.
     window.history.replaceState(null, "", "/");

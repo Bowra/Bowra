@@ -499,7 +499,7 @@ describe("Capability Center resource state", () => {
         let dialog = await screen.findByRole("dialog");
         expect(within(dialog).getByText("The team’s rewrite of the description (what Agents read)")).toBeTruthy();
         expect(within(dialog).getByText("lookup_v2")).toBeTruthy();
-        expect(within(dialog).getByText("Whose account: an account the team shares (workspace: Acme)")).toBeTruthy();
+        expect(within(dialog).getByText("Whose account: an account the team shares (Notion workspace: Acme)")).toBeTruthy();
         expect(within(dialog).getByText(/Once its category is confirmed it can be added to Agents/)).toBeTruthy();
         const back = encodeURIComponent("/capabilities/tools/?tool=teammcp.flows.lookup");
         // Offered once, with the reason.
@@ -613,7 +613,9 @@ describe("Capability Center resource state", () => {
           "/connections/?connection=pcm_notes&back=%2Fcapabilities%2Ftools%2F",
         );
         const trackerHead = within(screen.getByRole("rowgroup", { name: "My connection · Tracker" })).getAllByRole("row")[0];
-        expect(within(trackerHead).getByText("Sign-in expired")).toBeTruthy();
+        // The problem leads the group's note, and its badge follows the title.
+        expect(within(trackerHead).getByText(/^Sign-in expired · Only you can see it/)).toBeTruthy();
+        expect(within(trackerHead).getByText("Connection needs attention")).toBeTruthy();
         expect(within(trackerHead).getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
           "/connections/?connection=pcm_tracker&action=signin&back=%2Fcapabilities%2Ftools%2F",
         );

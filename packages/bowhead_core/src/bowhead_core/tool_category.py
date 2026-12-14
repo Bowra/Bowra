@@ -83,6 +83,7 @@ _TOOL_KIND_MAP: Final[dict[str, str]] = {
     # Delivers retained files to the conversation through native receipts; no numbers to summarize.
     "present_artifacts": "write",
     "show_break_even": "write",
+    "show_interactive_answer": "write",
     "google_sheet_write": "write",
     # Canvas (write tools)
     "add_chart": "chart",

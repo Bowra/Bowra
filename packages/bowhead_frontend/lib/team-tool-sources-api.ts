@@ -24,6 +24,8 @@ export interface OpSummary {
   /** null = approval not applicable; false/true = exact write-tool execution gate result. */
   approval_executable?: boolean | null;
   tags: string[];
+  /** One of the service's core tools that Bowhead has reviewed (My Connections: Zapier); checked when nothing is chosen yet. */
+  recommended?: boolean;
 }
 
 export interface QueryAuthWarning {
@@ -33,7 +35,13 @@ export interface QueryAuthWarning {
 
 /** preview returns EITHER a B-type route-away OR the parsed-OpenAPI shortlist. */
 export type PreviewResult =
-  | { route_away: true; kind: "mcp_server" | "repo"; hint: string }
+  | {
+      route_away: true;
+      kind: "mcp_server" | "repo";
+      /** English text for API readers; the page words `hint_code` in the interface language. */
+      hint: string;
+      hint_code?: "mcp_url" | "mcp_config" | "repo" | null;
+    }
   | {
       route_away: false;
       kind?: "openapi";

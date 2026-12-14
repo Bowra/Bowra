@@ -34,14 +34,11 @@ const ALL_REASONS: SaveBlockReason[] = [
   "capability_missing",
   "outbound_value_missing",
   "overrides_invalid",
-  "test_required",
 ];
 
 const OK_OPTS = {
-  v2Enabled: true,
   addressValid: true,
   protocolFieldsValid: true,
-  v1TestSatisfied: true,
 };
 
 function draft(overrides: Partial<SaveGateInput> = {}): SaveGateInput {
@@ -71,10 +68,8 @@ describe("此前完全静默的四条", () => {
     expect(saveBlockReason(draft({ name: "   " }), OK_OPTS)).toBe("name_missing");
   });
 
-  it("来源标识含非法字符（v2）", () => {
+  it("来源标识含非法字符", () => {
     expect(saveBlockReason(draft({ name: "invalid provider!" }), OK_OPTS)).toBe("name_format");
-    // Negative control: v1 does not enforce this.
-    expect(saveBlockReason(draft({ name: "invalid provider!" }), { ...OK_OPTS, v2Enabled: false })).toBeNull();
   });
 
   it("地址没填", () => {
@@ -107,12 +102,6 @@ describe("模型目录", () => {
     expect(saveBlockReason(manual, OK_OPTS)).toBe("capability_missing");
   });
 
-  it("负对照：v1 不要求显式能力", () => {
-    const manual = draft({ models: [{ id: "deepseek-v4-turbo", caps: [] }] });
-
-    expect(saveBlockReason(manual, { ...OK_OPTS, v2Enabled: false })).toBeNull();
-  });
-
   it("负对照：空 ID 的行不算数（用户还没填完，别提前报错）", () => {
     const half = draft({ models: [{ id: "m", caps: ["chat"] }, { id: "", caps: [] }] });
 
@@ -138,14 +127,9 @@ describe("声明与逃生口", () => {
   });
 });
 
-describe("v1 的测试要求", () => {
-  it("add 模式未测通", () => {
-    expect(saveBlockReason(draft({ mode: "add" }), { ...OK_OPTS, v2Enabled: false, v1TestSatisfied: false }))
-      .toBe("test_required");
-  });
-
-  it("负对照：v2 不看这条（v2 走验证计划，不走连接测试）", () => {
-    expect(saveBlockReason(draft({ mode: "add" }), { ...OK_OPTS, v1TestSatisfied: false })).toBeNull();
+describe("新建连接不要求先测通", () => {
+  it("add 模式没测过也放行：验证走验证计划，不走连接测试", () => {
+    expect(saveBlockReason(draft({ mode: "add" }), OK_OPTS)).toBeNull();
   });
 });
 
@@ -171,7 +155,7 @@ describe("每条理由都得有话可说", () => {
     },
   );
 
-  it("「先填写「{field}」」的占位符不能被删 —— 字段在 v2/v1 下叫法不同，写死就会指错框", () => {
+  it("「先填写「{field}」」的占位符不能被删 —— 理由要用页面上字段的叫法，写死就会指错框", () => {
     expect(messagesZh.settings.models.connect.blocked_name_missing).toContain("{field}");
     expect(messagesEn.settings.models.connect.blocked_name_missing).toContain("{field}");
   });

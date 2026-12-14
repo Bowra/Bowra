@@ -313,7 +313,7 @@ export function unifiedWorkResultHref(item: UnifiedWorkSearchItem): string {
     return sessionHref(item.session_id ?? item.id);
   }
   if (item.kind === "report") {
-    if (!item.session_id) return "/reports/";
+    if (!item.session_id) return `/reports/?canvas_id=${encodeURIComponent(item.id)}&scope=all_spaces`;
     return `${sessionHref(item.session_id)}?report=1`;
   }
   if (item.kind === "file") {

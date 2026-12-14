@@ -20,7 +20,6 @@ const canvasState = {
   turnPatched: null,
 };
 const resultsCapabilities = {
-  workspace: true,
   completeList: true,
   scaleNav: true,
   resolved: true,

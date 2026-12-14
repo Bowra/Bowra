@@ -107,6 +107,7 @@ import {
   applyPlanStepFailed,
   applyPlanStepStarted,
 } from "./plan-store";
+import { readClarificationHeading } from "./clarification-heading";
 import { parseThetaQuestions } from "./clarification-questions";
 import type { ThetaClarificationState } from "./types";
 import { readTrialAttribution } from "./agent-trial";
@@ -449,7 +450,7 @@ export function dispatchToTurnStore(
         concurrencyGroupId: ev.concurrency_group_id ?? null,
         stepType: ev.step_type as StepKind,
         toolName: (ev.tool_name as ToolName | null | undefined) ?? null,
-        headerZh: stepFactsHeader(startedFacts) ?? ev.header_zh,
+        headerZh: stepFactsHeader(startedFacts, ev.step_type) ?? ev.header_zh,
         // Phase 1.7-A — coerced label per tech-design §2.3 (never raw JSON).
         label: (factsLabel ?? prettifiedLabel) || null,
         startedAt: ev.started_at,
@@ -1085,6 +1086,7 @@ export function dispatchToTurnStore(
       const themaState: ThetaClarificationState = {
         candidates,
         fallbackText,
+        ...readClarificationHeading(payload),
         clarificationId: String(payload.clarification_id),
         questions: parseThetaQuestions(payload.questions),
       };
@@ -1300,7 +1302,8 @@ function mapSubSteps(wire: WireSubStep[] | null | undefined): SubStepResult[] | 
   return wire.map((w, i) => ({
     id: `sub-${i}`,
     label: w.label,
-    summary: w.output_preview ?? undefined,
+    // A batched query's row count is worded in the interface language; older events keep their text.
+    summary: stepFactsSummary(readStepFacts(w.facts)) ?? w.output_preview ?? undefined,
     status: w.state === "success" ? "done" : "failed",
   }));
 }

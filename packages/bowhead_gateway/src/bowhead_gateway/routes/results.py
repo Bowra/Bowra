@@ -24,6 +24,7 @@ from bowhead_gateway.results_contracts import (
     ResultVersionsResponseV1,
 )
 from bowhead_gateway.results_cursor import ResultsCursorCodec, ResultsCursorUnavailable
+from bowhead_gateway.results_library import LibraryQuery, query_library
 from bowhead_gateway.results_query_http import (
     coded_results_error,
     record_results_query_metrics,
@@ -37,6 +38,18 @@ if TYPE_CHECKING:
 router = APIRouter()
 owner_router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+@router.post("/library/query")
+async def results_library_query(
+    body: LibraryQuery,
+    request: Request,
+    response: Response,
+    user: User = Depends(_current_user),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Cookie"
+    return await query_library(request, user, body)
 
 
 @router.get("/capabilities", response_model=ResultsCapabilitiesResponseV1)

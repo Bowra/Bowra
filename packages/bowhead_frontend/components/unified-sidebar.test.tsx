@@ -75,6 +75,12 @@ vi.mock("@/lib/api", () => ({
   pinSession: vi.fn(),
   unpinSession: vi.fn(),
   renameSession: vi.fn(),
+  setUserSetting: vi.fn(),
+}));
+// The page's signed-in session; null (no provider) unless a test sets one.
+const authState = vi.hoisted(() => ({ session: null as null | Record<string, unknown> }));
+vi.mock("@/lib/auth/auth-session-context", () => ({
+  useOptionalAuthSession: () => authState.session,
 }));
 
 const sessions = {
@@ -188,8 +194,56 @@ describe("UnifiedSidebar", () => {
 
   afterEach(() => {
     delete window.__BOWHEAD_BASE_PATH__;
+    authState.session = null;
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+  });
+
+  it("shows 首页 and 动态 with the start-page pin, the logo opens the pinned page and the card explains it once", async () => {
+    const { setUserSetting } = await import("@/lib/api");
+    vi.mocked(setUserSetting).mockResolvedValue(undefined);
+    const revalidateCapabilities = vi.fn().mockResolvedValue(undefined);
+    authState.session = {
+      status: "authenticated",
+      revalidateCapabilities,
+      me: {
+        id: "usr_1",
+        team_role: "member",
+        capabilities: { home_feed: true },
+        home_landing: { page: "feed", intro_dismissed: false },
+      },
+    };
+    setViewport(1600);
+    renderIntl(<UnifiedSidebar onNewSession={vi.fn()} sessions={sessions} />);
+
+    expect(screen.getByTestId("unified-nav-new_work").textContent).toContain("首页");
+    expect(screen.getByTestId("unified-nav-feed").getAttribute("href")).toBe("/feed/");
+    expect(screen.getByRole("link", { name: PRODUCT_NAME }).getAttribute("href")).toBe("/feed/");
+    expect(screen.getByTestId("sidebar-pin-feed").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("sidebar-pin-home").getAttribute("aria-pressed")).toBe("false");
+    // Side by side, each pin names its page.
+    expect(screen.getByTestId("sidebar-pin-feed").getAttribute("aria-label")).not.toBe(screen.getByTestId("sidebar-pin-home").getAttribute("aria-label"));
+
+    fireEvent.click(screen.getByTestId("sidebar-pin-home"));
+    expect(screen.getByTestId("sidebar-pin-home").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("link", { name: PRODUCT_NAME }).getAttribute("href")).toBe("/");
+    await waitFor(() => expect(setUserSetting).toHaveBeenCalledWith("home_landing_page", "home"));
+    expect(revalidateCapabilities).toHaveBeenCalled();
+
+    expect(screen.getByTestId("sidebar-landing-intro").textContent).toContain("设定你的首页");
+    fireEvent.click(screen.getByRole("button", { name: "知道了" }));
+    expect(screen.queryByTestId("sidebar-landing-intro")).toBeNull();
+    await waitFor(() => expect(setUserSetting).toHaveBeenCalledWith("home_landing_intro", "dismissed"));
+  });
+
+  it("keeps 新工作 and no pin while 动态 is off", () => {
+    authState.session = { status: "authenticated", revalidateCapabilities: vi.fn(), me: { id: "usr_1", capabilities: {}, home_landing: null } };
+    setViewport(1600);
+    renderIntl(<UnifiedSidebar onNewSession={vi.fn()} sessions={sessions} />);
+    expect(screen.getByTestId("unified-nav-new_work").textContent).toContain("新工作");
+    expect(screen.queryByTestId("unified-nav-feed")).toBeNull();
+    expect(screen.queryByTestId("sidebar-pin-home")).toBeNull();
+    expect(screen.getByRole("link", { name: PRODUCT_NAME }).getAttribute("href")).toBe("/");
   });
 
   it("ends the page-supplied list with the older-sessions row and loads the next batch", async () => {

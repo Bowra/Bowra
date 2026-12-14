@@ -31,8 +31,11 @@ import {
 } from "@/lib/composer-input-document";
 import {
   captureReferenceInsertion,
+  convertPastedText,
+  findPastedText,
   insertReference,
   referenceEditorOptions,
+  removePastedText,
   updateReferenceParameters,
 } from "@/lib/composer-reference-editor";
 import {
@@ -49,6 +52,7 @@ import { useReferenceCatalog } from "@/lib/use-reference-catalog";
 import { randomUuid } from "@/lib/random-id";
 import { getReferenceParameterSchema, referenceCatalogItemIdentity } from "@/lib/reference-catalog-api";
 import { ReferenceParameterPanel, type ReferenceParameterTarget } from "./reference-parameter-panel";
+import { ComposerPastePreview, pasteBlockLabel } from "./composer-paste-preview";
 import type {
   ReferenceCatalogItem,
   ReferenceEntryMode,
@@ -193,6 +197,9 @@ function ScopedReferenceEditor(
   const editorRef = useRef<Editor | null>(null);
   const parameterRequest = useRef<{ editId: string; controller: AbortController; document: ProseMirrorNode } | null>(null);
   const [parameterTarget, setParameterTarget] = useState<ReferenceParameterTarget | null>(null);
+  // long-user-input S3: the "Pasted text" block whose preview is open, by block id.
+  const [pastePreviewId, setPastePreviewId] = useState<string | null>(null);
+  const pasteReturnFocus = useRef<HTMLElement | null>(null);
   function closeParameters() {
     parameterRequest.current?.controller.abort();
     parameterRequest.current = null;
@@ -300,6 +307,13 @@ function ScopedReferenceEditor(
         latest.current.isCurrent() && !latest.current.readOnly
           ? (latest.current.onGhostKeyDown?.(event, Boolean(editorRef.current?.state.selection.empty && editorRef.current.state.selection.to === editorRef.current.state.doc.content.size - 1)) ?? false)
           : false,
+      pasteBlock: {
+        label: (number) => pasteBlockLabel(latest.current.t, number),
+        meta: (lines, characters) => latest.current.t("paste_block.meta", { lines, characters }),
+        name: (number, lines, characters) =>
+          latest.current.t("paste_block.name", { label: pasteBlockLabel(latest.current.t, number), lines, characters }),
+      },
+      onOpenPastedText: (id) => openPastePreview(id),
       onSubmit: () => {
         const current = latest.current;
         if (!current.isCurrent() || current.readOnly || !editorRef.current)
@@ -433,6 +447,8 @@ function ScopedReferenceEditor(
     shouldRerenderOnTransaction: false,
   });
   editorRef.current = editor;
+  // The preview reads its block from the current document, so it closes by itself once the block is gone.
+  const pastePreview = pastePreviewId && editor && !editor.isDestroyed ? findPastedText(editor.state.doc, pastePreviewId) : null;
   const parameterReturnFocus = useRef<HTMLElement | null>(null);
   async function openParameters(nodeId: string) {
     const owner = latest.current;
@@ -459,6 +475,27 @@ function ScopedReferenceEditor(
       closeParameters();
       setNotice({ key: "parameters_unavailable" });
     }
+  }
+  function pastedTextId(event: React.SyntheticEvent) {
+    const element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-pasted-text-id]") : null;
+    return element && root.current?.contains(element) ? element.dataset.pastedTextId : undefined;
+  }
+  function openPastePreview(id: string) {
+    if (!latest.current.isCurrent()) return;
+    // Focus comes back to the input when the preview closes, even after the block is gone.
+    pasteReturnFocus.current = editorRef.current?.view.dom ?? null;
+    setPastePreviewId(id);
+  }
+  /**
+   * Convert and remove rewrite the paragraph while the preview holds focus, so the page selection that wrapped the
+   * block is stretched over the rewritten text. The preview returns focus with a plain DOM focus, after which the
+   * editor would read that stretched selection as the user's. On that focus, write the editor's own caret to the page
+   * first.
+   */
+  function placeCaretOnReturn(current: Editor) {
+    current.view.dom.addEventListener("focus", () => {
+      if (!current.isDestroyed) current.view.focus();
+    }, { once: true });
   }
   function parameterNode(event: React.SyntheticEvent) {
     const element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-reference-node-id]") : null;
@@ -576,10 +613,20 @@ function ScopedReferenceEditor(
   return (
     <div className="composer-reference-editor" ref={root}
       onClickCapture={(event) => {
+        const pasteId = pastedTextId(event);
+        if (pasteId) openPastePreview(pasteId);
         const nodeId = parameterNode(event);
         if (nodeId) void openParameters(nodeId);
       }}
       onKeyDownCapture={(event) => {
+        const pasteId = pastedTextId(event);
+        if (pasteId && (event.key === "Enter" || event.key === " ")) {
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openPastePreview(pasteId);
+          return;
+        }
         const nodeId = parameterNode(event);
         if (nodeId && (event.key === "Enter" || event.key === " ")) {
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -644,6 +691,29 @@ function ScopedReferenceEditor(
             )
           : ""}
       </p>
+      {pastePreview ? (
+        <ComposerPastePreview
+          text={pastePreview.node.attrs.text}
+          number={pastePreview.node.attrs.number}
+          readOnly={props.readOnly}
+          returnFocusRef={pasteReturnFocus}
+          onClose={() => setPastePreviewId(null)}
+          onConvert={() => {
+            const current = editorRef.current;
+            if (current && !current.isDestroyed && latest.current.isCurrent() && !latest.current.readOnly
+              && convertPastedText(current.state, pastePreviewId!, current.view.dispatch))
+              placeCaretOnReturn(current);
+            setPastePreviewId(null);
+          }}
+          onRemove={() => {
+            const current = editorRef.current;
+            if (current && !current.isDestroyed && latest.current.isCurrent() && !latest.current.readOnly
+              && removePastedText(current.state, pastePreviewId!, current.view.dispatch))
+              placeCaretOnReturn(current);
+            setPastePreviewId(null);
+          }}
+        />
+      ) : null}
       <ReferenceParameterPanel
         scope={props.scope}
         document={document}

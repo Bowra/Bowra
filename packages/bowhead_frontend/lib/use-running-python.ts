@@ -8,6 +8,7 @@
 
 import { useMemo } from "react";
 
+import { stepDisplayName } from "@/components/chat/step-list/step-name";
 import type { StepCodeInput } from "@/components/chat/step-list/types";
 import { useTurns } from "./turn-store";
 
@@ -23,6 +24,7 @@ export interface PythonExecutionStep {
   turnId: string;
   stepId: string;
   callId: string | null;
+  /** Card title: the step's name in the interface language, else the run's stated intent. */
   label: string | null;
   actor: "lead" | "subagent";
   state: "active" | "done" | "failed" | "partial";
@@ -48,7 +50,8 @@ export function useSessionPythonSteps(turnIds: readonly string[]): PythonExecuti
       turnId: turn.turnId,
       stepId: step.stepId,
       callId: step.callId,
-      label: step.headerZh || step.label,
+      // The backend heading is Chinese by definition; the shared step name follows the interface language.
+      label: stepDisplayName(step) || step.label,
       actor: step.subagentId ? "subagent" : "lead",
       state: step.state,
       codeInput: step.codeInput,

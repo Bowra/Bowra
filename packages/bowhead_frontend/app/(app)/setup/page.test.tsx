@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
   const replace = vi.fn();
   return {
     fetchStatus: vi.fn(),
+    fetchWithRefresh: vi.fn(async (..._args: unknown[]) => new Response(null, { status: 404 })),
     push,
     replace,
     router: { push, replace },
@@ -33,6 +34,7 @@ vi.mock("@/components/shell/page-frame", async () => {
   return { ...actual, PageFrame: ({ children }: { children: ReactNode }) => <main>{children}</main> };
 });
 vi.mock("@/lib/use-error-diagnostics-capability", () => ({ useErrorDiagnosticsCapability: () => false }));
+vi.mock("@/lib/auth-api", () => ({ fetchWithRefresh: (...args: unknown[]) => mocks.fetchWithRefresh(...args) }));
 
 import SetupPage from "./page";
 
@@ -437,6 +439,31 @@ describe("Setup capability list as decision info (R8)", () => {
     await screen.findByText("无法生成插画、海报等创意图片");
     expect(screen.queryByTestId("capability-cta-web_search")).toBeNull();
     expect(screen.getAllByText(/需团队管理员开启/).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["en-US", "Capabilities and recommended setup", "Requires a team administrator to enable · Ann, Bo"],
+    ["zh-CN", "能力配置与推荐项", "需团队管理员开启 · Ann、Bo"],
+  ] as const)("lists the administrators to contact with the interface language's separator (%s)", async (locale, section, line) => {
+    mocks.fetchWithRefresh.mockResolvedValueOnce(Response.json({ contacts: { model_config: ["Ann", "Bo"] } }));
+    mocks.fetchStatus.mockResolvedValue(
+      withContext({
+        current_role: "member",
+        optional_capabilities: {
+          image_generation: "disabled",
+          web_search: "enabled",
+          primary_vision: "enabled",
+          primary_think: "enabled",
+          kb_rerank: "enabled",
+          kb_vision: "enabled",
+          kb_row_extractor: "enabled",
+        },
+      }),
+    );
+    renderIntl(<SetupPage />, { locale });
+
+    fireEvent.click(await screen.findByRole("button", { name: section }));
+    expect(await screen.findByText(line)).toBeTruthy();
   });
 
   it("retains all knowledge capability signals independently of readiness conditions", async () => {

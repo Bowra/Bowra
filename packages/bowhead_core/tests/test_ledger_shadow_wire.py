@@ -15,14 +15,17 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from bowhead_core.language_context import LanguageContext
 from bowhead_core.metrics import get_registry
+from bowhead_core.report_chrome_text import chrome_text, chrome_text_variants
 from bowhead_core.subagent_return_tool import (
     CTX_CURRENT_SUBAGENT_ID_ATTR,
     register_subagent_return_tool,
 )
 from bowhead_core.tool_registry import ToolExecutionContext, ToolRegistry
 
-_LEDGER_CAVEAT = "部分数字未能与计算台账对齐"
+# The ledger caveat in every report language: shadow mode must append none of them.
+_LEDGER_CAVEATS = chrome_text_variants("ledger_unaligned_caveat")
 
 
 def _good_payload() -> dict[str, Any]:
@@ -111,7 +114,7 @@ async def test_shadow_mismatch_no_gf_has_gf0_and_payload_untouched(
     assert inv.result["ok"] is True
     assert _has_key((("mode", "shadow"), ("outcome", "mismatch"), ("has_gf", "0")))
     # Shadow only observes: never append a ledger caveat (only enforce-exhausted does that).
-    assert _LEDGER_CAVEAT not in str(payload.get("caveats", ""))
+    assert not any(caveat in str(payload.get("caveats", "")) for caveat in _LEDGER_CAVEATS)
 
 
 @pytest.mark.unit
@@ -142,3 +145,20 @@ async def test_enforce_still_issues_ledger_retry(monkeypatch: pytest.MonkeyPatch
     assert inv.result["ok"] is False
     assert inv.result.get("_ledger_retry") is True
     assert _has_key((("mode", "enforce"), ("outcome", "retry_issued")))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("language", ["en-US", "zh-CN"])
+async def test_enforce_exhausted_caveat_follows_the_report_language(monkeypatch: pytest.MonkeyPatch, language: str) -> None:
+    """After the retries are used up, the caveat recorded on the report is in the report's language."""
+    monkeypatch.setenv("BOWHEAD_ANALYST_LEDGER", "enforce")
+    reg = ToolRegistry()
+    register_subagent_return_tool(reg)
+    ctx = _stub_ctx()
+    ctx.language_context = LanguageContext(ui_language=language, output_language=language)
+    setattr(ctx, CTX_CURRENT_SUBAGENT_ID_ATTR, "peer_x")
+    ctx._ledger_retry_counts = {("t_ledger", "peer_x"): 2}  # type: ignore[attr-defined]
+    payload = _good_payload()
+    await reg.execute("subagent_return", {"payload": payload}, ctx)
+    assert _has_key((("mode", "enforce"), ("outcome", "retry_exhausted")))
+    assert chrome_text("ledger_unaligned_caveat", language) in str(payload.get("caveats", ""))

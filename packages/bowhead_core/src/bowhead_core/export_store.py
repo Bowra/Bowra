@@ -492,7 +492,7 @@ class ExportStore:
                     changed = await db.execute(
                         "UPDATE canvas_export_jobs SET status='failed', "
                         "phase='terminal', error_code='export_runner_unavailable', "
-                        "error='该导出格式暂不可用，请重新导出', "
+                        "error=NULL, "
                         "finished_at=?, updated_at=? "
                         "WHERE id=? AND contract_version=2 AND status='queued'",
                         (
@@ -812,12 +812,13 @@ class ExportStore:
         worker_id: str,
         attempt: int,
         error_code: str,
-        public_error: str,
         quality_status: str = "pending",
         now: str | None = None,
     ) -> bool:
-        if not error_code or len(error_code) > 128 or len(public_error) > 500:
-            raise ValueError("bounded error code and public message are required")
+        # The code is the public contract: readers word it in their own language. `error` stays NULL,
+        # while rows written before 2026-12-12 keep their stored text.
+        if not error_code or len(error_code) > 128:
+            raise ValueError("a bounded error code is required")
         if quality_status not in {"pending", "rejected"}:
             raise ExportStoreError("invalid_job_transition", quality_status=quality_status)
         finished_at = now or _now()
@@ -836,13 +837,12 @@ class ExportStore:
                     return False
                 cursor = await db.execute(
                     "UPDATE canvas_export_jobs SET status='failed', phase='terminal', "
-                    "quality_status=?, error_code=?, error=?, worker_id=NULL, runner_task_id=NULL, "
+                    "quality_status=?, error_code=?, error=NULL, worker_id=NULL, runner_task_id=NULL, "
                     "lease_expires_at=NULL, finished_at=?, updated_at=? WHERE id=? "
                     "AND contract_version=2 AND status='running' AND worker_id=? AND attempt=?",
                     (
                         quality_status,
                         error_code,
-                        public_error,
                         finished_at,
                         finished_at,
                         job_id,
@@ -1067,7 +1067,7 @@ async def _fail_exhausted_expired_jobs(
         cursor = await db.execute(
             "UPDATE canvas_export_jobs SET status='failed', phase='terminal', "
             "quality_status='pending', error_code='worker_lost', "
-            "error='导出执行器中断，请重新导出', worker_id=NULL, runner_task_id=NULL, "
+            "error=NULL, worker_id=NULL, runner_task_id=NULL, "
             "lease_expires_at=NULL, finished_at=?, updated_at=? WHERE id=? "
             "AND contract_version=2 AND status='running' AND attempt=? "
             "AND (lease_expires_at IS NULL OR lease_expires_at<=?)",

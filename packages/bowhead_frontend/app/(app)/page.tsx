@@ -13,7 +13,16 @@
 import { citationFromPayload, mergeCitation } from "@/lib/citation-payload";
 import { inputDocumentDisplayText, parseInputDocument, type InputDocument } from "@/lib/composer-input-document";
 import { selectedSkillsForStart } from "@/lib/composer-selected-skills";
-import { composerAgentHandoffAdmitted, takeComposerPrefill, useComposerAgentUseHandoff } from "@/lib/composer-handoff";
+import {
+  composerAgentHandoffAdmitted,
+  takeComposerFocus,
+  takeComposerOrigin,
+  takeComposerPrefill,
+  useComposerAgentUseHandoff,
+  type ComposerOrigin,
+} from "@/lib/composer-handoff";
+import { prefillHomeComposer, type HomePrefillPayload } from "@/lib/home-prefill";
+import { postHomeTimelineAction } from "@/lib/home-timeline-api";
 import { resolveAgentReferenceDocument } from "@/lib/agent-reference-document";
 import { randomUuid } from "@/lib/random-id";
 import { useAgentTrialChatController, type TrialHandoff } from "@/components/chat/use-agent-trial-chat-controller";
@@ -858,6 +867,7 @@ function CanvasHomeInner() {
   const locale = useLocale();
   const tSidebar = useTranslations("sidebar");
   const tHome = useTranslations("home");
+  const tHomeTimeline = useTranslations("homeTimeline");
   const tAgentTrial = useTranslations("agent_trial");
   const tComposer = useTranslations("composer");
   const tCreateAgent = useTranslations("create_subagent");
@@ -2614,7 +2624,6 @@ function CanvasHomeInner() {
 
   const [subagentCardOpen, setSubagentCardOpen] = useState(false);
   const settingsCanvas = useSettingsCanvas({
-    enabled: authSession?.me?.capabilities?.settings_pages_canvas === true,
     scope: authSession?.me?.id && authSession.me.team_id && activeWorkspaceId ? {
       userId: authSession.me.id,
       teamId: authSession.me.team_id,
@@ -2745,10 +2754,10 @@ function CanvasHomeInner() {
   const unifiedDraftEnabled = authSession?.me?.capabilities?.subagent_authoring?.unified_draft === true;
   // Coach saves a creation draft only with draft chat editing, and the prefill needs the composer's @ references.
   const coachCreationAdmitted = unifiedDraftEnabled && draftChatEditEnabled && referenceInputEnabled;
-  const subagentCanvasEnabled = authSession?.me?.capabilities?.subagent_authoring?.authoring === true;
+  const subagentCanvasEnabled = Boolean(authSession?.me);
   const { showDraftInUrl, scopeMatches: draftScopeMatches } = useAgentDraftUrl({
     searchParams,
-    authoringEnabled: canvasScopeKey !== null && authSession?.me?.capabilities?.subagent_authoring?.authoring === true,
+    authoringEnabled: canvasScopeKey !== null,
     cardOpen: subagentCardOpen || agentCanvas.objects.length > 0,
     scope: { teamId: authSession?.me?.team_id || null, workspaceId: activeWorkspaceId || null, sessionId: activeSessionId },
     onScopeChange: () => {
@@ -3420,9 +3429,15 @@ function CanvasHomeInner() {
   }, []);
   useEffect(() => {
     if (!pendingAgentUse || authSession?.status !== "authenticated" || !submissionRecoveryScope) return;
-    // A request staged with the Agent survives an unavailable Agent as plain composer text.
+    // A request staged with the Agent survives an unavailable Agent as plain composer text. Without one nothing
+    // reached the composer, so a 动态 card's origin goes too and a later message follows nothing up.
     const keepStagedText = () => {
-      if (pendingAgentUse.text) setExternalComposerPrefill(pendingAgentUse.text);
+      if (pendingAgentUse.text) {
+        setExternalComposerPrefill(pendingAgentUse.text);
+        return;
+      }
+      setHomeOrigin(null);
+      homeTimelineItemRef.current = null;
     };
     // Owner draft trial: the frozen draft is bound directly (the catalog lists released Agents only).
     if (pendingAgentUse.trial) {
@@ -3468,6 +3483,71 @@ function CanvasHomeInner() {
     void resolve();
     return () => controller.abort();
   }, [agentUseUnavailableText, authSession?.me?.capabilities?.composer, authSession?.status, pendingAgentUse, settleAgentUse, submissionRecoveryScope]);
+
+  // Home timeline (FEATURE_HOME_TIMELINE): a button fills the composer with text, files and an @Agent, never sends.
+  const homeTimelineEnabled = authSession?.me?.capabilities?.home_timeline === true;
+  // The item a message sent from the Home composer follows up: a timeline item (origin home) or a 动态 card (feed).
+  const homeTimelineItemRef = useRef<{ key: string; origin: "home" | "feed" } | null>(null);
+  const pendingTimelineDoneRef = useRef<{ key: string; origin: "home" | "feed"; previousTurnId: string | null } | null>(null);
+  // A 动态 card's click is recorded on arrival; its send waits for it, since done needs the click first (FR16).
+  const feedClickRef = useRef<Promise<unknown> | null>(null);
+  const homeFeedEnabled = authSession?.me?.capabilities?.home_feed === true;
+  const [homeOrigin, setHomeOrigin] = useState<ComposerOrigin | null>(null);
+  const clearHomeOrigin = () => {
+    setHomeOrigin(null);
+    homeTimelineItemRef.current = null;
+  };
+  // 新工作 on 动态 (FR24) asks for the cursor in this composer.
+  const [composerFocusRequested, setComposerFocusRequested] = useState(false);
+  const stageHomeAgent = (agent: { id: string; label: string }, text: string) => {
+    const keepText = () => {
+      setAgentUseNotice(agentUseUnavailableText);
+      if (text) setExternalComposerPrefill(text);
+    };
+    if (!submissionRecoveryScope || !composerAgentHandoffAdmitted(agent.id, authSession?.me?.capabilities?.composer)) {
+      keepText();
+      return;
+    }
+    resolveAgentReferenceDocument(submissionRecoveryScope, { agentId: agent.id, label: agent.label, text }, new AbortController().signal)
+      .then((document) => {
+        if (!document) {
+          keepText();
+          return;
+        }
+        setExternalAgentDocument(document);
+        setAgentUseNotice(null);
+      })
+      .catch(keepText);
+  };
+  const applyHomePrefill = (payload: HomePrefillPayload) =>
+    prefillHomeComposer(homeComposerDraftControlRef.current, payload, (staged) => {
+      homeTimelineItemRef.current = staged.itemKey ? { key: staged.itemKey, origin: "home" } : null;
+      setHomeOrigin(staged.origin ?? null);
+      if (staged.attachments?.length) setHandoffAttach(staged.attachments);
+      if (staged.agent) stageHomeAgent(staged.agent, staged.text);
+      else setExternalComposerPrefill(staged.text);
+    });
+  useEffect(() => {
+    const pending = pendingTimelineDoneRef.current;
+    if (!pending || !runner.turnId || !runner.sessionId || runner.turnId === pending.previousTurnId) return;
+    pendingTimelineDoneRef.current = null;
+    const sessionId = runner.sessionId;
+    const turnId = runner.turnId;
+    // The item leaves on its own record later if this fails; nothing visible changes.
+    Promise.resolve(pending.origin === "feed" ? feedClickRef.current : null)
+      .then(() => postHomeTimelineAction({ key: pending.key, action: "done", session_id: sessionId, turn_id: turnId, origin: pending.origin }))
+      .catch(() => console.warn("home_timeline.done_failed"));
+  }, [runner.sessionId, runner.turnId]);
+  useEffect(() => {
+    if (takeComposerFocus()) setComposerFocusRequested(true);
+    // A 动态 card's button (FR28): the prefill or Agent handoff beside it fills the composer.
+    const origin = takeComposerOrigin();
+    if (!origin) return;
+    setHomeOrigin(origin);
+    homeTimelineItemRef.current = { key: origin.key, origin: "feed" };
+    feedClickRef.current = postHomeTimelineAction({ key: origin.key, action: "click", origin: "feed" })
+      .catch(() => console.warn("home_feed.click_failed"));
+  }, []);
 
   type SendChatOptions = {
     /** Continue button: saved helper runs this visible "continue" message resumes. */
@@ -3595,6 +3675,13 @@ function CanvasHomeInner() {
       attachments = handoffAttach;
     }
     setHandoffAttach(null);
+    // A message sent from the Home composer after a timeline or 动态 fill marks that item done once its Turn starts.
+    const timelineItem = homeTimelineItemRef.current;
+    homeTimelineItemRef.current = null;
+    setHomeOrigin(null);
+    if (timelineItem && !activeSessionId) {
+      pendingTimelineDoneRef.current = { ...timelineItem, previousTurnId: runner.turnId ?? null };
+    }
     setReportOnlySessionId(null);
     if (SSE_MODE === "mock") {
       setScenarioId(pickScenarioFromText(text));
@@ -4599,6 +4686,8 @@ function CanvasHomeInner() {
     setPendingReferenceSourceRevision(null);
     setPendingAttachments([]);
     setHandoffAttach(null);
+    homeTimelineItemRef.current = null;
+    setHomeOrigin(null);
     sessionHydrationEpochRef.current += 1;
     requestedSessionIdRef.current = null;
     setArchivedTurnsPatch(null);
@@ -5081,7 +5170,7 @@ function CanvasHomeInner() {
   useSyncExternalStore(subscribeConfigurationCanvas, configurationCanvasVersion, configurationCanvasVersion);
   const openedSettings = configurationCanvasOpen(runner.turnId);
   useEffect(() => {
-    if (!canvasScopeKey || runner.sessionId !== activeSessionId || !openedSettings || authSession?.me?.capabilities?.settings_pages_canvas !== true
+    if (!canvasScopeKey || runner.sessionId !== activeSessionId || !openedSettings || !authSession?.me
       || !workspace.items.some((item) => item.id === activeWorkspaceId && item.role === "admin")
       || openedSettings.target.userId !== authSession.me.id
       || openedSettings.target.teamId !== authSession.me.team_id
@@ -5090,7 +5179,7 @@ function CanvasHomeInner() {
     settingsCanvas.open(openedSettings.target, openedSettings.turnId,
       !subagentCardOpen && agentCanvas.objects.length === 0 && operationCanvas.objects.length === 0 && resourceCanvas.objects.length === 0 && documentCanvas.objects.length === 0 && !canvasResultsSelected);
   }, [openedSettings, settingsBridge, authSession?.me?.id, authSession?.me?.team_id,
-    authSession?.me?.capabilities?.settings_pages_canvas, activeWorkspaceId, workspace.items,
+    activeWorkspaceId, workspace.items,
     canvasScopeKey, runner.sessionId, activeSessionId]);
 
   useSyncExternalStore(subscribeCoachOperations, coachOperationsVersion, coachOperationsVersion);
@@ -5616,7 +5705,10 @@ function CanvasHomeInner() {
           draftPersistenceFailureMode={
             submissionProtocolEnabled ? "block" : "warn"
           }
-          autoFocus={composerResetKey > 0}
+          autoFocus={composerResetKey > 0 || composerFocusRequested}
+          originChip={homeOrigin && homeFeedEnabled
+            ? { label: tComposer("originChip", { title: homeOrigin.title }), removeLabel: tComposer("originChipRemove"), onRemove: clearHomeOrigin }
+            : null}
           // Navigation from "在新会话中使用" **lands in this input** (empty home page). Without preattached
           // attachments, handleSend still includes the file as a fallback, but users see
           // no sign that the file followed them and assume failure. Passing it provides complete semantics.
@@ -5636,14 +5728,24 @@ function CanvasHomeInner() {
           onPrefillInputDocumentConsumed={(disposition) => {
             if (externalAgentDocument) {
               setExternalAgentDocument(null);
-              if (disposition === "discarded") setAgentUseNotice(agentUseDraftPreservedText);
+              if (disposition === "discarded") {
+                setAgentUseNotice(agentUseDraftPreservedText);
+                if (homeOrigin) clearHomeOrigin();
+              }
               return;
             }
             // "@Coach …" over a draft the composer hydrated meanwhile: the draft stays, the composer gets focus.
             setCoachPrefill(null);
             if (disposition === "discarded") focusHomeComposer();
           }}
-          onPrefillConsumed={() => setExternalComposerPrefill(null)}
+          onPrefillConsumed={(disposition) => {
+            setExternalComposerPrefill(null);
+            // A 动态 step over an unsent draft: the draft stays, so the step is not followed up from here (FR15).
+            if (disposition === "discarded" && homeOrigin) {
+              clearHomeOrigin();
+              toast({ kind: "info", text: tHomeTimeline("feedOccupied") });
+            }
+          }}
         />
         {agentCreationActive && agentCreation ? (
           <AgentCreationComposerHint
@@ -6010,9 +6112,9 @@ function CanvasHomeInner() {
           }}
           homePane={!runner.started && !showingReportOnly ? <HomeWorkSurface workspaceId={activeWorkspaceId || null} workspaceName={workspace.activeName}
             workspaceLoading={workspace.loading} workspaceError={workspace.error} readOnly={sendReadOnlyActive}
-            onStartPrompt={(prompt) => { setExternalComposerPrefill(prompt); return true; }} onWorkspaceInvalidated={workspace.refresh}
+            onPrefill={applyHomePrefill} onWorkspaceInvalidated={workspace.refresh}
             composerSlot={showHomeComposer ? homeComposerDock : undefined} composerOnly={trialChatActive} composerOnlyTitle={trialTitle ?? undefined}
-            creationHeading={agentCreationHeading} /> : undefined}
+            creationHeading={agentCreationHeading} resultsEnabled={authSession?.me?.capabilities?.my_results === true} timelineEnabled={homeTimelineEnabled} /> : undefined}
         />
       ) : (
         <div className={`home-work-page${editorCanvas ? " home-work-page--agent-creation" : ""}`}>
@@ -6023,23 +6125,15 @@ function CanvasHomeInner() {
               workspaceLoading={workspace.loading}
               workspaceError={workspace.error}
               readOnly={sendReadOnlyActive}
-              onStartPrompt={(prompt) => {
-                if (shouldRouteSecondaryChatEntryThroughComposer(
-                  null,
-                  false,
-                  authSession?.me?.chat_execution ?? null,
-                )) {
-                  setExternalComposerPrefill(prompt);
-                  return true;
-                }
-                return handleSend(prompt);
-              }}
+              // A card only fills the composer, under every write protocol; the person sends it (home PRD FR8).
+              onPrefill={applyHomePrefill}
               onWorkspaceInvalidated={workspace.refresh}
               composerSlot={showHomeComposer ? homeComposerDock : undefined}
               // An Owner draft trial's first screen offers its own case questions, not ordinary work (F24, G5).
               composerOnly={trialChatActive}
               composerOnlyTitle={trialTitle ?? undefined}
               creationHeading={agentCreationHeading}
+              resultsEnabled={authSession?.me?.capabilities?.my_results === true} timelineEnabled={homeTimelineEnabled}
             />
           </div>
           {editorCanvas ? (

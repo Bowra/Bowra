@@ -309,9 +309,6 @@
   color: var(--c-ink-3);
   font-variant-numeric: tabular-nums;
 }
-:root:root .ui-card__line .ui-card__line-warn {
-  color: var(--card-intent-input);
-}
 :root:root .ui-card__trailing {
   display: flex;
   flex: none;
@@ -979,6 +976,10 @@
   background: var(--c-fill-2);
   color: var(--c-ink);
   font: 400 0.8125rem / 1.3 var(--font-control);
+}
+/* Where a staged message came from (a 动态 card): an attachment-sized chip, first in the row, with a remove button. */
+:root:root .composer-v2__origin-chip {
+  padding-right: 2px;
 }
 :root:root :is(.v2-chip--error, .v2-chip--warning) {
   background: var(--c-err-soft);

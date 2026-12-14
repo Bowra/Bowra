@@ -117,7 +117,7 @@ const CATALOG_TEXT_KEYS = [
 //
 // capability-surface-audit 2026-09-06: this catalog was handwritten; its 42 entries covered only 19 of 35 active
 // tools. Missing tools (`canvas_add_spec_block`, `canvas_create_design`,
-// `pbi_*`, `web_fetch`…) did not even qualify as `isStaticTool` in `humanLabel()`, exposing
+// `pbi_*`, `web_fetch`…) did not even qualify as `isStaticTool` in the step-name rule, exposing
 // raw snake_case tool names on step cards.
 //
 // The base now uses TOOL_DISPLAY generated from `tool_aliases.yaml` (100% coverage of active tools,
@@ -190,12 +190,13 @@ export function getToolMeta(rawName: string | null | undefined): ToolMeta | null
   // team-tool-lead-visibility follow-up: team-connected tools are named
   // `teammcp.<source_id>.<operation>` and are created at runtime, so they can
   // never be in this static catalog. Without a branch here every team tool step
-  // renders with the "unknown" glyph. The header text itself comes from the
-  // backend's `headerZh` (subagent._tool_header_zh); this only supplies the icon
-  // + category so the step block looks like a first-class tool call.
+  // renders with the "unknown" glyph. The name is a localized "Team Tool · <op>" (the backend heading
+  // `团队工具 · <op>` is Chinese by definition, 2026-12-11 English run); the `ots_…` source id is noise to users.
+  // Without an operation the raw name stays, and `stepDisplayName` treats it as an identifier.
   if (!meta && name.startsWith("teammcp.")) {
-    const operation = name.slice(name.lastIndexOf(".") + 1) || name;
-    return { icon: "🔌", name: operation, cat: "query" };
+    const operation = name.slice(name.lastIndexOf(".") + 1).trim();
+    const label = operation ? staticTranslator("tool_text")("team_tool", { operation }) : name;
+    return { icon: "🔌", name: label, cat: "query" };
   }
   return meta;
 }
@@ -211,7 +212,7 @@ export function getToolMeta(rawName: string | null | undefined): ToolMeta | null
  * Once execution replaces the row (`step-view.ts::foldWritingSteps`), `stepType` is no longer writing,
  * naturally restoring the tool's name (e.g. "运行代码").
  *
- * Step rows (AgentTrace) and the running band (`running-band-model.ts::humanLabel`) both use this helper.
+ * Step rows (AgentTrace) and the shared step name (`step-name.ts::stepDisplayName`) both use this helper.
  * Live / F5 replay / archive consume the same `StepView`, so all three use consistent row names.
  */
 const WRITING_DISPLAY_KEYS: Record<string, string> = {

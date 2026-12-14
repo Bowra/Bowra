@@ -32,7 +32,7 @@ def test_normalize_design_payload_defaults_size_and_title() -> None:
 
     assert error is None
     assert payload is not None
-    assert payload["title"] == "可编辑设计稿"
+    assert payload["title"] == "Editable design"
     assert payload["size_preset"] == "portrait_3_4"
     assert payload["canvas_width"] == 1140
     assert payload["canvas_height"] == 1472

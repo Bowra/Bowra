@@ -92,6 +92,45 @@ async def test_completed_first_turn_spawns_title(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_first_turn_paused_on_question_or_plan_card_spawns_title(monkeypatch):
+    """A first Turn that ends on a question or plan card is the session's only titled Turn."""
+    store = _Store(n_turns=1)
+    seen: dict = {}
+
+    async def _fake_gen(**kw):
+        seen.update(kw)
+        return "Sales vs. last period"
+
+    monkeypatch.setattr("bowhead_core.session_title.generate_and_store_title", _fake_gen)
+    runner, _ = _runner(store, object())
+    result = SimpleNamespace(status=SimpleNamespace(value="clarification_pending"), final_answer="Which period should I compare?")
+
+    await runner._spawn_session_title(_req(team_router=object(), text="How did sales do last period?"), result)
+    await _settle()
+
+    assert seen, "a first Turn paused on a question card must still get a title"
+    assert seen["user_text"] == "How did sales do last period?"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["aborted", "cancelled"])
+async def test_stopped_first_turn_gets_no_title(monkeypatch, status):
+    store = _Store(n_turns=1)
+    called: list = []
+    monkeypatch.setattr(
+        "bowhead_core.session_title.generate_and_store_title",
+        lambda **kw: called.append(kw),
+    )
+    runner, _ = _runner(store, object())
+    result = SimpleNamespace(status=SimpleNamespace(value=status), final_answer="")
+
+    await runner._spawn_session_title(_req(team_router=object()), result)
+    await _settle()
+
+    assert not called
+
+
+@pytest.mark.asyncio
 async def test_non_first_turn_does_not_retitle(monkeypatch):
     """多轮对话不重命名——起标题要烧 LLM，且标题跳变让用户困惑。"""
     store = _Store(n_turns=3)
@@ -111,7 +150,7 @@ async def test_non_first_turn_does_not_retitle(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_failed_turn_not_handled_here(monkeypatch):
-    """非成功终态由 _finish_error / _finish_ambiguous 各自处理，此处必须放手。"""
+    """A failed first Turn gets no generated title; the placeholder stays."""
     store = _Store(n_turns=1)
     called: list = []
     monkeypatch.setattr(
@@ -229,3 +268,55 @@ async def test_title_tokens_are_attributed_to_session_title(monkeypatch):
     await _settle()
 
     assert seen.get("reason") == "session_title", f"归属错了：{seen.get('reason')!r}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("output_language", "pinned", "expected"),
+    [
+        ("en-US", None, "en-US"),
+        ("zh-CN", None, "zh-CN"),
+        # A language the user named in the message pins the Turn; the answer and title follow it.
+        ("en-US", "fr-FR", "fr-FR"),
+    ],
+)
+async def test_title_is_requested_in_the_turn_answer_language(monkeypatch, output_language, pinned, expected):
+    from bowhead_core.effective_language import PIN_ATTR
+    from bowhead_core.language_context import LanguageContext
+
+    store = _Store(n_turns=1)
+    seen: dict = {}
+
+    async def _fake_gen(**kw):
+        seen.update(kw)
+        return "title"
+
+    monkeypatch.setattr("bowhead_core.session_title.generate_and_store_title", _fake_gen)
+    runner, _ = _runner(store, object())
+    bus = SimpleNamespace(**({PIN_ATTR: pinned} if pinned else {}))
+    result = SimpleNamespace(status=SimpleNamespace(value="completed"), final_answer="x")
+    context = LanguageContext(ui_language="en-US", output_language=output_language)
+
+    await runner._spawn_session_title(_req(team_router=object(), language_context=context), result, bus=bus)
+    await _settle()
+
+    assert seen["output_language"] == expected
+
+
+@pytest.mark.asyncio
+async def test_title_without_language_context_leaves_the_language_to_the_question(monkeypatch):
+    store = _Store(n_turns=1)
+    seen: dict = {}
+
+    async def _fake_gen(**kw):
+        seen.update(kw)
+        return "title"
+
+    monkeypatch.setattr("bowhead_core.session_title.generate_and_store_title", _fake_gen)
+    runner, _ = _runner(store, object())
+    result = SimpleNamespace(status=SimpleNamespace(value="completed"), final_answer="x")
+
+    await runner._spawn_session_title(_req(team_router=object()), result)
+    await _settle()
+
+    assert seen["output_language"] is None

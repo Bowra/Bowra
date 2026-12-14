@@ -126,6 +126,7 @@ def normalize_design_payload(
     size_preset: Any,
     background_artifact_id: str,
     layers: Any,
+    default_title: str = "Editable design",
 ) -> tuple[dict[str, Any] | None, str | None]:
     normalized_layers, layer_error = normalize_design_layers(layers)
     if layer_error:
@@ -134,9 +135,10 @@ def normalize_design_payload(
     if preset not in DESIGN_SIZE_PRESETS:
         preset = "portrait_3_4"
     width, height = DESIGN_SIZE_PRESETS[preset]
-    cleaned_title = clean_design_text(title or "可编辑设计稿", max_chars=60)
+    # The default title is stored and shown on the design card; callers pass it in the Turn's language.
+    cleaned_title = clean_design_text(title or default_title, max_chars=60)
     return {
-        "title": cleaned_title or "可编辑设计稿",
+        "title": cleaned_title or default_title,
         "size_preset": preset,
         "canvas_width": width,
         "canvas_height": height,

@@ -191,7 +191,7 @@ async def test_fallback_payload_aggregates_sources_dedup() -> None:
     # ⚠ `plan_title` parameter **deliberately removed** by 2026-08-25 closing review (decision #6.6:
     # plans.title truncates user wording, never becomes report title; removing parameter structurally guarantees it).
     # Test kept passing it ⇒ always TypeError since then, **zero** dedup criterion coverage.
-    out = _plan_fallback_report_payload(legs)
+    out = _plan_fallback_report_payload(legs, lang="en-US")
     assert out is not None
     assert [s["label"] for s in out["sources"]] == ["统计局", "BI 数仓"]  # Deduplicate in order.
 

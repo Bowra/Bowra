@@ -1,0 +1,103 @@
+{
+  "arguments": {
+    "title": "Shared rental",
+    "facts": [
+      ["rate", "Nightly rate", "CNY/night", "420"],
+      ["clean", "Cleaning once per stay", "CNY", "180"]
+    ],
+    "inputs": [
+      ["range", "guests", "Guests", "person", "4", "1", "20", "1"],
+      ["range", "nights", "Nights", "night", "3", "1", "14", "1"]
+    ],
+    "metrics": [
+      ["total", "Total cost", "CNY", "add(mul(rate,nights),clean)"],
+      ["each", "Per guest", "CNY/person", "div(total,guests)"]
+    ]
+  },
+  "card": {
+    "kind": "a2ui",
+    "version": 1,
+    "message": {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "t_example-g1",
+        "catalogId": "urn:bowhead:answers:1",
+        "sendDataModel": false,
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "title": "Shared rental",
+            "children": ["guests", "nights", "total", "each"]
+          },
+          {
+            "id": "guests",
+            "component": "Adjust",
+            "label": "Guests",
+            "unit": "person",
+            "min": "1",
+            "max": "20",
+            "step": "1",
+            "value": {
+              "@path": "/state/inputs/guests"
+            }
+          },
+          {
+            "id": "nights",
+            "component": "Adjust",
+            "label": "Nights",
+            "unit": "night",
+            "min": "1",
+            "max": "14",
+            "step": "1",
+            "value": {
+              "@path": "/state/inputs/nights"
+            }
+          },
+          {
+            "id": "total",
+            "component": "Metric",
+            "label": "Total cost",
+            "unit": "CNY",
+            "value": {
+              "@path": "/state/results/total"
+            }
+          },
+          {
+            "id": "each",
+            "component": "Metric",
+            "label": "Per guest",
+            "unit": "CNY/person",
+            "value": {
+              "@path": "/state/results/each"
+            }
+          }
+        ],
+        "dataModel": {
+          "plan": {
+            "facts": [
+              ["rate", "Nightly rate", "CNY/night", "420"],
+              ["clean", "Cleaning once per stay", "CNY", "180"]
+            ],
+            "metrics": [
+              ["total", ["add", ["mul", "rate", "nights"], "clean"]],
+              ["each", ["div", "total", "guests"]]
+            ]
+          },
+          "state": {
+            "inputs": {
+              "guests": "4",
+              "nights": "3"
+            },
+            "results": {
+              "total": "1440",
+              "each": "360"
+            },
+            "issues": {}
+          }
+        }
+      }
+    },
+    "language": "en-US"
+  }
+}

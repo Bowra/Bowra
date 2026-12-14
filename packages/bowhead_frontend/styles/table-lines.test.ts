@@ -25,7 +25,6 @@ const TABLES: ReadonlyArray<[name: string, file: string, selector: RegExp]> = [
   ["Markdown answer tables", "app/globals.css", /^\.v2-md (th|td)$/],
   ["matrix run cost table", "components/knowledge/matrix/matrix.css", /^\.mx-(breakdown|brow|costtable)/],
   ["help and release-note tables", "components/help/help-center-page.module.css", /^\.(tableScroll$|article (th|td))/],
-  ["Feishu linkage table (module)", "components/settings/integration-pages.module.css", /^\.linkageTable/],
   ["Feishu linkage table (hooks)", "styles/ui-refresh-pages-settings.css", /\.ui-integ-linkage-table/],
   ["team operations table", "components/settings/team-operations.module.css", /^\.table (th|td)$/],
   ["presentation inspector grid", "components/canvas/presentation-edit/presentation-editor.module.css", /^\.grid(Frame)?( |$)/],

@@ -45,6 +45,7 @@ from bowhead_core.mcp_prompt_cache import (
     MAX_MCP_PROMPT_CACHE_BYTES,
     MAX_MCP_PROMPT_COUNT,
 )
+from bowhead_core.scrub import redact_values, sent_credentials
 from bowhead_core.scrub import scrub as _scrub  # ④f: shared neutral scrubber (re-exported here)
 from bowhead_core.ssrf_guard import Resolver, SsrfBlocked, resolve_and_validate
 
@@ -846,15 +847,16 @@ class RemoteMcpToolClient:
         # A header source refreshes outside this bound, under its own token-endpoint timeout.
         bound = self._timeout + self._call_timeout
         if self._header_source is None:
-            return await asyncio.wait_for(_once(self._headers), bound)
+            return _without_sent_credentials(await asyncio.wait_for(_once(self._headers), bound), self._headers)
         headers = await self._header_source(None)
         try:
-            return await asyncio.wait_for(_once(headers), bound)
+            return _without_sent_credentials(await asyncio.wait_for(_once(headers), bound), headers)
         except Exception as exc:
             if initialized or not refused_credential(exc):
                 raise
         refused = headers.get("Authorization", "").removeprefix("Bearer ")
-        return await asyncio.wait_for(_once(await self._header_source(refused)), bound)
+        headers = await self._header_source(refused)
+        return _without_sent_credentials(await asyncio.wait_for(_once(headers), bound), headers)
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[ClientSession]:
@@ -879,6 +881,21 @@ class RemoteMcpToolClient:
                     connect_remote_mcp(self._base_url, await self._header_source(refused), timeout=self._timeout, call_timeout=self._call_timeout)
                 )
             yield session
+
+
+def _without_sent_credentials(result: Any, headers: dict[str, str]) -> Any:
+    """The tool result with the credentials this call sent replaced by ``[redacted]``, in text
+    blocks and structured content alike, in case the server echoes them. Nothing else changes:
+    the result is the service's data and keeps its own wording."""
+    secrets = sent_credentials(headers)
+    if not secrets or not isinstance(result, mcp.types.CallToolResult):
+        return result
+    content = [
+        block.model_copy(update={"text": redact_values(block.text, secrets)}) if isinstance(block, mcp.types.TextContent) else block
+        for block in result.content
+    ]
+    structured = redact_values(result.structured_content, secrets) if result.structured_content is not None else None
+    return result.model_copy(update={"content": content, "structured_content": structured})
 
 
 def refused_credential(exc: BaseException, _depth: int = 0) -> bool:
@@ -1192,9 +1209,11 @@ async def http_call(
     except httpx2.HTTPError as e:  # connect / protocol / TLS errors
         return {"ok": False, "error_kind": "connection", "error": _scrub(type(e).__name__)}
 
-    # scrub the SUCCESS body too — an upstream can reflect our injected auth header
-    # or return creds in its own body (cca review #2); never hand raw creds to the LLM.
-    return {"ok": True, "status": status, "data": _scrub(raw)}
+    # cca review #2: an upstream can reflect our injected auth header — remove exactly what we sent.
+    # The body is the service's data, so it keeps its own wording: the keyword scrub would also drop
+    # the word after "token" or "Basic" in ordinary text. Secrets the service returns as its own data
+    # are the team's data to the team's own model (security disposition, P2 accepted).
+    return {"ok": True, "status": status, "data": redact_values(raw, sent_credentials(auth_headers))}
 
 
 async def ssrf_get_text(

@@ -87,8 +87,49 @@ export const CitationPluginKey = new PluginKey("citation");
  *    (`1.2e-4 % [1]`) falsely matches a garbage range from the exponent (confirmed C-P1-4)
  *  - Must be immediately followed by " [N]", with N ≤ numberedSources length (same [N] decoration guard)
  *  - Bare years (19xx/20xx ± "年") are unmarked: year citations support claims rather than verified numbers
+ *  - A magnitude word of the answer language (`967 million [1]`, `5,96 Mrd. € [1]`) belongs to the number,
+ *    with an optional currency token after it: the binder places [N] after both. Mirrors the backend
+ *    word table `bowhead_core.magnitude_words.MAGNITUDE_WORDS`; the parity fixture checks both ends.
  */
-const CITED_NUM_RE = /(?<![\w.])([+\-−]?\d[\d,，.]*(?:e[+-]?\d+)?(?:\s?[^\s\[\]]{1,4})?)\s\[(\d{1,3})\]/g;
+const MAGNITUDE_WORDS = [
+  "thousand",
+  "million",
+  "billion",
+  "trillion",
+  "tsd.",
+  "tsd",
+  "tausend",
+  "mio.",
+  "mio",
+  "millionen",
+  "mrd.",
+  "mrd",
+  "milliarde",
+  "milliarden",
+  "mille",
+  "millions",
+  "milliard",
+  "milliards",
+  "mil",
+  "millón",
+  "millones",
+  "mil millones",
+];
+const caseless = (word: string) =>
+  word
+    .replace(/\p{L}/gu, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`)
+    .replace(/\./g, "\\.")
+    .replace(/ /g, "[ \\u00a0]");
+const MAGNITUDE_WORD = `(?:${[...MAGNITUDE_WORDS]
+  .sort((a, b) => b.length - a.length)
+  .map(caseless)
+  .join("|")})(?![A-Za-z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u00ff])`;
+const CITED_NUM_RE = new RegExp(
+  String.raw`(?<![\w.])([+\-−]?\d[\d,，.]*(?:e[+-]?\d+)?(?:\s?(?:` +
+    MAGNITUDE_WORD +
+    String.raw`(?:\s[^\s\[\]]{1,4})?|[^\s\[\]]{1,4}))?)\s\[(\d{1,3})\]`,
+  "g",
+);
 const BARE_YEAR_RE = /^[+\-−]?(19|20)\d{2}\s?\u5e74?$/; // \u5e74 =「年」
 
 export function findCitedNumberRanges(

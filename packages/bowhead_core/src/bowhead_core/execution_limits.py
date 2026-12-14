@@ -136,8 +136,8 @@ def parse_stored(raw: str | None) -> ExecutionLimits:
         if payload is None:
             return fallback
         # A reduced deployment ceiling clamps an existing Team value immediately.
-        for field in ("sandbox_default_timeout_s", "sandbox_max_timeout_s", "html_max_bytes"):
-            if isinstance(payload[field], bool) or not isinstance(payload[field], int) or payload[field] < 1:
+        for limit_name in ("sandbox_default_timeout_s", "sandbox_max_timeout_s", "html_max_bytes"):
+            if isinstance(payload[limit_name], bool) or not isinstance(payload[limit_name], int) or payload[limit_name] < 1:
                 raise ValueError("Invalid stored execution limit")
         maximum = min(sandbox_ceiling_s(), max(5, payload["sandbox_max_timeout_s"]))
         stored_output_limit = payload.get("sandbox_output_max_bytes")

@@ -22,6 +22,7 @@ vi.mock("@/lib/use-error-diagnostics-capability", () => ({
 
 const loginMock = vi.fn();
 const oauthMock = vi.fn();
+const teamFeishuStartMock = vi.fn();
 const wecomStartMock = vi.fn();
 const wecomResultMock = vi.fn();
 const bootstrapMock = vi.fn();
@@ -34,6 +35,7 @@ vi.mock("@/lib/auth-api", async () => {
     getLoginCapabilities: (...a: unknown[]) => loginCapabilitiesMock(...a),
     loginUser: (...a: unknown[]) => loginMock(...a),
     oauthLoginRedirect: (...a: unknown[]) => oauthMock(...a),
+    teamFeishuLoginRedirect: (...a: unknown[]) => teamFeishuStartMock(...a),
     wecomLoginRedirect: (...a: unknown[]) => wecomStartMock(...a),
     wecomLoginResult: (...a: unknown[]) => wecomResultMock(...a),
     resendVerificationEmail: vi.fn(async () => ({ ok: true })),
@@ -518,6 +520,60 @@ it("shows the returned WeCom email in the browser after an unmatched sign-in", a
   expect((await screen.findByTestId("auth-error-message")).textContent).toBe("login.wecom_unknown_email member@example.test");
   expect(wecomResultMock).toHaveBeenCalledWith(attemptId, expect.any(AbortSignal));
   expect(window.location.search).toBe("?next=%2Fteam%2F");
+});
+
+it("uses one Feishu button and prefers the team sign-in when both providers are configured", async () => {
+  loginCapabilitiesMock.mockResolvedValue({ oauth_providers: ["feishu"], enterprise_oidc: false, team_feishu: true });
+  teamFeishuStartMock.mockResolvedValue({ redirect_url: "/feishu-team-provider" });
+  window.history.replaceState({}, "", "/login/?next=/team/");
+  render(<LoginPage />);
+  const button = await screen.findByRole("button", { name: "login.oauth_feishu" });
+  fireEvent.click(button);
+  await waitFor(() => expect(teamFeishuStartMock).toHaveBeenCalledExactlyOnceWith("/team/"));
+  expect(oauthMock).not.toHaveBeenCalled();
+});
+
+it("keeps legacy invitations on the existing Feishu login route in the Feishu browser", async () => {
+  const agent = vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Lark/7.0");
+  try {
+    loginCapabilitiesMock.mockResolvedValue({ oauth_providers: ["feishu"], enterprise_oidc: false, team_feishu: true });
+    oauthMock.mockResolvedValue({ redirect_url: "/invitation-provider" });
+    const next = "/invite?token=example&accept=1";
+    window.history.replaceState({}, "", `/login/?next=${encodeURIComponent(next)}`);
+    render(<LoginPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "login.oauth_feishu" }));
+    await waitFor(() => expect(oauthMock).toHaveBeenCalledExactlyOnceWith("feishu", next));
+    expect(teamFeishuStartMock).not.toHaveBeenCalled();
+  } finally {
+    agent.mockRestore();
+  }
+});
+
+it.each(["Lark/7.0", "Feishu/7.0"])("starts team Feishu authorization once in an embedded %s browser", async (userAgent) => {
+  const agent = vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(userAgent);
+  try {
+    loginCapabilitiesMock.mockResolvedValue({ oauth_providers: [], enterprise_oidc: false, team_feishu: true });
+    teamFeishuStartMock.mockRejectedValue(new AuthApiError(409, "generic", "feishu_login_unavailable", "unavailable"));
+    render(<LoginPage />);
+    expect((await screen.findByTestId("auth-error-message")).textContent).toBe("error.feishu_login_unavailable");
+    expect(teamFeishuStartMock).toHaveBeenCalledExactlyOnceWith("/");
+    expect(new URLSearchParams(window.location.search).get("feishu_auto")).toBe("off");
+  } finally {
+    agent.mockRestore();
+  }
+});
+
+it("shows callback guidance instead of automatically retrying after an email mismatch", async () => {
+  const agent = vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Lark/7.0");
+  try {
+    loginCapabilitiesMock.mockResolvedValue({ oauth_providers: [], enterprise_oidc: false, team_feishu: true });
+    window.history.replaceState({}, "", "/login/?feishu_auto=off&oauth_error=feishu_login_email_unmatched&oauth_provider=feishu");
+    render(<LoginPage />);
+    expect((await screen.findByTestId("auth-error-message")).textContent).toBe("error.feishu_login_email_unmatched");
+    expect(teamFeishuStartMock).not.toHaveBeenCalled();
+  } finally {
+    agent.mockRestore();
+  }
 });
 
 

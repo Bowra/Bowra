@@ -282,14 +282,13 @@ describe("批 1-d：request_body_overrides 的落库门（tech-design-batch1d §
 
 describe("批 1-d：副驾只在 add 模式提供（tech-design-batch1d §1-6）", () => {
   it("edit 模式不渲染——否则 runtime_key 与自己撞名，repair 轮会把用户的 provider 改名", () => {
-    expect(shouldOfferProviderCopilot(true, true, { mode: "edit" })).toBe(false);
+    expect(shouldOfferProviderCopilot(true, { mode: "edit" })).toBe(false);
   });
 
-  it("只在 add 模式、功能开启且团队已配置模型时提供", () => {
-    expect(shouldOfferProviderCopilot(true, true, { mode: "add" })).toBe(true);
-    expect(shouldOfferProviderCopilot(false, true, { mode: "add" })).toBe(false);
-    expect(shouldOfferProviderCopilot(true, false, { mode: "add" })).toBe(false);
-    expect(shouldOfferProviderCopilot(true, true, null)).toBe(false);
+  it("只在 add 模式且团队已配置模型时提供", () => {
+    expect(shouldOfferProviderCopilot(true, { mode: "add" })).toBe(true);
+    expect(shouldOfferProviderCopilot(false, { mode: "add" })).toBe(false);
+    expect(shouldOfferProviderCopilot(true, null)).toBe(false);
   });
 });
 

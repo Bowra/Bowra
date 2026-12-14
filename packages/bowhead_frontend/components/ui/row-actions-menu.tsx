@@ -11,6 +11,8 @@ import { MenuFloating, useMenu, useMenuItem, withConfirmEllipsis } from "@/compo
 export interface RowAction {
   id: string;
   label: string;
+  /** Start a new group unless this is the first action. Danger actions are grouped automatically. */
+  separateBefore?: boolean;
   /**
    * Execute on selection. With `href` it runs on the link click (e.g. client navigation that calls
    * `preventDefault()` for plain clicks), leaving modified clicks / new tabs to the native link.
@@ -112,8 +114,11 @@ export function RowActionsMenu({
             onKeyDown: stopPropagation,
           })}
         >
-          {regular.map((action) => (
-            <RowActionItem key={action.id} action={action} pendingReason={pending ? t("busy_reason") : undefined} />
+          {regular.map((action, index) => (
+            <Fragment key={action.id}>
+              {index > 0 && action.separateBefore && <div role="separator" className="ui-row-menu-sep" />}
+              <RowActionItem action={action} pendingReason={pending ? t("busy_reason") : undefined} />
+            </Fragment>
           ))}
           {regular.length && danger.length ? <div role="separator" className="ui-row-menu-sep" /> : null}
           {danger.map((action) => (

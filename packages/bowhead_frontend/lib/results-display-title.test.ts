@@ -16,4 +16,14 @@ describe("resultDisplayTitle", () => {
     expect(resultDisplayTitle({ object_type: "report", title: "华东 Q3 下滑归因" }, "Code and runs")).toBe("华东 Q3 下滑归因");
     expect(resultDisplayTitle({ object_type: "artifact", title: "sales.xlsx" }, "Code and runs")).toBe("sales.xlsx");
   });
+
+  it.each([
+    ["en-US", "Report"],
+    ["zh-CN", "报告"],
+  ])("names a report without a heading or title in %s", (_locale, reportTitle) => {
+    const untitled = { object_type: "report" as const, title: "Report", title_is_default: true };
+    expect(resultDisplayTitle(untitled, "Code and runs", reportTitle)).toBe(reportTitle);
+    // A report whose own title happens to match the placeholder keeps it.
+    expect(resultDisplayTitle({ ...untitled, title_is_default: false }, "Code and runs", reportTitle)).toBe("Report");
+  });
 });

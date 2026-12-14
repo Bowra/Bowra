@@ -45,3 +45,29 @@ export function withoutMemoryIds(text: string | null | undefined): string | null
   const cleaned = text.replace(MEMORY_ID, "").replace(EMPTY_BRACKETS, "").replace(/[ \t]{2,}/g, " ").trim();
   return cleaned || null;
 }
+
+export interface MemoryCandidateReasonLike {
+  reason?: string | null;
+  display_reason?: string | null;
+  /** `nl_intent`: found in the user's own message; `reason_confidence` (0–1) comes with it. */
+  reason_code?: string | null;
+  reason_confidence?: number | null;
+}
+
+/**
+ * The line under a memory suggestion explaining where it came from. A reason the server sends as a code is worded in
+ * the UI language; a written reason is shown without memory ids.
+ */
+export function useCandidateReason(): (candidate: MemoryCandidateReasonLike) => string | null {
+  const t = useTranslations("memory_card");
+  return useCallback(
+    (candidate: MemoryCandidateReasonLike) => {
+      if (candidate.reason_code === "nl_intent") {
+        const confidence = typeof candidate.reason_confidence === "number" ? candidate.reason_confidence : null;
+        return confidence === null ? t("reason_nl_intent") : t("reason_nl_intent_confidence", { confidence });
+      }
+      return withoutMemoryIds(candidate.display_reason ?? candidate.reason);
+    },
+    [t],
+  );
+}

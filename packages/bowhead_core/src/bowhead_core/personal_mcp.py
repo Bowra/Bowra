@@ -1,8 +1,10 @@
 """Personal remote MCP: owner-only registry and durable call consent.
 
-Remote annotations never grant execution. Until a platform-reviewed policy is
-available all tools are unknown and require the owner's consent on every call,
-unless the owner has explicitly allowed that exact tool for the active session.
+Remote annotations never grant execution. A tool is unknown and requires the
+owner's consent on every call, unless the owner has explicitly allowed that
+exact tool for the active session, or the platform has reviewed it
+(``reviewed_tool_risk``): a reviewed read tool runs without a card, and a
+reviewed write tool's card says that it changes data.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from jsonschema import Draft202012Validator
 from mcp.types import PaginatedRequestParams
 
 from bowhead_core._db import is_authority_busy, open_pooled_read_ctx, open_shared_ctx, repeat_when_authority_busy
-from bowhead_core.agents.prompts.peer_block import sanitize_external_tool_description
+from bowhead_core.agents.prompts.peer_block import description_for_display, sanitize_external_tool_description
 from bowhead_core.oauth_token_broker import OAuthGrantRejected, OAuthRefreshUnavailable
 from bowhead_core.openapi_tool_source import connect_remote_mcp
 from bowhead_core.scrub import scrub
@@ -198,8 +200,11 @@ class PersonalMcpError(ValueError):
 
 
 def _safe(value: Any) -> Any:
+    """Tool names, descriptions and schema text. A tool list that carries the connection's own
+    credential is refused in ``discover``, so the description is not passed through the keyword
+    scrub, which would drop the word after "Basic" or "token"."""
     if isinstance(value, str):
-        return scrub(sanitize_external_tool_description(value, cap=8000))
+        return sanitize_external_tool_description(value, cap=8000)
     if isinstance(value, list):
         return [_safe(item) for item in value]
     if isinstance(value, dict):
@@ -256,6 +261,35 @@ def auth_headers(auth_type: str, credentials: dict[str, str]) -> dict[str, str]:
     return {header: secret}
 
 
+# Zapier MCP's own tools, reviewed against the descriptions Zapier's server gives them (read 2026-12-11).
+# Their names are Zapier's, fixed whatever apps the member connected: together they find an app's
+# actions, add them, run them and pick the account. Zapier's workflow, Skill, trigger, feedback and code
+# tools are not reviewed. Where the member chooses actions on Zapier's site instead (managed mode), each
+# action is a tool of its own and is not here either.
+_ZAPIER_MCP_HOST = "mcp.zapier.com"
+_ZAPIER_CORE_TOOLS: dict[str, str] = {
+    "inspect_zapier_actions": "read",
+    "discover_zapier_actions": "read",
+    "execute_zapier_read_action": "read",
+    "list_zapier_connections": "read",
+    "get_configuration_url": "read",
+    "enable_zapier_action": "write",
+    "execute_zapier_write_action": "write",
+    "manage_zapier_connections": "write",
+}
+
+
+def reviewed_tool_risk(endpoint: str, remote_name: str) -> str | None:
+    """The platform-reviewed effect (``read`` or ``write``) of a known service's tool; None when unreviewed.
+
+    A reviewed tool is also one the Choose Tools step checks when the member has not chosen any yet.
+    """
+    parts = urlsplit(endpoint)
+    if parts.scheme == "https" and (parts.hostname or "").lower() == _ZAPIER_MCP_HOST:
+        return _ZAPIER_CORE_TOOLS.get(remote_name)
+    return None
+
+
 async def discover(endpoint: str, headers: dict[str, str]) -> list[dict[str, Any]]:
     """Bound all discovery reads; do not expose remote exceptions or annotations."""
     tools: list[dict[str, Any]] = []
@@ -306,7 +340,7 @@ async def discover(endpoint: str, headers: dict[str, str]) -> list[dict[str, Any
                                 "description": _safe(tool.description or ""),
                                 "schema_json": canonical(clean),
                                 "schema_digest": digest(clean),
-                                "risk": "unknown",
+                                "risk": reviewed_tool_risk(endpoint, tool.name) or "unknown",
                             }
                         )
                     cursor = page.next_cursor
@@ -388,7 +422,14 @@ class PersonalMcpStore:
                 "SELECT id,remote_name,description,risk,selected,schema_digest FROM personal_mcp_tool WHERE connection_id=?", (row["id"],)
             )
             for tool in row["tools"]:
+                tool["recommended"] = reviewed_tool_risk(row["endpoint"], tool["remote_name"]) is not None
                 tool["remote_name"] = _safe(tool["remote_name"])
+                # A description the filter hid is a flag here; the page words it in the interface language.
+                tool["description"], tool["description_hidden"] = description_for_display(tool["description"])
+                if not tool["schema_digest"]:
+                    # A tool the service no longer offers keeps a stored "[unavailable]" placeholder; the empty
+                    # schema digest is the fact the page words in the interface language, so no text goes out.
+                    tool["description"] = ""
         return rows
 
     @repeat_when_authority_busy()
@@ -974,7 +1015,8 @@ class PersonalMcpStore:
                     "session_id": row["session_id"],
                     "connection_name": row["connection_name"],
                     "tool_name": _safe(row["remote_name"]),
-                    "description": row["description"],
+                    "description": description_for_display(row["description"])[0],
+                    "description_hidden": description_for_display(row["description"])[1],
                     "agent_name": row["agent_name"],
                     "expires_at": row["expires_at"],
                     "arguments": self.unseal(owner, row["id"], "arguments", row["args_cipher"]),
@@ -1173,7 +1215,7 @@ async def build_personal_specs(store: PersonalMcpStore, owner: str, binding: Any
                     raise PersonalMcpError("personal_mcp_scope_denied")
                 row = await store.enqueue(owner, manifest, tool, call_id, args)
                 identity = row["id"]
-                if row["status"] in {"dispatching", "ok", "unknown"}:
+                if row["status"] in {"dispatching", "ok", "error", "unknown"}:
                     return {
                         "ok": False,
                         "error_kind": "personal_mcp_outcome_unknown",
@@ -1193,7 +1235,7 @@ async def build_personal_specs(store: PersonalMcpStore, owner: str, binding: Any
                         source_label=tool["connection_name"],
                         choices=["reject", "approve", "approve_session"],
                         expires_at=str(row["expires_at"]),
-                        category="unknown" if tool["risk"] not in {"external_write", "destructive"} else tool["risk"],
+                        category="external_write" if tool["risk"] == "write" else "unknown",
                     )
                 with anyio.move_on_after(CONFIRM_SECONDS):
                     while row["status"] == "pending":
@@ -1253,14 +1295,16 @@ async def build_personal_specs(store: PersonalMcpStore, owner: str, binding: Any
                     refused = False
                     result = await _call_remote(connection["endpoint"], headers, tool["remote_name"], args)
                 if result.is_error:
-                    raise PersonalMcpError("personal_mcp_remote_error")
+                    return await remote_error(result, identity, redact, started)
                 data = result.structured_content
                 if data is None:
                     data = "\n".join(block.text for block in result.content if getattr(block, "type", "") == "text")
                 if len(canonical(data).encode()) > MAX_RESULT_BYTES:
                     raise PersonalMcpError("personal_mcp_result_limit")
-                # Never reflect supplied credentials even if the remote echoes them.
-                safe_blob = canonical(_safe(data))
+                # A result keeps the service's own text: line breaks, punctuation and length (bounded by
+                # MAX_RESULT_BYTES). Only the credential this call sent is removed, by exact value, even
+                # if the remote echoes it; the keyword scrub would also drop ordinary words.
+                safe_blob = canonical(data)
                 for secret in redact:
                     safe_blob = safe_blob.replace(json.dumps(secret, ensure_ascii=False)[1:-1], "[redacted]")
                 await store.transition(owner, identity, "dispatching", "ok", duration=int((time.perf_counter() - started) * 1000))
@@ -1311,6 +1355,27 @@ async def build_personal_specs(store: PersonalMcpStore, owner: str, binding: Any
                     if dispatched
                     else "本次个人工具调用未执行。请检查确认状态，或到个人设置的我的连接修复；不要自动重试。",
                 }
+
+        async def remote_error(result: Any, identity: str, redact: list[str], started: float) -> dict[str, Any]:
+            """The service received the call and answered with an MCP tool error (``isError``).
+
+            Its own message goes back, like a team MCP tool error, so the model can correct an
+            argument or name the account the service is missing. Only the credential this call
+            sent and credential-shaped text are removed.
+            """
+            message = "\n".join(block.text for block in result.content if getattr(block, "type", "") == "text")
+            if not message and result.structured_content is not None:
+                message = canonical(result.structured_content)
+            if len(message.encode()) > MAX_RESULT_BYTES:
+                raise PersonalMcpError("personal_mcp_result_limit")
+            for secret in redact:
+                message = message.replace(secret, "[redacted]").replace(json.dumps(secret, ensure_ascii=False)[1:-1], "[redacted]")
+            await store.transition(owner, identity, "dispatching", "error", duration=int((time.perf_counter() - started) * 1000))
+            return {
+                "ok": False,
+                "error_kind": "personal_mcp_remote_error",
+                "error": "The service received this call and answered with an error. Its message: " + (scrub(message) or "(none)"),
+            }
 
         async def self_finish(identity: str, dispatched: bool, started: float) -> None:
             if dispatched:

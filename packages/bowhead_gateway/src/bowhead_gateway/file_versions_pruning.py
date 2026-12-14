@@ -5,7 +5,7 @@ candidates and rechecks every protection inside its write transaction; KB refere
 in another database (``kb_files``), so they are checked here. Pruning fails closed: without
 the KB store, or when the KB lookup fails, nothing is pruned. It soft-deletes only, and the
 nightly purge removes pruned rows after 30 days. A file waits while a Turn of its session is
-running or paused.
+running, still finishing, or paused.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ async def versions_dropped_by_next_save(app: Any, artifact_id: str) -> list[int]
 
 
 #: A version is usually written inside a Turn of its session, so its file waits until no Turn of
-#: that session is running or paused; after this long the nightly run prunes it instead.
+#: that session is running, still finishing, or paused; after this long the nightly run prunes it instead.
 _DEFER_POLL_SECONDS = 30.0
 _DEFER_MAX_WAIT_SECONDS = 3600.0
 
@@ -69,8 +69,9 @@ def schedule_file_version_prune(app: Any, lineage_root: str) -> None:
 
     A Turn lists the session's files when it starts and checks them again when it publishes
     its history; pruning a listed version under a running or paused Turn fails that Turn
-    (116 dogfood N12), so the prune waits for the session to settle. The store rechecks the
-    same condition inside its write transaction.
+    (116 dogfood N12), so the prune waits for the session to settle. A Turn's status reads
+    completed before its worker has published that history, so the wait lasts until the worker
+    has finished too. The store rechecks the same condition inside its write transaction.
     """
     pending = getattr(app.state, "_file_version_prune_pending", None)
     if pending is None:

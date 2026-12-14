@@ -9,7 +9,7 @@ import logging
 import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from uuid import uuid4
 
 import anyio
@@ -29,10 +29,11 @@ from bowhead_gateway.datarc_context import DatarcTurnContext, recovered_datarc_s
 from bowhead_gateway.feishu import attachments, renderer
 from bowhead_gateway.feishu.client import FeishuAPIError, FeishuClient
 from bowhead_gateway.feishu.config import requires_verified_account_email
+from bowhead_gateway.feishu.connections import RESULT_OPEN
 from bowhead_gateway.im.blocks import Caveat, ReportLifecycleLine, SourceLinkageLine, SourcesBlock, format_source_lines, resolve_markers
 from bowhead_gateway.im.clear_session import ClearCheckpoint, ClearTarget, clear_im_session
 from bowhead_gateway.im.copy_locale import resolve_channel_copy_locale
-from bowhead_gateway.im.error_messages import im_error_message, im_interface_message
+from bowhead_gateway.im.error_messages import im_clarification_heading, im_error_message, im_interface_message, normalize_im_locale
 from bowhead_gateway.im.result_title import generate_result_title
 from bowhead_gateway.im.turn_render import NeutralTurnState, apply_event, refresh_kb_citation_labels, refresh_report_lifecycle, render_blocks
 from bowhead_gateway.member_resolver import MemberNotFoundError
@@ -132,6 +133,18 @@ def card_operator_open_id(event: object) -> str:
     operator_id = operator.get("operator_id")
     nested_open_id = operator_id.get("open_id") if isinstance(operator_id, dict) else None
     return str(nested_open_id or operator.get("open_id") or "")
+
+
+def card_rendered_locale(body: dict[str, Any]) -> str:
+    """The language the clicked card was rendered in, which its buttons carry; English for a card without one.
+
+    Toasts that answer before or instead of ``handle_card_callback`` (often on the SDK thread) use the card's own
+    snapshot rather than a saved preference (language policy, "IM card and routine delivery copy").
+    """
+    event = body.get("event") if isinstance(body.get("event"), dict) else body
+    action = event.get("action") if isinstance(event.get("action"), dict) else {}
+    value = action.get("value") if isinstance(action.get("value"), dict) else {}
+    return normalize_im_locale(value.get("locale"))
 
 
 def parse_message_event(body: dict[str, Any], *, bot_open_id: str = "") -> FeishuInboundMessage | None:
@@ -568,7 +581,7 @@ class FeishuTurnBridge:
                 or not user_store
                 or not await user_store.user_has_active_team_membership(binding.bowhead_user_id, self.team_id)
             ):
-                return _toast("This action requires an active Feishu binding for this Team.", level="warning")
+                return _toast(im_interface_message("card_action_binding_required", locale), level="warning")
         action_name = str(value.get("bowhead_action") or "")
         if action_name == "workspace_select":
             if self.team_id and isinstance(action.get("option"), str):
@@ -1271,11 +1284,17 @@ class FeishuTurnBridge:
             renderer.apply_event_to_state(state, "lead.final.payload", final)
             if state.report_changed:
                 answer = with_report_pointer(answer, answer_locale)
-            result_url = self._full_result_url(str(turn.session_id), answer, state, has_report=state.report_changed)
+            result_url = self._result_applink(str(turn.id), has_report=state.report_changed) if link is not None else None
             answer_message_id = await self._deliver_completed_answer(
                 source_message_id,
                 renderer.answer_card(
-                    answer, title=title, artifacts=state.inline_artifacts, locale=locale, answer_locale=answer_locale, result_url=result_url
+                    answer,
+                    title=title,
+                    artifacts=state.inline_artifacts,
+                    locale=locale,
+                    answer_locale=answer_locale,
+                    result_url=result_url,
+                    has_report=state.report_changed,
                 ),
                 turn_id=str(turn.id),
                 tenant_key=tenant_key,
@@ -1316,11 +1335,9 @@ class FeishuTurnBridge:
         locale: str | None,
         result_url: str | None,
     ) -> str | None:
-        text = resolve_markers(plain_answer, locale=resolve_presentation_locale(locale))
+        text = resolve_markers(renderer.answer_text(plain_answer), locale=resolve_presentation_locale(locale))
         first_message_id = None
         if text and (len(text) > renderer.MAX_CARD_MARKDOWN_CHARS or renderer.card_request_bytes(card) > renderer.MAX_CARD_BODY_BYTES):
-            if result_url:
-                text += f"\n\n{im_interface_message('view_full_results', locale)}\n{result_url}"
             # The card's Markdown limit also keeps escaped text replies well within the message limit.
             limit = renderer.MAX_CARD_MARKDOWN_CHARS
             for start in range(0, len(text), limit):
@@ -1344,10 +1361,10 @@ class FeishuTurnBridge:
                     logger.info("feishu.card_entity_final_update_failed")
             elif await self._patch_card(card_message_id, card, tenant_key=tenant_key):
                 return first_message_id or card_message_id
-        if first_message_id:
+        if first_message_id and not result_url:
             return first_message_id
         resp = await self._reply_card(source_message_id, card, uuid=f"feishu_answer_{turn_id}", tenant_key=tenant_key)
-        return _response_message_id(resp)
+        return first_message_id or _response_message_id(resp)
 
     async def _result_title(self, link: FeishuTurnLink | None, answer: str, answer_locale: str, router: Router | None) -> str:
         if link is None:
@@ -1391,12 +1408,12 @@ class FeishuTurnBridge:
                 final = payload
         return final
 
-    def _full_result_url(self, session_id: str, answer: str, state: renderer.FeishuTurnCardState, *, has_report: bool) -> str | None:
+    def _result_applink(self, turn_id: str, *, has_report: bool) -> str | None:
         result_base = getattr(self.app_config_resolver, "public_base", None) if self.team_id else None
-        if not result_base or not (len(answer) > 1200 or has_report or state.inline_artifacts or "\n|" in answer):
+        if not result_base or not result_base.startswith("https://"):
             return None
-        suffix = "?report=1" if has_report else ""
-        return public_app_url_for_base(result_base, session_path(session_id) + suffix)
+        target = public_app_url_for_base(result_base, f"{RESULT_OPEN}?{urlencode({'turn': turn_id, 'report': int(has_report)})}")
+        return f"https://applink.feishu.cn/client/web_url/open?{urlencode({'mode': 'window', 'url': target}, quote_via=quote)}"
 
     async def _conversation_web_url(self, session_id: str, *, result_id: str | None = None, team_id: str | None = None) -> str | None:
         base = getattr(self.app_config_resolver, "public_base", None)
@@ -1454,7 +1471,7 @@ class FeishuTurnBridge:
             if not question and isinstance(questions, list) and len(questions) == 1 and isinstance(questions[0], dict):
                 question = questions[0].get("question")
             if not isinstance(question, str) or not question.strip():
-                question = payload.get("fallback_text")
+                question = payload.get("fallback_text") or im_clarification_heading(payload, locale)
             if isinstance(question, str):
                 prompt["question"] = question.strip()
         return renderer.clarification_card(prompt, allowed_open_id=sender_open_id, locale=locale, native_selector=bool(self.team_id), web_url=web_url)
@@ -1660,7 +1677,7 @@ class FeishuTurnBridge:
                     neutral,
                     locale=locale,
                 )
-                result_url = self._full_result_url(_link.session_id, answer, state, has_report=state.report_changed) if _link is not None else None
+                result_url = self._result_applink(turn_id, has_report=state.report_changed) if _link is not None else None
                 answer_card = renderer.answer_card(
                     answer,
                     title=title,
@@ -1673,6 +1690,7 @@ class FeishuTurnBridge:
                     sources_heading=sources_heading,
                     sources_lines=sources_lines,
                     result_url=result_url,
+                    has_report=state.report_changed,
                 )
                 entity_sequence += 2
                 plain_answer = ""

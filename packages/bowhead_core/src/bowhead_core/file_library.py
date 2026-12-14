@@ -39,6 +39,10 @@ def enabled() -> bool:
     return os.getenv("FEATURE_FILE_LIBRARY", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def results_library_enabled() -> bool:
+    return enabled() and os.getenv("FEATURE_MY_RESULTS", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def recover_until(stamp: str | None) -> str | None:
     deleted = _parse_iso_utc(stamp or "")
     return (deleted + timedelta(days=TRASH_DAYS)).isoformat() if deleted else None
@@ -59,7 +63,7 @@ class UnverifiableDeliveryHistory(ValueError):
     """A saved delivery cannot be interpreted by this reader."""
 
 
-async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: bool = False) -> list[Delivery]:
+async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: bool = False, session_id: str | None = None) -> list[Delivery]:
     """Read only authoritative file cards, native presentations and promoted document outputs."""
     result: list[Delivery] = []
     owner_events = """FROM sessions s JOIN turns t ON t.session_id=s.id
@@ -67,6 +71,9 @@ async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: boo
         JOIN turn_events e{index} ON e.turn_id=t.id WHERE s.user_id=? AND t.status='completed'"""
     if not for_retention:
         owner_events += " AND s.deleted_at IS NULL"
+    params = (owner, session_id) if session_id else (owner,)
+    if session_id:
+        owner_events += " AND s.id=?"
     source = owner_events.format(index="")
     # Without table statistics SQLite reads receipts through the plain turn index and parses every
     # Tool result of every Turn (about 1 s for 4,500 Turns on 116). The partial index holds only receipts.
@@ -76,7 +83,7 @@ async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: boo
         SELECT x.seq FROM turn_events x WHERE x.turn_id=t.id AND x.event_type='lead.final.payload'
         AND {answer_generation_sql("x")}
         ORDER BY x.seq DESC LIMIT 1)"""
-    async with db.execute(select + source + finals, (owner,)) as cur:
+    async with db.execute(select + source + finals, params) as cur:
         async for sid, ws, title, stamp, raw, _, _, _ in cur:
             # Persisted event clocks can end in a #N uniqueness suffix.
             delivered_at = stamp.split("#", 1)[0]
@@ -96,7 +103,7 @@ async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: boo
                 if isinstance(aid, str) and aid.startswith("art_"):
                     result.append(Delivery(aid, root if isinstance(root, str) else "", sid, ws, title, delivered_at))
     async with db.execute(
-        select + receipts + f" AND (e.generation IS NULL OR e.generation={TURN_GENERATION}) AND " + PRESENTATION_EVENT_SQL, (owner,)
+        select + receipts + f" AND (e.generation IS NULL OR e.generation={TURN_GENERATION}) AND " + PRESENTATION_EVENT_SQL, params
     ) as cur:
         async for sid, ws, title, stamp, raw, turn, generation, team in cur:
             data = json.loads(raw)
@@ -132,8 +139,9 @@ async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: boo
         AND a.kind='deliverable' AND a.status='ready' AND json_valid(e.draft_json)
         AND (f.name=COALESCE(json_extract(e.draft_json,'$.descriptor.source_name'),'candidate.pptx')
         OR (f.name='candidate.pdf' AND (json_extract(e.draft_json,'$.descriptor') IS NULL
-        OR EXISTS(SELECT 1 FROM json_each(e.draft_json,'$.descriptor.published_outputs') WHERE value='pdf'))))""",
-        (owner,),
+        OR EXISTS(SELECT 1 FROM json_each(e.draft_json,'$.descriptor.published_outputs') WHERE value='pdf'))))"""
+        + (" AND s.id=?" if session_id else ""),
+        params,
     ) as cur:
         async for aid, sid, ws, title, stamp in cur:
             result.append(Delivery(aid, "", sid, ws, title, stamp))

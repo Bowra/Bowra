@@ -30,7 +30,7 @@ def test_flags_failed_blocked_pending_not_done_or_skipped() -> None:
         _s("compute", "pending"),  # never ran → flag
         _s("compliance-analyst", "skipped"),  # user excluded (track A) → NOT a gap
     ]
-    caveats = _plan_report_gap_caveats(steps)
+    caveats = _plan_report_gap_caveats(steps, lang="zh-CN")
     assert len(caveats) == 3, caveats
     joined = " ".join(caveats)
     # the exact prod incident: business-analyst timed out → must be flagged with the reason
@@ -44,7 +44,7 @@ def test_flags_failed_blocked_pending_not_done_or_skipped() -> None:
 
 def test_all_done_no_caveats() -> None:
     steps = [_s("financial-analyst", "done"), _s("business-analyst", "done")]
-    assert _plan_report_gap_caveats(steps) == []
+    assert _plan_report_gap_caveats(steps, lang="zh-CN") == []
 
 
 # ── 2026-07 planning-ux-reliability: partial-report fallback + categorized copy ──
@@ -72,7 +72,7 @@ def test_fallback_payload_from_done_experts() -> None:
         _sp("business-analyst", "done", {"title": "销量结构", "exec_summary": "长尾占比 38%", "kpis": [{"label": "SKU", "value": "1.2k"}]}),
         _sp("financial-analyst", "failed", None, "Timeout"),
     ]
-    p = _plan_fallback_report_payload(steps)
+    p = _plan_fallback_report_payload(steps, lang="zh-CN")
     assert p is not None
     # Batch 2-c (decision #6.6, 2026-08-24): title **no longer uses plan_title**.
     # plans.title truncates first 80 user characters; 32 of 41 production multileg reports
@@ -88,14 +88,14 @@ def test_fallback_payload_from_done_experts() -> None:
 
 def test_fallback_payload_none_when_nothing_done() -> None:
     steps = [_sp("business-analyst", "failed", None, "Timeout"), _sp("compute", "pending")]
-    assert _plan_fallback_report_payload(steps) is None
+    assert _plan_fallback_report_payload(steps, lang="zh-CN") is None
 
 
 def test_fallback_payload_ignores_bad_json() -> None:
     steps = [
         SimpleNamespace(agent_name="compute", status="done", error_kind=None, objective="o", payload_json="{not json"),
     ]
-    assert _plan_fallback_report_payload(steps) is None
+    assert _plan_fallback_report_payload(steps, lang="zh-CN") is None
 
 
 def test_done_step_verify_unmet_flows_to_caveats() -> None:
@@ -109,7 +109,7 @@ def test_done_step_verify_unmet_flows_to_caveats() -> None:
         SimpleNamespace(agent_name="kb-analyst", status="done", error_kind=None, verify_json=vj_pass),
         SimpleNamespace(agent_name="financial-analyst", status="done", error_kind=None, verify_json=None),
     ]
-    out = _plan_report_gap_caveats(steps)
+    out = _plan_report_gap_caveats(steps, lang="zh-CN")
     assert len(out) == 1
     assert "compute" in out[0] and "含季度数字" in out[0]
 
@@ -165,7 +165,7 @@ def test_fallback_payload_takes_no_cover_kpis_from_several_steps() -> None:
         _sp("compute", "done", {"title": "竞品对标", "exec_summary": "竞品面", "kpis": [{"label": "永辉营收", "value": "133.67亿"}]}),
         _sp("consultant", "done", {"title": "尽调结论", "exec_summary": "结论面", "kpis": [{"label": "估值基准", "value": "290.7亿"}]}),
     ]
-    p = _plan_fallback_report_payload(steps)
+    p = _plan_fallback_report_payload(steps, lang="zh-CN")
     assert p is not None
     assert p["title"].startswith("尽调结论"), p["title"]
     assert p["kpis"] == []
@@ -180,7 +180,7 @@ def test_fallback_payload_still_renders_when_only_kpis_and_no_summary() -> None:
     「出部分报告」变成**不出报告** —— 比原 bug 严重得多。
     """
     steps = [_sp("compute", "done", {"kpis": [{"label": "SKU", "value": "1.2k"}]})]
-    p = _plan_fallback_report_payload(steps)
+    p = _plan_fallback_report_payload(steps, lang="zh-CN")
     assert p is not None, "有 KPI 就必须出报告，不许因为没有 exec_summary 直接返 None"
     assert [k["label"] for k in p["kpis"]] == ["SKU"], p["kpis"]
 
@@ -205,7 +205,7 @@ def test_fallback_payload_never_falls_back_to_the_users_own_words() -> None:
 
     # ② Without any leg title, only "计划执行报告", never original user wording.
     steps = [_sp("compute", "done", {"kpis": [{"label": "SKU", "value": "1.2k"}]})]
-    p = _plan_fallback_report_payload(steps)
+    p = _plan_fallback_report_payload(steps, lang="zh-CN")
     assert p is not None
     assert p["title"].startswith("计划执行报告"), p["title"]
 
@@ -217,8 +217,8 @@ def test_retired_writer_step_is_neither_a_gap_nor_a_chapter(writer_status: str) 
         _sp("business-analyst", "done", {"title": "销量结构", "exec_summary": "长尾占比 38%"}),
         _sp("canvas-writer", writer_status, {"title": "综述", "exec_summary": "writer 当年的综述"}, "unknown_agent"),
     ]
-    assert _plan_report_gap_caveats(steps) == []
-    p = _plan_fallback_report_payload(steps)
+    assert _plan_report_gap_caveats(steps, lang="zh-CN") == []
+    p = _plan_fallback_report_payload(steps, lang="zh-CN")
     assert p is not None
     assert "writer 当年的综述" not in json.dumps(p, ensure_ascii=False)
     assert [i["title"] for i in p["insights"]] == ["销量结构"]
@@ -234,7 +234,33 @@ def test_a_done_step_that_kept_partial_work_is_a_gap() -> None:
         payload_json=json.dumps({"fallback_markdown": "x", "partial_completion": {"stop_reason": "no_progress", "remaining": "BOTTOM10 图表未画出"}}),
     )
     whole = SimpleNamespace(agent_name="compute", status="done", error_kind=None, payload_json=json.dumps({"fallback_markdown": "y"}))
-    caveats = _plan_report_gap_caveats([partial, whole])
+    caveats = _plan_report_gap_caveats([partial, whole], lang="zh-CN")
     assert len(caveats) == 1, caveats
     assert "business-analyst" in caveats[0] and "只完成了一部分" in caveats[0] and "BOTTOM10 图表未画出" in caveats[0]
     assert "连续几步没有产生新结果" in caveats[0]
+
+
+def test_gap_caveats_and_fallback_title_follow_the_report_language() -> None:
+    """An English report states its gaps and default title in English; the Chinese report keeps Chinese."""
+    import json as _json
+
+    partial = SimpleNamespace(
+        agent_name="business-analyst",
+        status="done",
+        error_kind=None,
+        payload_json=_json.dumps({"fallback_markdown": "x", "partial_completion": {"stop_reason": "no_progress", "remaining": "BOTTOM10 chart"}}),
+    )
+    steps = [partial, _s("compute", "failed", "Timeout"), _s("kb-analyst", "pending")]
+    en = _plan_report_gap_caveats(steps, lang="en-US")
+    joined = "\n".join(en)
+    assert "The “business-analyst” step finished only in part (several steps in a row produced no new results); not done: BOTTOM10 chart." in joined
+    assert "The “compute” step failed (Timeout), so this report does not include its analysis." in joined
+    assert "The “kb-analyst” step did not run, so this report does not include its analysis." in joined
+    assert not any("\u4e00" <= ch <= "\u9fff" for ch in joined)
+    zh = "\n".join(_plan_report_gap_caveats(steps, lang="zh-CN"))
+    assert "「compute」这步执行失败（Timeout），本报告未包含其分析结果。" in zh
+    assert "「kb-analyst」这步未执行" in zh
+
+    only_kpis = [_sp("compute", "done", {"kpis": [{"label": "SKU", "value": "1.2k"}]})]
+    assert _plan_fallback_report_payload(only_kpis, lang="en-US")["title"] == "Plan report"
+    assert _plan_fallback_report_payload(only_kpis, lang="zh-CN")["title"] == "计划执行报告"

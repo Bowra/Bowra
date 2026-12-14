@@ -116,11 +116,7 @@ describe("工具", () => {
 });
 
 describe("系统内置智能体与团队流程", () => {
-  it("卡片发丝线外框；徽标为胶囊；底栏分隔为发丝线；计数改普通字", () => {
-    expect(on(".ai-sa-card")).toMatchObject({ border: "0", "border-radius": "var(--r-4)" });
-    expect(on(".ai-sa-chip")).toMatchObject({ height: "20px", "border-radius": "999px", "font-family": "var(--font-control)" });
-    expect(on(".ai-sa-foot")).toMatchObject({ "border-top": "0", "box-shadow": "inset 0 var(--hairline) 0 var(--c-separator)" });
-    expect(on(".ai-count")).toMatchObject({ "font-family": "var(--font-control)", color: "var(--c-ink-3)" });
+  it("workflow cards needing approval get a warning hairline ring", () => {
     expect(on(".ai-wf-card.is-approval")).toMatchObject({ border: "0", "box-shadow": "0 0 0 1px color-mix(in srgb, var(--c-warn) 45%, transparent)" });
   });
 

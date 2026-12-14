@@ -136,10 +136,10 @@ _CHROME["es-ES"] = {
     "caveats_heading": "**Limitaciones de los datos / notas**",
     "canvas_pointer": "El informe completo está en el lienzo.",
     "no_report_this_turn": "No se generó ningún informe en el lienzo durante esta intervención.",
-    "turn_empty_hint": "No se generó contenido que mostrar en esta intervención. Describe los datos que quieres ver o formula una pregunta más concreta, por ejemplo indicando el período o la dimensión.",
+    "turn_empty_hint": "No se generó contenido que mostrar en esta intervención. Describa los datos que desea ver o formule una pregunta más concreta, por ejemplo indicando el período o la dimensión.",
     "data_system_one": "1 sistema de datos",
     "provenance_heading": "**Notas sobre la fiabilidad de los datos**",
-    "revise_incomplete_line": "Después de esta revisión, los siguientes valores siguen siendo los anteriores. Compruébalos: {values} (en: {kinds})",
+    "revise_incomplete_line": "Después de esta revisión, los siguientes valores siguen siendo los anteriores. Compruébelos: {values} (en: {kinds})",
     "section_alias_kpi_row": "la franja de indicadores clave",
     "section_alias_recommendations": "las recomendaciones",
     "section_alias_narrative": "el cuerpo del texto",
@@ -178,7 +178,7 @@ for _locale, _message in {
     "zh-CN": "未能确认全部要求都已完成。使用结果前，请核对回答中说明的限制和执行步骤。",
     "de-DE": "Nicht alle Anforderungen konnten als erledigt bestätigt werden. Prüfen Sie vor der Verwendung die in der Antwort genannten Einschränkungen und die Ausführungsschritte.",
     "fr-FR": "Toutes les demandes n'ont pas pu être confirmées comme terminées. Avant d'utiliser le résultat, vérifiez les limites indiquées dans la réponse et les étapes d'exécution.",
-    "es-ES": "No se pudo confirmar que todas las solicitudes se hayan completado. Antes de utilizar el resultado, comprueba las limitaciones indicadas en la respuesta y los pasos de ejecución.",
+    "es-ES": "No se pudo confirmar que todas las solicitudes se hayan completado. Antes de utilizar el resultado, compruebe las limitaciones indicadas en la respuesta y los pasos de ejecución.",
 }.items():
     _CHROME[_locale]["delivery_unverified"] = _message
 # Regression check N1: an incomplete delivery whose review names its gaps says what is missing instead of the generic notice.
@@ -196,7 +196,7 @@ for _locale, _message in {
     "zh-CN": "未能确认以下要求已完成：{gaps}。使用结果前，请核对回答中说明的限制和执行步骤。",
     "de-DE": "Diese Anforderungen konnten nicht als erledigt bestätigt werden: {gaps}. Prüfen Sie vor der Verwendung die in der Antwort genannten Einschränkungen und die Ausführungsschritte.",
     "fr-FR": "Ces demandes n'ont pas pu être confirmées comme terminées : {gaps}. Avant d'utiliser le résultat, vérifiez les limites indiquées dans la réponse et les étapes d'exécution.",
-    "es-ES": "No se pudo confirmar que se hayan completado estas solicitudes: {gaps}. Antes de utilizar el resultado, comprueba las limitaciones indicadas en la respuesta y los pasos de ejecución.",
+    "es-ES": "No se pudo confirmar que se hayan completado estas solicitudes: {gaps}. Antes de utilizar el resultado, compruebe las limitaciones indicadas en la respuesta y los pasos de ejecución.",
 }.items():
     _CHROME[_locale]["delivery_unconfirmed_gaps"] = _message
 
@@ -229,6 +229,334 @@ for _locale, _done, _partial in (
     _CHROME[_locale]["plan_done_partial"] = _partial
 
 
+# Server-written answer, report and Results copy (english-run-audit S5). Each key exists in every locale with the
+# same placeholders. `code_inputs_header` is a Python comment line persisted with a run's code (interface language);
+# the rest follow the answer language like the keys above.
+_S5_COPY: dict[str, dict[str, str]] = {
+    "code_inputs_header": {
+        "en-US": "# Input data (injected by the sandbox through INPUTS):",
+        "zh-CN": "# 输入数据 (由沙箱通过 INPUTS 注入):",
+        "de-DE": "# Eingabedaten (von der Sandbox über INPUTS bereitgestellt):",
+        "fr-FR": "# Données d’entrée (fournies par le bac à sable via INPUTS) :",
+        "es-ES": "# Datos de entrada (proporcionados por el entorno aislado mediante INPUTS):",
+    },
+    "plan_done_succeeded": {
+        "en-US": "The plan finished. Steps completed: {n}.",
+        "zh-CN": "计划执行完成：{n} 步成功。",
+        "de-DE": "Der Plan ist abgeschlossen. Erfolgreiche Schritte: {n}.",
+        "fr-FR": "Le plan est terminé. Étapes réussies : {n}.",
+        "es-ES": "El plan terminó. Pasos completados: {n}.",
+    },
+    "plan_done_prior_report": {
+        "en-US": "The plan finished. Steps completed: {n}. The report was produced earlier, and this run added nothing new. {pointer}",
+        "zh-CN": "计划执行完成：{n} 步成功。报告已在先前生成，本轮没有新增内容。{pointer}",
+        "de-DE": "Der Plan ist abgeschlossen. Erfolgreiche Schritte: {n}. Der Bericht wurde bereits zuvor erstellt; dieser Durchlauf hat nichts Neues hinzugefügt. {pointer}",
+        "fr-FR": "Le plan est terminé. Étapes réussies : {n}. Le rapport a été créé précédemment ; cette exécution n’a rien ajouté. {pointer}",
+        "es-ES": "El plan terminó. Pasos completados: {n}. El informe se generó anteriormente y esta ejecución no añadió nada nuevo. {pointer}",
+    },
+    "plan_report_not_generated": {
+        "en-US": "The plan finished, but the report content could not be produced (steps completed: {n}). You can retry from the plan card.",
+        "zh-CN": "计划执行完成，但报告内容未能生成（{n} 步成功）。可在计划卡重试。",
+        "de-DE": "Der Plan ist abgeschlossen, aber der Berichtsinhalt konnte nicht erstellt werden (erfolgreiche Schritte: {n}). Sie können es über die Plankarte erneut versuchen.",
+        "fr-FR": "Le plan est terminé, mais le contenu du rapport n’a pas pu être créé (étapes réussies : {n}). Vous pouvez réessayer depuis la carte du plan.",
+        "es-ES": "El plan terminó, pero no se pudo generar el contenido del informe (pasos completados: {n}). Puede volver a intentarlo desde la tarjeta del plan.",
+    },
+    # {pointer} is the canonical `canvas_pointer` when part of the report was rendered, else empty.
+    "plan_blocked_pick_workspace": {
+        "en-US": "The plan is partly blocked: choose a Datarc workspace above, and the remaining steps will run again automatically. {pointer}",
+        "zh-CN": "计划部分受阻：请在上方选择北极九章工作区，选择后将自动重新执行剩余步骤。{pointer}",
+        "de-DE": "Der Plan ist teilweise blockiert: Wählen Sie oben einen Datarc-Arbeitsbereich aus. Danach werden die verbleibenden Schritte automatisch erneut ausgeführt. {pointer}",
+        "fr-FR": "Le plan est partiellement bloqué : choisissez un espace de travail Datarc ci-dessus. Les étapes restantes seront ensuite relancées automatiquement. {pointer}",
+        "es-ES": "El plan está bloqueado en parte: elija un espacio de trabajo de Datarc arriba y los pasos restantes se volverán a ejecutar automáticamente. {pointer}",
+    },
+    "plan_cancelled": {
+        "en-US": "The plan was cancelled.",
+        "zh-CN": "计划已取消。",
+        "de-DE": "Der Plan wurde abgebrochen.",
+        "fr-FR": "Le plan a été annulé.",
+        "es-ES": "El plan se canceló.",
+    },
+    "plan_report_title": {
+        "en-US": "Plan report",
+        "zh-CN": "计划执行报告",
+        "de-DE": "Planbericht",
+        "fr-FR": "Rapport du plan",
+        "es-ES": "Informe del plan",
+    },
+    # Why a plan step stopped with only part of its work (`partial_completion.stop_reason`).
+    "plan_stop_step_limit": {
+        "en-US": "the step limit for one task was reached",
+        "zh-CN": "达到了单个任务步数上限",
+        "de-DE": "das Schrittlimit für eine Aufgabe wurde erreicht",
+        "fr-FR": "la limite d’étapes d’une tâche a été atteinte",
+        "es-ES": "se alcanzó el límite de pasos de una tarea",
+    },
+    "plan_stop_time_limit": {
+        "en-US": "the turn duration limit was reached",
+        "zh-CN": "达到了单轮时长上限",
+        "de-DE": "die Höchstdauer einer Runde wurde erreicht",
+        "fr-FR": "la durée maximale d’un tour a été atteinte",
+        "es-ES": "se alcanzó la duración máxima del turno",
+    },
+    "plan_stop_tool_call_limit": {
+        "en-US": "the tool call limit per turn was reached",
+        "zh-CN": "达到了每轮工具调用上限",
+        "de-DE": "das Limit für Tool-Aufrufe pro Runde wurde erreicht",
+        "fr-FR": "la limite d’appels d’outils par tour a été atteinte",
+        "es-ES": "se alcanzó el límite de llamadas a herramientas por turno",
+    },
+    "plan_stop_model_call_limit": {
+        "en-US": "the model call limit per turn was reached",
+        "zh-CN": "达到了每轮模型调用上限",
+        "de-DE": "das Limit für Modellaufrufe pro Runde wurde erreicht",
+        "fr-FR": "la limite d’appels au modèle par tour a été atteinte",
+        "es-ES": "se alcanzó el límite de llamadas al modelo por turno",
+    },
+    "plan_stop_no_progress": {
+        "en-US": "several steps in a row produced no new results",
+        "zh-CN": "连续几步没有产生新结果",
+        "de-DE": "mehrere Schritte nacheinander haben keine neuen Ergebnisse geliefert",
+        "fr-FR": "plusieurs étapes successives n’ont produit aucun nouveau résultat",
+        "es-ES": "varios pasos seguidos no produjeron resultados nuevos",
+    },
+    "plan_stop_budget": {
+        "en-US": "the available credits ran out",
+        "zh-CN": "可用额度已用完",
+        "de-DE": "das verfügbare Guthaben war aufgebraucht",
+        "fr-FR": "les crédits disponibles étaient épuisés",
+        "es-ES": "se agotaron los créditos disponibles",
+    },
+    "plan_stop_agent_stalled": {
+        "en-US": "local execution stalled",
+        "zh-CN": "本地执行停滞",
+        "de-DE": "die lokale Ausführung kam zum Stillstand",
+        "fr-FR": "l’exécution locale s’est bloquée",
+        "es-ES": "la ejecución local se detuvo",
+    },
+    "plan_stop_default": {
+        "en-US": "a run limit was reached",
+        "zh-CN": "达到了运行上限",
+        "de-DE": "ein Ausführungslimit wurde erreicht",
+        "fr-FR": "une limite d’exécution a été atteinte",
+        "es-ES": "se alcanzó un límite de ejecución",
+    },
+    # Plan report gap caveats (lead_orchestrator._plan_report_gap_caveats); {agent} is the step's Agent name.
+    "plan_gap_partial": {
+        "en-US": "The “{agent}” step finished only in part ({reason}){remaining}. This report includes only the part it completed.",
+        "zh-CN": "「{agent}」这步只完成了一部分（{reason}）{remaining}。本报告只包含它已完成的部分。",
+        "de-DE": "Der Schritt „{agent}“ wurde nur teilweise abgeschlossen ({reason}){remaining}. Dieser Bericht enthält nur den abgeschlossenen Teil.",
+        "fr-FR": "L’étape « {agent} » n’a été réalisée qu’en partie ({reason}){remaining}. Ce rapport ne contient que la partie réalisée.",
+        "es-ES": "El paso «{agent}» solo se completó en parte ({reason}){remaining}. Este informe solo incluye la parte completada.",
+    },
+    "plan_gap_remaining": {
+        "en-US": "; not done: {left}",
+        "zh-CN": "，未完成：{left}",
+        "de-DE": "; nicht erledigt: {left}",
+        "fr-FR": " ; non réalisé : {left}",
+        "es-ES": "; sin completar: {left}",
+    },
+    "plan_gap_unmet": {
+        "en-US": "The “{agent}” step’s output did not fully meet its acceptance criteria (not met: {unmet}); related content may be incomplete.",
+        "zh-CN": "「{agent}」这步产出未完全达到验收标准（未满足：{unmet}），相关内容可能不完整。",
+        "de-DE": "Das Ergebnis des Schritts „{agent}“ erfüllt die Abnahmekriterien nicht vollständig (nicht erfüllt: {unmet}); zugehörige Inhalte sind möglicherweise unvollständig.",
+        "fr-FR": "Le résultat de l’étape « {agent} » ne satisfait pas entièrement ses critères d’acceptation (non satisfaits : {unmet}) ; le contenu associé peut être incomplet.",
+        "es-ES": "El resultado del paso «{agent}» no cumple del todo sus criterios de aceptación (sin cumplir: {unmet}); el contenido relacionado puede estar incompleto.",
+    },
+    "plan_gap_degraded": {
+        "en-US": "The “{agent}” step ran without input from “{upstream}”, an earlier step that did not succeed; related content may be incomplete.",
+        "zh-CN": "「{agent}」这步执行时缺少上游「{upstream}」的输入（该上游未成功），相关内容可能不完整。",
+        "de-DE": "Dem Schritt „{agent}“ fehlte die Eingabe aus „{upstream}“, einem vorherigen Schritt, der nicht erfolgreich war; zugehörige Inhalte sind möglicherweise unvollständig.",
+        "fr-FR": "L’étape « {agent} » s’est exécutée sans l’entrée de « {upstream} », une étape précédente qui n’a pas réussi ; le contenu associé peut être incomplet.",
+        "es-ES": "El paso «{agent}» se ejecutó sin la entrada de «{upstream}», un paso anterior que no se completó correctamente; el contenido relacionado puede estar incompleto.",
+    },
+    "plan_gap_missing": {
+        "en-US": "The “{agent}” step {status}{error}, so this report does not include its analysis.",
+        "zh-CN": "「{agent}」这步{status}{error}，本报告未包含其分析结果。",
+        "de-DE": "Der Schritt „{agent}“ {status}{error}, daher enthält dieser Bericht seine Analyse nicht.",
+        "fr-FR": "L’étape « {agent} » {status}{error} ; ce rapport n’inclut donc pas son analyse.",
+        "es-ES": "El paso «{agent}» {status}{error}, por lo que este informe no incluye su análisis.",
+    },
+    "plan_gap_status_failed": {
+        "en-US": "failed",
+        "zh-CN": "执行失败",
+        "de-DE": "ist fehlgeschlagen",
+        "fr-FR": "a échoué",
+        "es-ES": "falló",
+    },
+    "plan_gap_status_blocked": {
+        "en-US": "was blocked",
+        "zh-CN": "受阻",
+        "de-DE": "wurde blockiert",
+        "fr-FR": "a été bloquée",
+        "es-ES": "quedó bloqueado",
+    },
+    "plan_gap_status_pending": {
+        "en-US": "did not run",
+        "zh-CN": "未执行",
+        "de-DE": "wurde nicht ausgeführt",
+        "fr-FR": "n’a pas été exécutée",
+        "es-ES": "no se ejecutó",
+    },
+    "plan_gap_status_unfinished": {
+        "en-US": "did not finish",
+        "zh-CN": "未完成",
+        "de-DE": "wurde nicht abgeschlossen",
+        "fr-FR": "n’a pas été terminée",
+        "es-ES": "no terminó",
+    },
+    "list_sep": {
+        "en-US": ", ",
+        "zh-CN": "、",
+        "de-DE": ", ",
+        "fr-FR": ", ",
+        "es-ES": ", ",
+    },
+    # A helper that failed without fallback text in a merged report (lead_orchestrator._aggregate_subagent_payloads).
+    "subtask_failed_caveat": {
+        "en-US": "The “{label}” subtask failed; its part is not included in this report.",
+        "zh-CN": "「{label}」子任务执行失败，其负责的部分未纳入本报告。",
+        "de-DE": "Die Teilaufgabe „{label}“ ist fehlgeschlagen; ihr Teil ist in diesem Bericht nicht enthalten.",
+        "fr-FR": "La sous-tâche « {label} » a échoué ; sa partie n’est pas incluse dans ce rapport.",
+        "es-ES": "La subtarea «{label}» falló; su parte no se incluye en este informe.",
+    },
+    "subtask_failed_caveat_unnamed": {
+        "en-US": "A subtask failed; its part is not included in this report.",
+        "zh-CN": "有一个子任务执行失败，其负责的部分未纳入本报告。",
+        "de-DE": "Eine Teilaufgabe ist fehlgeschlagen; ihr Teil ist in diesem Bericht nicht enthalten.",
+        "fr-FR": "Une sous-tâche a échoué ; sa partie n’est pas incluse dans ce rapport.",
+        "es-ES": "Una subtarea falló; su parte no se incluye en este informe.",
+    },
+    # The answer when a helper stopped with an error envelope that carried no message.
+    "peer_bail_no_details": {
+        "en-US": "No details were provided.",
+        "zh-CN": "未提供详情。",
+        "de-DE": "Es wurden keine Details angegeben.",
+        "fr-FR": "Aucun détail n’a été fourni.",
+        "es-ES": "No se proporcionaron detalles.",
+    },
+    # Report composer fallbacks (canvas_composer.py).
+    "chart_title_default": {
+        "en-US": "Data chart",
+        "zh-CN": "数据图表",
+        "de-DE": "Datendiagramm",
+        "fr-FR": "Graphique de données",
+        "es-ES": "Gráfico de datos",
+    },
+    "design_title_default": {
+        "en-US": "Editable design",
+        "zh-CN": "可编辑设计稿",
+        "de-DE": "Bearbeitbares Design",
+        "fr-FR": "Design modifiable",
+        "es-ES": "Diseño editable",
+    },
+    "query_caption_default": {
+        "en-US": "Query",
+        "zh-CN": "查询",
+        "de-DE": "Abfrage",
+        "fr-FR": "Requête",
+        "es-ES": "Consulta",
+    },
+    "key_findings_heading": {
+        "en-US": "**Key findings**",
+        "zh-CN": "**关键发现**",
+        "de-DE": "**Wichtigste Erkenntnisse**",
+        "fr-FR": "**Principaux constats**",
+        "es-ES": "**Hallazgos clave**",
+    },
+    "charts_generated_intro": {
+        "en-US": "This analysis produced these charts ({n}):",
+        "zh-CN": "本次分析生成了 {n} 张图表：",
+        "de-DE": "Diese Analyse hat folgende Diagramme erstellt ({n}):",
+        "fr-FR": "Cette analyse a produit ces graphiques ({n}) :",
+        "es-ES": "Este análisis generó estos gráficos ({n}):",
+    },
+    "data_query_results_title": {
+        "en-US": "Data query results",
+        "zh-CN": "数据查询结果",
+        "de-DE": "Ergebnisse der Datenabfrage",
+        "fr-FR": "Résultats de la requête de données",
+        "es-ES": "Resultados de la consulta de datos",
+    },
+    # Helper return handling (subagent_return_tool.py).
+    "ledger_unaligned_caveat": {
+        "en-US": "⚠ Some figures could not be matched to the calculation ledger; rely on the source data.",
+        "zh-CN": "⚠ 部分数字未能与计算台账对齐，请以原始数据为准。",
+        "de-DE": "⚠ Einige Zahlen ließen sich nicht mit dem Berechnungsprotokoll abgleichen; maßgeblich sind die Ausgangsdaten.",
+        "fr-FR": "⚠ Certains chiffres n’ont pas pu être rapprochés du registre de calcul ; référez-vous aux données d’origine.",
+        "es-ES": "⚠ Algunas cifras no se pudieron cotejar con el registro de cálculo; tome como referencia los datos de origen.",
+    },
+    "bail_fallback_narrative": {
+        "en-US": "I wrote a text conclusion from the data I found. If you need more precise figures, tell me which metric, time range or dimension you want to see, and I will query the data again.",
+        "zh-CN": "我已经基于查到的数据整理了一段文字结论。如果需要更精确的数字，请告诉我具体想看的指标、时间范围或维度，我重新拉一次。",
+        "de-DE": "Ich habe aus den gefundenen Daten eine Schlussfolgerung in Textform erstellt. Wenn Sie genauere Zahlen benötigen, nennen Sie mir die gewünschte Kennzahl, den Zeitraum oder die Dimension, und ich frage die Daten erneut ab.",
+        "fr-FR": "J’ai rédigé une conclusion à partir des données trouvées. Si vous avez besoin de chiffres plus précis, indiquez-moi l’indicateur, la période ou la dimension souhaités, et j’interrogerai à nouveau les données.",
+        "es-ES": "He redactado una conclusión a partir de los datos encontrados. Si necesita cifras más precisas, indíqueme qué métrica, período o dimensión desea ver y volveré a consultar los datos.",
+    },
+    # A product-written question-card heading (clarification_tool.CLARIFICATION_HEADINGS) written into the
+    # answer as prose when the card cannot be stored; the card itself is worded by each display surface.
+    "clarification_heading_multi_default": {
+        "en-US": "A few things to confirm before I start:",
+        "zh-CN": "开始前确认几件事：",
+        "de-DE": "Vor dem Start ein paar Punkte bestätigen:",
+        "fr-FR": "Quelques points à confirmer avant de commencer :",
+        "es-ES": "Algunas cosas que confirmar antes de empezar:",
+    },
+    "clarification_heading_rephrase": {
+        "en-US": "I didn’t understand your question. Could you rephrase it?",
+        "zh-CN": "您的问题我没听明白，能换个问法吗？",
+        "de-DE": "Ich habe Ihre Frage nicht verstanden. Können Sie sie anders formulieren?",
+        "fr-FR": "Je n’ai pas compris votre question. Pouvez-vous la reformuler ?",
+        "es-ES": "No he entendido su pregunta. ¿Puede reformularla?",
+    },
+    "clarification_heading_datarc_workspace_select": {
+        "en-US": "Which Datarc workspace should this query use? You have access to {count}:",
+        "zh-CN": "你有 {count} 个可访问的北极九章工作区，这次查询用哪个？",
+        "de-DE": "Welchen Datarc-Arbeitsbereich soll diese Abfrage verwenden? Sie haben Zugriff auf {count}:",
+        "fr-FR": "Quel espace de travail Datarc cette requête doit-elle utiliser ? Vous avez accès à {count} :",
+        "es-ES": "¿Qué espacio de trabajo de Datarc debe usar esta consulta? Tiene acceso a {count}:",
+    },
+    "clarification_heading_datarc_workspace_match": {
+        "en-US": "Confirm which Datarc workspace “{query}” refers to:",
+        "zh-CN": "请确认「{query}」指的是哪个北极九章工作区：",
+        "de-DE": "Bestätigen Sie, welchen Datarc-Arbeitsbereich „{query}“ meint:",
+        "fr-FR": "Confirmez l’espace de travail Datarc désigné par « {query} » :",
+        "es-ES": "Confirme a qué espacio de trabajo de Datarc se refiere «{query}»:",
+    },
+    "clarification_heading_datarc_workspace_plan": {
+        "en-US": "Choose the Datarc workspace this plan should use. You have access to {count}:",
+        "zh-CN": "你有 {count} 个可访问的北极九章工作区，执行该计划前请先选择用哪个：",
+        "de-DE": "Wählen Sie den Datarc-Arbeitsbereich, den dieser Plan verwenden soll. Sie haben Zugriff auf {count}:",
+        "fr-FR": "Choisissez l’espace de travail Datarc que ce plan doit utiliser. Vous avez accès à {count} :",
+        "es-ES": "Elija el espacio de trabajo de Datarc que debe usar este plan. Tiene acceso a {count}:",
+    },
+    "clarification_heading_datarc_workspace_plan_running": {
+        "en-US": "The running plan needs a choice: choose the Datarc workspace it should use. You have access to {count}:",
+        "zh-CN": "计划执行中需要你选择：你有 {count} 个可访问的北极九章工作区，请选择这个计划用哪个：",
+        "de-DE": "Der laufende Plan braucht eine Auswahl: Wählen Sie den Datarc-Arbeitsbereich, den er verwenden soll. Sie haben Zugriff auf {count}:",
+        "fr-FR": "Le plan en cours a besoin d’un choix : choisissez l’espace de travail Datarc qu’il doit utiliser. Vous avez accès à {count} :",
+        "es-ES": "El plan en curso necesita una elección: elija el espacio de trabajo de Datarc que debe usar. Tiene acceso a {count}:",
+    },
+    # A Plan whose steps need Datarc data stops before running until a workspace is chosen.
+    "plan_needs_workspace_above": {
+        "en-US": "Choose a Datarc workspace before the plan runs (steps using BI data: {n}). Choose one above, and the plan continues automatically.",
+        "zh-CN": "执行前需要先选择北极九章工作区（{n} 步依赖 BI 数据）——请在上方选择，选择后计划会自动继续。",
+        "de-DE": "Wählen Sie vor der Ausführung einen Datarc-Arbeitsbereich (Schritte mit BI-Daten: {n}). Wählen Sie oben einen aus, danach läuft der Plan automatisch weiter.",
+        "fr-FR": "Choisissez un espace de travail Datarc avant l’exécution du plan (étapes utilisant des données BI : {n}). Choisissez-en un ci-dessus, puis le plan continue automatiquement.",
+        "es-ES": "Elija un espacio de trabajo de Datarc antes de ejecutar el plan (pasos que usan datos de BI: {n}). Elija uno arriba y el plan continuará automáticamente.",
+    },
+    "plan_needs_workspace_in_chat": {
+        "en-US": "Choose a Datarc workspace before the plan runs (steps using BI data: {n}). Choose a workspace in the conversation, then retry from the plan card.",
+        "zh-CN": "执行前需要先选择北极九章工作区（{n} 步依赖 BI 数据）。请在对话里选择工作区后，回到计划卡点重试。",
+        "de-DE": "Wählen Sie vor der Ausführung einen Datarc-Arbeitsbereich (Schritte mit BI-Daten: {n}). Wählen Sie im Gespräch einen Arbeitsbereich und versuchen Sie es dann über die Plankarte erneut.",
+        "fr-FR": "Choisissez un espace de travail Datarc avant l’exécution du plan (étapes utilisant des données BI : {n}). Choisissez un espace de travail dans la conversation, puis réessayez depuis la carte du plan.",
+        "es-ES": "Elija un espacio de trabajo de Datarc antes de ejecutar el plan (pasos que usan datos de BI: {n}). Elija un espacio de trabajo en la conversación y vuelva a intentarlo desde la tarjeta del plan.",
+    },
+}
+for _key, _by_locale in _S5_COPY.items():
+    for _locale, _message in _by_locale.items():
+        _CHROME[_locale][_key] = _message
+
+
 def delivery_gaps_notice(gaps: list[str], lang: str, *, unconfirmed: bool = False) -> str:
     """One sentence listing the unmet requirements, in the language ``chrome_text`` would use.
 
@@ -246,6 +574,11 @@ def delivery_gaps_notice(gaps: list[str], lang: str, *, unconfirmed: bool = Fals
 def supported_chrome_langs() -> tuple[str, ...]:
     """The locales report chrome is written in."""
     return tuple(_CHROME)
+
+
+def chrome_text_variants(key: str) -> tuple[str, ...]:
+    """Every locale's text for one placeholder-free key, so persisted copy in any language is recognized."""
+    return tuple(dict.fromkeys(table[key] for table in _CHROME.values()))
 
 
 def chrome_text(key: str, lang: str, **fmt: Any) -> str:

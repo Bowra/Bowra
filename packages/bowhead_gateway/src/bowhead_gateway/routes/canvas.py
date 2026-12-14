@@ -2504,6 +2504,7 @@ def _job_dto(job: Any, *, copy_contract_version: int | None = None) -> ExportJob
         filename=job.filename,
         size=job.size,
         error=job.error,
+        errorCode=job.error_code,
         createdAt=job.created_at,
         updatedAt=job.updated_at,
     )
@@ -2541,6 +2542,7 @@ def _job_v2_dto(job: Any, *, copy_contract_version: int | None = None) -> Export
         artifact_id=job.artifact_id,
         manifest_artifact_id=job.manifest_artifact_id,
         download_url=download_url,
+        error_code=job.error_code if job.status == "failed" else None,
         error=job.error,
         created_at=job.created_at,
         updated_at=job.updated_at,

@@ -12,7 +12,7 @@
  * `正在… / 第 N 步 / 已重试 / 接手自 X` are all rendered by component i18n.
  *
  * ⚠ Reuse vocabularies rather than creating another (design §4 explicitly prohibits a second vocabulary):
- *   - Human-readable step names → `tool-catalog.ts`
+ *   - Human-readable step names → `step-name.ts::stepDisplayName` (over `tool-catalog.ts`)
  *   - Agent identity → `agent-meta.ts` (`peerNames[subagentId]` is authoritative)
  *   - Whether a failure can self-heal → `self-healing.ts`
  */
@@ -24,131 +24,9 @@ import { deriveTerminalStatus } from "./agent-grouping";
 import type { StepStatus } from "./block-primitives";
 import { LEAD_BRAND_NAME, agentDisplayName } from "./agent-meta";
 import { isRecoverableStepFailure } from "./self-healing";
-import { getCurrentLocale } from "@/lib/locale";
-import { TOOL_CATALOG_KEYS, getToolMeta, writingDisplayKey } from "./tool-catalog";
+import { INTERNAL_TOKENS, rejectInternal, stepDisplayName, stripInternal } from "./step-name";
+import { TOOL_CATALOG_KEYS, getToolMeta } from "./tool-catalog";
 import type { StepView } from "./types";
-
-/**
- * Main-surface forbidden tokens (PRD A5). A match **discards the whole string**, without partial redaction; a truncated
- * `artifact_id=art_5…` is worse than nothing, unreadable without explaining what was cut.
- *
- * ★ These strings were **observed directly** in running-state output on 116 v1.0.89:
- *   `读取 pinned dataset "2025年客流量_94753e7.csv" (artifact_id=art_5…`
- *   `运行: python_sandbox`
- * They come from backend `header_zh` and `input_preview` (the latter passes the first 60 characters unchanged through
- * `prettifyStepLabel`'s string branch, so not being raw JSON does not make it human-readable).
- *
- * ⚠ Deliberately **exclude** `schema`: `查 schema · 27 测度 + 8 维度` is a valid Chinese heading;
- * PRD prohibits raw English schema errors, rather than the word itself. Including it would cause false positives.
- */
-const INTERNAL_TOKENS: readonly RegExp[] = [
-  /artifact_id/i,
-  /\bart_[0-9a-f]{4,}/i,
-  /pinned\s+dataset/i,
-  /python_sandbox/i,
-  /\bpayload\b/i,
-  /exit_code/i,
-  /soft_refuse/i,
-  /subagent_return/i,
-  // ★ Backend `_TOOL_HEADER_ZH` labels `subagent_return` as `子 agent 交付`,
-  //   jargon of the same family as `派子 agent` (PRD A5 requires human-readable main-surface copy).
-  //   📏 On 116 v1.1.10, `正在子 agent 交付` remained from ms 119401 until the band unmounted.
-  //   ⚠ **Do not copy the spawn-row skip policy**: active `subagent_return`
-  //     means the peer really is delivering; skipping real activity turns an actual wait into an empty gap.
-  //     Only the wording is wrong. Filtering that heading lets `humanLabel` naturally fall back to
-  //     the **existing** `tool-catalog` copy `整理结果 / Collect results` (via i18n).
-  //   ★ Another specified-but-unimplemented case: human-readable catalog copy existed but backend headings shadowed it.
-  /子\s*agent\s*交付/,
-  // The same heading after the 2026-09-20 rename (tool_aliases `subagent_return.display_zh`): the band read
-  // "正在智能体完成" on an observed deployment. Only the bare heading; "智能体完成（3 次工具 / …）" is a summary and stays.
-  /^\s*智能体完成\s*$/,
-  /\bprofile\s*[:=]/i,
-];
-
-/**
- * Internal-string filter: forbidden tokens or raw-JSON-looking values always return an empty string.
- * Rendering interprets empty as hiding this cell, just like absent backend data.
- *
- * ⚠ **No discard-if-identifier-shaped heuristic here**, deliberately.
- * The prior `/^[a-z][a-z0-9]*([_.][a-z0-9]+)+$/i` also discarded
- * **valid filenames / table names** like `sales_2025.csv` and `fact_orders`,
- * precisely what users most want to see on this row.
- * Prevent `正在web_search` through another path: main copy **prefers human-readable tool-catalog labels**,
- * leaving unrecognized tools empty for rendering's `处理中` fallback (PRD P0-2's exact copy);
- * see `humanLabel`. The blacklist filters internal strings, not shapes.
- */
-export function stripInternal(raw: string | null | undefined): string {
-  return rejectInternal(stripToolSlugSuffix((raw ?? "").trim()));
-}
-
-/** The token and raw-JSON checks of `stripInternal`, without removing a trailing parenthesized identifier. */
-function rejectInternal(s: string): string {
-  if (!s) return "";
-  if (s.startsWith("{") || s.startsWith("[")) return "";
-  for (const re of INTERNAL_TOKENS) {
-    if (re.test(s)) return "";
-  }
-  return s;
-}
-
-/**
- * Remove trailing (tool name) from headings.
- *
- * ★ Final review caught this batch's costliest issue: backend `_tool_header_zh`
- * (`bowhead_core/subagent.py:5154`'s `_TOOL_HEADER_ZH`) **embeds slugs in headings**:
- *   `"bi_query"  → "查询数据 (bi_query)"`
- *   `"bi_schema" → "查 schema (bi_schema)"`
- *   `"kb_search" → "搜知识库 (kb_search)"`
- *   `"python_sandbox" → "跑代码 (Python)"`
- * These are the product's most common steps. None match the forbidden-token blacklist, so the current row renders
- * `正在查询数据 (bi_query)`, exactly the jargon PRD A5 removes.
- *
- * ⚠ **Every** authored fixture used clean `"查询数据"`, as did the spike,
- * hiding this from all-green local tests and visual self-review (`feedback_my_own_fixtures_are_the_happy_path`).
- *
- * Remove only parenthesized **pure ASCII identifiers**; retain Chinese annotations (`查询数据（2025年）`) unchanged.
- */
-function stripToolSlugSuffix(s: string): string {
-  return s.replace(/\s*[（(]\s*[A-Za-z][A-Za-z0-9_.+-]*\s*[)）]\s*$/, "").trim();
-}
-
-/**
- * This step's main-surface name. **Return empty if unrecognized**, never falling back to raw strings.
- *
- * Order: filtered backend Chinese heading → human-readable tool-catalog label → empty.
- *   · `header_zh` is most specific (e.g. `查 schema · 27 测度 + 8 维度`), so it takes priority;
- *     but it caused 116's internal-string leakage and must pass `stripInternal` first.
- *   · Catalog lookup accepts only **static entries**: `getToolMeta` synthesizes
- *     `{ name: op }` for `teammcp.<source>.<op>`; op is a raw slug (`list_issues`), jargon on the main surface.
- *     Team tools' human-readable copy should come from backend `header_zh` (see tool-catalog comments).
- */
-export function humanLabel(s: StepView, active: boolean): string {
-  // `准备中` write-code / write-query rows use writing entries for names (see `tool-catalog.ts::writingDisplayKey`),
-  // otherwise the English UI says "Run code" before execution begins.
-  const tool = writingDisplayKey(s.stepType, s.toolName) ?? s.toolName ?? "";
-  const isStaticTool = Boolean(tool) && TOOL_CATALOG_KEYS.has(tool);
-  const catalogLabel = (): string => {
-    const meta = isStaticTool ? getToolMeta(tool) : null;
-    if (!meta) return "";
-    return (active ? meta.activeName ?? meta.name : meta.name) || "";
-  };
-  // ★ **Catalog takes priority outside Chinese UI** (2026-08-17, prompted by user screenshots):
-  //   `header_zh` is inherently **Chinese** (backend `_TOOL_HEADER_ZH`), and formerly always overrode the catalog,
-  //   making the whole band Chinese in English UI: on 116 en-US, rows read `加图表` and `跑代码`,
-  //   while English catalog names for `add_chart` / `python_sandbox` had always existed.
-  //   User decision: **band text follows UI language**.
-  //   ⚠ Apply only to **static catalog entries**: `getToolMeta` synthesizes
-  //     `{ name: op }` for `teammcp.<source>.<op>` (raw slug, main-surface jargon); backend headings provide Team-tool copy.
-  //   ⚠ Explicitly accepted cost: English loses `header_zh` specificity
-  //     (`查 schema · 27 测度 + 8 维度`→`Read schema`). Prefer fewer details over mixed languages.
-  if (!getCurrentLocale().toLowerCase().startsWith("zh")) {
-    const fromCatalog = catalogLabel();
-    if (fromCatalog) return fromCatalog;
-  }
-  const header = stripInternal(s.headerZh);
-  if (header && header !== tool) return header;
-  return catalogLabel();
-}
 
 /**
  * Only two states.
@@ -272,7 +150,7 @@ export function rowOf(s: StepView): BandRow {
   const tone = toneOf(s);
   // Turn visibility FR1: a history row names what the step did, as the trace row does
   // ("运行代码 · 生成单文件交互式 HTML 看板", "读取附件 · sales.csv"); the row truncates with an ellipsis.
-  const name = humanLabel(s, tone === "active");
+  const name = stepDisplayName(s, tone === "active");
   const detail = stripInternal(s.label);
   return {
     key: s.stepId,
@@ -777,7 +655,7 @@ export function buildBandModel({
       // ⚠ Use the **non-active** name: rendering wraps current copy in `band_doing` (`正在{what}`),
       //   while catalog `activeName` already contains `正在` (e.g. `正在整理结果`); passing true renders
       //   `正在正在整理结果`.
-      what: intent ? `${humanLabel(cur, false)} · ${intent}` : humanLabel(cur, false),
+      what: intent ? `${stepDisplayName(cur, false)} · ${intent}` : stepDisplayName(cur, false),
       owner: ownerIdOf(cur, peerNames),
       waitingOnPeer: null,
       waitingOnPeerUnknown: false,

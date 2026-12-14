@@ -22,12 +22,12 @@ import { teamRoleForUser } from "@/lib/settings-navigation";
 import { listBuiltinSubagents, type BuiltinSubagent } from "@/lib/team-subagents-api";
 
 /**
- * Who configures built-in Agents: owners and team administrators with Agent authoring, the gate of the former Team
- * settings page. The override API checks the role again on every write.
+ * Who configures built-in Agents: owners and team administrators, the gate of the former Team settings page. The
+ * override API checks the role again on every write.
  */
-export function canManageBuiltinAgents(me: Pick<MeUser, "team_role" | "is_team_admin" | "capabilities"> | null | undefined): boolean {
+export function canManageBuiltinAgents(me: Pick<MeUser, "team_role" | "is_team_admin"> | null | undefined): boolean {
   const role = teamRoleForUser(me);
-  return (role === "owner" || role === "team_admin") && me?.capabilities?.subagent_creator === true;
+  return role === "owner" || role === "team_admin";
 }
 
 /**

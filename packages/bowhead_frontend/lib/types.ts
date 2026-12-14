@@ -894,6 +894,10 @@ export type ClarificationAnswer =
 export interface ThetaClarificationState {
   candidates: string[];
   fallbackText?: string | null;
+  /** A heading the product writes (lib/clarification-heading.ts): its code and parameters, worded in the
+   *  interface language. Absent on model-written headings and on events stored before the codes existed. */
+  fallbackKind?: string;
+  fallbackParams?: Record<string, string | number>;
   clarificationId: string;
   questions?: ThetaClarificationQuestion[];
   /** Backend decides whether this card supports multi-select (CH2 merges N≥2 / any multi_select question).
@@ -1092,6 +1096,9 @@ export interface ConfigDraftFieldMeta {
   origin: "generated" | "server";
   needs_confirm: boolean;
   note: string | null;
+  /** A server note's code and parameters, worded by the page; drafts saved earlier have only `note`. */
+  note_code?: string | null;
+  note_params?: Record<string, string | number> | null;
 }
 
 export interface ConfigDraftUpdatedPayload {

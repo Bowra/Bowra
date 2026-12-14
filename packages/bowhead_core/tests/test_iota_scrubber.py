@@ -12,6 +12,7 @@ from bowhead_core.scrubber import scrub, scrub_with_count
     [
         ("身份证号 110101199003078517 张三", "身份证"),
         ("电话 13912345678 联系", "手机号"),
+        ("请拨打 13912345678.", "手机号"),  # sentence-ending period
         ("邮箱 alice@example.com 注册", "邮箱"),
         ("API key sk-abcdefghijklmnop12345 leaked", "api_key"),
     ],
@@ -30,6 +31,8 @@ def test_positive_match(text: str, label: str) -> None:
         "no email here just text",  # no @ sign
         "sk- short",  # missing alphanumeric
         "1234567890",  # 10 digits, not 11
+        "营业额: 16534928991.197712 元",  # an amount with decimals, not a phone number
+        "min: -113084.13812345678 max: 1",  # the decimal part of a number
     ],
 )
 def test_negative_no_hit(text: str) -> None:

@@ -8,10 +8,13 @@ import pytest
 from bowhead_router.invocation import begin_physical_invocation, canonical_transport_bytes, canonical_transport_digest
 from bowhead_router.request_record import (
     RequestRecordEntry,
+    RequestRecordRef,
     note_request_change,
     request_change_scope,
+    request_purpose,
     set_request_recorder,
 )
+from bowhead_router.types import LLMRequest
 from bowhead_router.usage import usage_context
 
 BODY = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "temperature": 0.2}
@@ -41,10 +44,38 @@ async def test_each_send_records_the_exact_canonical_body_and_digest(recorded):
         await _send()
 
     assert len(recorded) == 2
+    assert recorded[0].record_id and recorded[0].record_id != recorded[1].record_id
     entry = recorded[0]
     assert entry.canonical_body == canonical_transport_bytes(BODY)
     assert entry.request_digest == canonical_transport_digest(BODY) == hashlib.sha256(entry.canonical_body).hexdigest()
     assert (entry.provider, entry.model, entry.mode, entry.usage.turn_id) == ("p", "m", "invoke", "t_1")
+
+
+async def test_send_ref_preserves_purpose_and_scope_without_a_billing_attempt(recorded):
+    async def send(agent_type: str, subagent: str | None, *, summary: bool = False) -> None:
+        request = LLMRequest(model="m", messages=[], invocation_agent_type=agent_type, invocation_subagent_id=subagent, summary_only=summary)
+        ref = RequestRecordRef()
+        attempt = await begin_physical_invocation(
+            provider="p", model="m", adapter_contract_key="openai_compatible/1", mode="invoke", request=BODY, input_request=request, record_ref=ref
+        )
+        assert attempt is None and not request.physical_receipt_recorded
+        assert ref.record_id and ref.record_id == recorded[-1].record_id
+
+    with _turn():
+        with request_purpose("coordination", call=("t_1", "sub", "coord")):
+            await send("lead", "sub")
+            await send("lead", "sub", summary=True)
+        with request_purpose("wrap_up"):
+            await send("lead", "sub")
+        await send("narrative", None)
+        await send("lead", "sub")
+    assert [(entry.purpose, entry.trace_call_id) for entry in recorded] == [
+        ("coordination", "coord"),
+        ("context_summary", None),
+        ("wrap_up", None),
+        ("narrative", None),
+        ("auxiliary", None),
+    ]
 
 
 async def test_calls_outside_a_turn_are_not_recorded(recorded):

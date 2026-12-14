@@ -133,6 +133,26 @@ async def test_display_reason_names_the_conflicting_memory_instead_of_its_id(app
 
 
 @pytest.mark.integration
+async def test_a_reason_found_in_the_users_words_is_sent_as_a_code_with_its_confidence(app_ctx) -> None:
+    """English run audit: 「AI 从对话中识别（置信度 0.85）」 reached English users; the page words the code instead."""
+    from bowhead_memory.candidates import nl_intent_reason
+
+    cs: MemoryCandidateStore = app_ctx.state.memory_candidate_store
+    uid = app_ctx.state.settings.dev_default_user
+    await cs.enqueue(user_id=uid, kind="preference", key="boss", value="My manager is Ms Zhang", reason=nl_intent_reason(0.85), source_turn_id="t1")
+
+    transport = httpx2.ASGITransport(app=app_ctx)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://gw") as client:
+        response = await client.get("/api/v1/memory/candidates")
+
+    item = response.json()["items"][0]
+    assert item["reason_code"] == "nl_intent" and item["reason_confidence"] == 0.85
+    assert item["reason"] is None and item["display_reason"] is None
+    # The source conversation is a fact (`availability`); its label is English API text, never shown by a page.
+    assert item["source_turn"] == {"availability": "unavailable", "label": "Source conversation unavailable", "source_open_token": None}
+
+
+@pytest.mark.integration
 async def test_display_reason_does_not_resurface_a_deleted_memory(app_ctx) -> None:
     """A trashed memory's text must not come back through a suggestion reason; the id is still never shown."""
     cs: MemoryCandidateStore = app_ctx.state.memory_candidate_store

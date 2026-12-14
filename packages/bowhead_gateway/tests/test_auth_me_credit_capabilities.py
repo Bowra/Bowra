@@ -361,6 +361,44 @@ async def test_auth_me_reports_the_owner_draft_trial_from_its_switch(app_ctx, mo
 
 
 @pytest.mark.parametrize("flag", [None, "0", "1"])
+async def test_auth_me_reports_the_home_timeline_from_its_switch(app_ctx, monkeypatch, flag) -> None:
+    if flag is None:
+        monkeypatch.delenv("FEATURE_HOME_TIMELINE", raising=False)
+    else:
+        monkeypatch.setenv("FEATURE_HOME_TIMELINE", flag)
+    app, store = app_ctx
+    await _seed_team_and_user(store)
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://gw") as client:
+        client.cookies.set("bowhead_jwt", _jwt("u_credit_admin"))
+        response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 200, response.text
+    assert response.json()["capabilities"]["home_timeline"] is (flag == "1")
+
+
+@pytest.mark.parametrize("flag", [None, "0", "1"])
+async def test_auth_me_reports_the_pin_only_while_feed_exists(app_ctx, tmp_path, monkeypatch, flag) -> None:
+    from bowhead_core.user_settings_store import UserSettingsStore
+
+    if flag is None:
+        monkeypatch.delenv("FEATURE_HOME_FEED", raising=False)
+    else:
+        monkeypatch.setenv("FEATURE_HOME_FEED", flag)
+    app, store = app_ctx
+    await _seed_team_and_user(store)
+    settings = UserSettingsStore(tmp_path / "settings.db")
+    await settings.init()
+    await settings.set("u_credit_admin", "home_landing_page", "feed")
+    app.state.user_settings_store = settings
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://gw") as client:
+        client.cookies.set("bowhead_jwt", _jwt("u_credit_admin"))
+        response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["capabilities"]["home_feed"] is (flag == "1")
+    assert body["home_landing"] == ({"page": "feed", "intro_dismissed": False} if flag == "1" else None)
+
+
+@pytest.mark.parametrize("flag", [None, "0", "1"])
 async def test_auth_me_reports_team_tool_confirmations_from_its_switch(app_ctx, monkeypatch, flag) -> None:
     if flag is None:
         monkeypatch.delenv("FEATURE_TEAM_TOOL_CONFIRMATION", raising=False)

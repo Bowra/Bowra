@@ -148,6 +148,13 @@ def test_coach_sees_body_available_names_and_findings_by_severity(env):
     assert "黄色提示（至少 1 条" in excerpts and "[f2] [frontmatter_gap] description  — 描述太短" in excerpts  # No path: do not render :None.
 
 
+def test_coach_is_told_the_readers_interface_language(env):
+    """English run audit: the user reads the coach's rationale as written, so the draft follows the interface language."""
+    env.client.cookies.set("NEXT_LOCALE", "zh-CN")
+    env.client.post(URL)
+    assert env.seen["ui_language"] == "zh-CN"
+
+
 def test_overridden_is_coachable_and_malformed_report_does_not_crash(env):
     r = env.client.post("/api/v1/feedback-coach/user-skills/sales-brief-live/draft")
     assert r.status_code == 200 and r.json()["base"]["import_status"] == "overridden"

@@ -124,7 +124,7 @@ describe("中文界面逐字不变", () => {
     expect(meta("skill_list_for_role")).toEqual(["列 skill", undefined]);
     expect(meta("subagent_return")).toEqual(["整理结果", "正在整理结果"]);
     expect(meta("memory_write")).toEqual(["记忆写入", undefined]);
-    expect(meta("teammcp.src_1.list_orders")).toEqual(["list_orders", undefined]);
+    expect(meta("teammcp.src_1.list_orders")).toEqual(["团队工具 · list_orders", undefined]);
   });
 
   it("调用参数与结果短句", () => {

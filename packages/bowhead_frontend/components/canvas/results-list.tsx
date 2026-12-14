@@ -446,7 +446,7 @@ export function ResultsList(props: Props) {
             <LucideGlyph icon={itemIcon(item)} size={16} aria-hidden="true" />
           </span>
           <span className={styles.text}>
-            <span className={styles.title}>{resultDisplayTitle(item, t("code"))}</span>
+            <span className={styles.title}>{resultDisplayTitle(item, t("code"), t("report"))}</span>
             <span className={styles.meta}>{itemMeta(item)}</span>
           </span>
           <span className={styles.tail}>
@@ -616,6 +616,9 @@ export function ResultsList(props: Props) {
           <Button size="sm" variant="ghost" onClick={onAcceptChanges}>{t("explorer_refresh")}</Button>
         </div>
       ) : null}
+      {projectionStatus?.delivery_evidence === "unavailable" && (
+        <Banner tone="warning">{t("delivery_unavailable")}</Banner>
+      )}
       {conditionsDiffer && completedView ? (
         <p className={styles.status} role="status">
           {t(loading ? "explorer_query_pending" : "explorer_query_failed", {

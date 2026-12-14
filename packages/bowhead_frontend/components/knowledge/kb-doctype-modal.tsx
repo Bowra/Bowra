@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/ui/state-block";
 import { kbFileError } from "@/lib/kb-file-error";
 import { bulkBindKbFilesDocType } from "@/lib/kb-api";
 import { type KbDocTypeDTO, listKnowledgeTables } from "@/lib/kb-knowledge-tables-api";
+import { useSeedText } from "@/lib/kb-seed-copy";
 
 import type { NotifyFn } from "@/lib/use-toast";
 
@@ -30,6 +31,7 @@ export function KbDocTypeModal({ fileIds, workspaceId, onClose, onApplied, toast
   const t = useTranslations("knowledge_base.doctype_modal");
   const tKb = useTranslations("knowledge_base");
   const tm = useTranslations("kbMatrix");
+  const seedText = useSeedText();
   const [docTypes, setDocTypes] = useState<KbDocTypeDTO[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null); // doc_type_id, "" = unbind
   const [busy, setBusy] = useState(false);
@@ -50,9 +52,10 @@ export function KbDocTypeModal({ fileIds, workspaceId, onClose, onApplied, toast
     try {
       const docTypeId = chosen === "" ? null : chosen;
       const res = await bulkBindKbFilesDocType(fileIds, docTypeId);
+      const chosenDt = docTypes?.find((d) => d.doc_type_id === chosen);
       const label = chosen === ""
         ? t("unbind_label")
-        : `「${docTypes?.find((d) => d.doc_type_id === chosen)?.name ?? "doc_type"}」`;
+        : t("table_label", { name: chosenDt ? seedText.name(chosenDt) : "doc_type" });
       if (res.failed > 0) {
         toast("error", t("toast.partial", { ok: res.succeeded, failed: res.failed }));
       } else if (chosen === "") {
@@ -107,7 +110,7 @@ export function KbDocTypeModal({ fileIds, workspaceId, onClose, onApplied, toast
               >
                 <span className="radio" />
                 <span>
-                  <span className="title">{d.name}</span>
+                  <span className="title">{seedText.name(d)}</span>
                   <span className="desc">
                     {d.cardinality === "many" ? t("cardinality_many") : t("cardinality_one")}
                   </span>

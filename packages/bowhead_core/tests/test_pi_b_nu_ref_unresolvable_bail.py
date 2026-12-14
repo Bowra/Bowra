@@ -305,7 +305,7 @@ async def test_b_bail_envelope_user_grade_prose(
     """r2 §B: fallback_markdown must NOT contain internal jargon like
     '(注：peer 引用了 N 个未确认 ID...)'. Plain, user-facing reframe only."""
     # Direct helper assertion
-    prose = _build_fallback_narrative()
+    prose = _build_fallback_narrative("zh-CN")
     forbidden = [
         "(注：peer",
         "未确认 ID",
@@ -319,6 +319,10 @@ async def test_b_bail_envelope_user_grade_prose(
         assert term not in prose, f"internal term leaked: {term!r}"
     # Positive: prose includes user-actionable phrasing
     assert "指标" in prose or "时间范围" in prose
+    # The prose is the answer, so it follows the answer language (English by default).
+    english = _build_fallback_narrative("en-US")
+    assert "metric, time range or dimension" in english
+    assert _build_fallback_narrative() == english
 
     # End-to-end: bail envelope synthesized by handler also user-grade
     reg = ToolRegistry()
@@ -447,7 +451,7 @@ def test_b_bail_surfaces_to_chat_via_aggregate() -> None:
     # CTO P1-1: chain skips empty title → narrative wins. User sees the prose,
     # not "(无法生成结构化报告)".
     assert text_for_chat == bail_narrative, text_for_chat
-    assert text_for_chat.startswith("我已经基于查到的数据"), text_for_chat
+    assert text_for_chat.startswith("I wrote a text conclusion"), text_for_chat
     # Negative: placeholder string must not surface
     assert "(无法生成结构化报告)" not in text_for_chat
 

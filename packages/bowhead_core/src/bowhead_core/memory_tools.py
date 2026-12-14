@@ -666,13 +666,16 @@ async def capture_nl_intent(
     kind = getattr(intent, "kind", "note")
     if kind not in _NL_INTENT_KINDS:
         kind = "note"
+    from bowhead_memory.candidates import nl_intent_reason
+
     try:
         cand, enqueue_outcome = await candidate_store.enqueue_if_new_with_outcome(
             user_id=user_id,
             kind=kind,
             key=content[:60],
             value=content,
-            reason=f"AI 从对话中识别（置信度 {conf:.2f}）",
+            # A code with the number; the interface words it (``nl_intent_confidence``).
+            reason=nl_intent_reason(conf),
             source_turn_id=turn_id,
         )
     except Exception as e:

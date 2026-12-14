@@ -1093,6 +1093,8 @@ async def test_responses_overrides_translate_chat_semantic_keys_and_store_protec
 async def test_responses_param_rejection_retry_erases_wire_name(monkeypatch) -> None:
     """R3-P1-3：400 结构化指认 max_output_tokens ⇒ 自愈重试的第二发不带该键（接线端到端）。"""
     from bowhead_router.outbound import reset_learned_for_test
+    from bowhead_router.request_record import RequestRecordEntry, set_request_recorder
+    from bowhead_router.usage import usage_context
 
     reset_learned_for_test()
     calls: list[dict] = []
@@ -1108,13 +1110,20 @@ async def test_responses_param_rejection_retry_erases_wire_name(monkeypatch) -> 
 
     respx.post(f"{BASE}/responses").side_effect = handler
     adapter = _adapter()
+    sends: list[RequestRecordEntry] = []
+    previous = set_request_recorder(sends.append)
     try:
-        resp = await adapter.invoke(LLMRequest(model="resp-model", messages=[Message(role="user", content="x")]))
+        with usage_context(team_id="team", user_id="user", workspace_id="space", turn_id="turn", reason="turn"):
+            resp = await adapter.invoke(LLMRequest(model="resp-model", messages=[Message(role="user", content="x")]))
     finally:
+        set_request_recorder(previous)
         await adapter.close()
         reset_learned_for_test()
     assert resp.content == "pong"
     assert len(calls) == 2
+    assert [json.loads(entry.canonical_body) for entry in sends] == calls
+    assert sends[0].record_id != sends[1].record_id and sends[0].request_digest != sends[1].request_digest
+    assert resp.diagnostics and resp.diagnostics.selected_request_id == sends[1].record_id
     assert "max_output_tokens" in calls[0]
     assert "max_output_tokens" not in calls[1]  # Erase the wire parameter name for the learned constraint.
 

@@ -123,15 +123,19 @@ def _relation_search_ids(
     return tuple(relation.artifact_id for relation in relations.relations if relation_alias_matches(relation.roles, query))
 
 
-def _report_title(canvas: Any, sections: list[Any]) -> str:
+def _report_title(canvas: Any, sections: list[Any]) -> tuple[str, bool]:
+    """The report's heading or title, and whether a placeholder stands in for a missing one.
+
+    English run audit: the placeholder used to be 「报告」 for every reader; pages now word it from the flag.
+    """
     for section in sections:
         if section.kind != "h1" or section.superseded:
             continue
         text = section.payload.get("text")
         if isinstance(text, str) and text.strip():
-            return text.strip()[:500]
-    title = str(canvas.title or "").strip()
-    return title[:500] or "报告"
+            return text.strip()[:500], False
+    title = str(canvas.title or "").strip()[:500]
+    return (title, False) if title else ("Report", True)
 
 
 async def _read_code_event_state(
@@ -224,9 +228,11 @@ async def _owner_projection(
     code_exists = bool(code_sections) or code_event_exists
     report = None
     if report_exists and canvas is not None:
+        report_title, report_title_is_default = _report_title(canvas, report_sections)
         report = project_report_result(
             canvas_id=canvas.id,
-            title=_report_title(canvas, report_sections),
+            title=report_title,
+            title_is_default=report_title_is_default,
             occurred_at=canvas.updated_at,
             editable=writable,
             query=query,
@@ -278,9 +284,11 @@ def _report_only_projection(
 ) -> _ResultsProjection:
     visible_sections = [section for section in sections if not section.hidden_for_chat_mode]
     report_sections = [section for section in visible_sections if section.kind not in {"sql_block", "code_block"}]
+    report_title, report_title_is_default = _report_title(canvas, report_sections)
     report = project_report_result(
         canvas_id=canvas.id,
-        title=_report_title(canvas, report_sections),
+        title=report_title,
+        title_is_default=report_title_is_default,
         occurred_at=canvas.updated_at,
         editable=False,
         query=query,
@@ -363,6 +371,7 @@ def _to_dto(item: ProjectedResult) -> ResultItemDTOV1:
         version=None,
         artifact_metadata=artifact_metadata,
         lineage=ResultLineageV1(number=item.lineage[0], count=item.lineage[1]) if item.lineage else None,
+        title_is_default=item.title_is_default,
     )
 
 
@@ -456,6 +465,7 @@ def _position_artifacts(
         projected = project_artifact_result(
             entry.artifact,
             query,
+            delivered=entry.delivered,
             writable=writable,
             report_only=report_only,
             relation_roles=report_relations.roles_for(entry.artifact.id),
@@ -631,6 +641,29 @@ async def _query_results(
         await artifact_store.results_presentation_high_water(session_id=scope.session_id)
     except PresentationContractUnsupported as exc:
         raise ResultsQueryError("results_artifact_contract_unsupported") from exc
+    from bowhead_core._db import open_pooled_read_ctx
+
+    from bowhead_core import file_library
+
+    delivered_roots = None
+    delivery_status = "ready"
+    if not scope.report_only and file_library.results_library_enabled():
+        try:
+            async with open_pooled_read_ctx(artifact_store.db_path) as db:
+                await db.execute("BEGIN")
+                receipts = await file_library.deliveries(db, scope.artifact_owner_id, session_id=scope.session_id)
+                proofs = await file_library.delivery_roots(db, scope.artifact_owner_id, receipts)
+                versions = await file_library.versions(db, scope.artifact_owner_id, roots=set(proofs))
+                visible = {(r.art.id, r.art.workspace_id) for r in versions}
+                delivered_roots = tuple(
+                    sorted(root for root, group in proofs.items() if any(d.pruned or (d.artifact_id, d.workspace_id) in visible for d in group))
+                )
+        except (aiosqlite.Error, ValueError, RuntimeError):
+            delivered_roots = ()
+            delivery_status = "unavailable"
+        projection = replace(
+            projection, projection_digest=results_projection_digest([projection.projection_digest, delivery_status, *delivered_roots])
+        )
     if request_body.snapshot_token is None:
         if request_body.cursor is not None:
             raise ResultsQueryError("results_query_invalid")
@@ -643,6 +676,7 @@ async def _query_results(
         except PresentationContractUnsupported as exc:
             raise ResultsQueryError("results_artifact_contract_unsupported") from exc
         artifact_snapshot = ResultsArtifactSnapshot(
+            delivered_roots=delivered_roots,
             high_water_created_at=high_water.high_water_created_at,
             high_water_artifact_id=high_water.high_water_artifact_id,
             presentation_high_water=high_water.presentation_high_water,
@@ -668,6 +702,7 @@ async def _query_results(
             presentation_high_water=artifact_snapshot.presentation_high_water or 0,
         )
         artifact_snapshot = ResultsArtifactSnapshot(
+            delivered_roots=delivered_roots,
             high_water_created_at=snapshot.high_water_created_at,
             high_water_artifact_id=snapshot.high_water_artifact_id,
             presentation_high_water=snapshot.presentation_high_water,
@@ -680,6 +715,7 @@ async def _query_results(
         except ResultsCursorTokenError as exc:
             raise ResultsQueryError("results_snapshot_stale") from exc
         artifact_snapshot = ResultsArtifactSnapshot(
+            delivered_roots=delivered_roots,
             high_water_created_at=snapshot.high_water_created_at,
             high_water_artifact_id=snapshot.high_water_artifact_id,
             presentation_high_water=snapshot.presentation_high_water,
@@ -732,6 +768,7 @@ async def _query_results(
             previous_cursor=None,
             has_more=False,
             projection_status=ResultsProjectionStatusV1(
+                delivery_evidence=delivery_status,
                 report_relations=("ready" if projection.report_relations_ready else "unavailable"),
                 execution_relations="unavailable",
                 export_relations="degraded",
@@ -1085,6 +1122,7 @@ async def _query_results(
         previous_cursor=previous_cursor,
         has_more=(matched_total > len(selected) if fixed_quick else has_next),
         projection_status=ResultsProjectionStatusV1(
+            delivery_evidence=delivery_status,
             report_relations=("ready" if projection.report_relations_ready else "unavailable"),
             execution_relations="unavailable",
             export_relations="degraded",

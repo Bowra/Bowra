@@ -22,6 +22,7 @@ const CROSS_BROWSER_SPECS = [
   "**/file-library.spec.ts",
   "**/html-preview-worker-production.spec.ts",
   "**/html-file-sharing.spec.ts",
+  "**/dogfood-shared-report.spec.ts",
   "**/model-verification-diagnostics.spec.ts",
   "**/bowra-model-connection.spec.ts",
   "**/tool-outcomes.spec.ts",
@@ -110,6 +111,8 @@ const SSE_E2E_SPECS = [
   // The shared sidebar only fetches sessions in sse mode; gate uses static,
   // read-only scenario rows and cannot exercise an unread session fixture.
   "**/theme-home-accent.spec.ts",
+  // 动态 → 首页: a sent message follows up its card only after a real send.
+  "**/home-feed-follow-up.spec.ts",
 ];
 
 // canvas-comprehensive Batch 1 (WP-0): deterministic canvas SSE specs run against

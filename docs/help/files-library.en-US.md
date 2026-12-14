@@ -4,6 +4,12 @@ Open **Library → Files**.
 
 If a PowerPoint or Word page preview reports a configuration or service problem, send the message and any request ID shown to your administrator. You can still download the original if you have access.
 
+## Find a delivery or an intermediate file
+
+If you see **My Results** in the sidebar, open **My Results → Delivered files** for files you received in answers. Select a name to read the latest accessible version. **Download** saves the version on screen. Open **More → Version history** to check which version you received. **Delivered** marks a version that was sent to you. **Saved** shows when a version was saved. To download an earlier version, select it first and check the version number in the preview.
+
+In this layout, Files opens on **All files**. Check **Uploads** for original inputs and **Run data** for intermediate calculations. A delivered spreadsheet can appear in both Run data and My Results without using extra storage. Choose **More → Manage in Files** in the preview to manage that same file. Moving it to Trash removes it from My Results.
+
 ## Deliverables and storage management
 
 When Files opens on **Deliverables**, select a file to read its content. Desktop selects the newest previewable delivery. On a phone, tap a filename to open it. Search by filename or conversation title. Open **Filters** for Space, source conversation, dates or format, then apply your choices. Dismissing the panel keeps your current results. Use **Select files** for batch actions; the preview stays on the file you were reading. Use **Uploads**, **Run data** or **All files** for material without a recorded delivery. Details shows references and retained versions.

@@ -416,7 +416,7 @@ export function FeedbackInboxContent() {
               <li key={`${e.contributor_id ?? "anon"}-${i}`} className="legacy-fbi-evidence-item">
                 <strong className="legacy-fbi-contrib">{(e.contributor_id && detail.contributor_displays?.[e.contributor_id]) || e.contributor_id || t("detail_anonymous")}</strong>
                 {e.disclosure_ts ? ` · ${formatDateYMD(e.disclosure_ts)}` : ""}
-                {e.rubric_text ? `：${e.rubric_text}` : ` · ${t("detail_cosign_only")}`}
+                {e.rubric_text ? `${commonT("label_separator")}${e.rubric_text}` : ` · ${t("detail_cosign_only")}`}
               </li>
             ))}
             {detail.evidence.others_count > 0 ? (

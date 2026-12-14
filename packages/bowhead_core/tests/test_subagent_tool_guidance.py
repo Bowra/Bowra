@@ -345,7 +345,7 @@ async def test_language_guidance_follows_advertised_connector_tools(
         [tool_name] if registered and visible and not unconfigured else []
     )
     prompt = "\n".join([request.system or "", *(message.content or "" for message in request.messages)])
-    assert ("Tool 调用约束" in prompt) is expect_constraint
+    assert ("## Tool-call rules" in prompt) is expect_constraint
     assert "data_language=zh-CN" in prompt
     assert "bi_concept_resolve" not in prompt
     assert "bi_schema()" not in prompt

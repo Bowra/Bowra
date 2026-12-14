@@ -665,18 +665,6 @@
 .composer-reference-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
 .composer-reference-preview .composer-v2__draft-warning-actions { flex-wrap: wrap; }
 .composer-reference-preview .composer-v2__draft-warning-actions button { min-height: 44px; }
-.composer-reference-transfer-warning .composer-v2__draft-warning-actions button { min-height: 44px; }
-
-.composer-v2__draft-warning {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 16px 6px;
-  color: var(--c-danger, #b42318);
-  font-size: 0.75rem;
-  line-height: 1.4;
-}
 
 .composer-v2__draft-warning-actions {
   display: inline-flex;
@@ -700,10 +688,6 @@
 }
 
 @media (max-width: 430px) {
-  .composer-v2__draft-warning {
-    align-items: flex-start;
-    flex-direction: column;
-  }
 }
 
 @media (max-width: 430px) {

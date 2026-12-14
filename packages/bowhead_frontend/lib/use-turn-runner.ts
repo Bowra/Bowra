@@ -79,6 +79,7 @@ import { TERMINAL_CHAT_CAPABILITY_HEADERS } from "./terminal-chat-capability";
 import { viewerTimeZoneHeaders } from "./time-zone";
 import { dispatchToTurnStore } from "./turn-store-dispatch";
 import { isLegacyFailureAnswerReason, parseRecoveryAction } from "./turn-feedback";
+import { readClarificationHeading } from "./clarification-heading";
 import { parseThetaQuestions } from "./clarification-questions";
 import {
   normalizeCanvasFailureReasonCode,
@@ -770,6 +771,8 @@ function dispatchMockTimelineEventToTurnStore(
         clarification_id: ev.pending.clarificationId,
         candidates: ev.pending.candidates,
         fallback_text: ev.pending.fallbackText ?? null,
+        fallback_kind: ev.pending.fallbackKind,
+        fallback_params: ev.pending.fallbackParams,
         questions: ev.pending.questions,
       });
       break;
@@ -2522,9 +2525,11 @@ function attachStream(
           // previous s.user, so never reuse it as continuation user (duplicates rendering). Empty stays null, filled by continuation
           // stream turn_started.user_text (backend-merged text).
           // Instructions the answer already took (mid-run steering) are part of that Turn, not of this one.
+          // Joined like the backend merges the buffered messages (blank line), so the placeholder matches the
+          // persisted `turn_started.user_text` in every language (it used to join with a Chinese "；").
           const steerText = pendingSteerAcks(s.turnId ? getTurnSnapshot(s.turnId) : undefined)
             .map((a) => String(a.text))
-            .join("；");
+            .join("\n\n");
           return archiveAndFreshTurn(s, {
             user: steerText || null,
             turnId: fuId,
@@ -3000,6 +3005,7 @@ function attachStream(
             ns.clarificationPending = {
               candidates,
               fallbackText: payload.fallback_text != null ? String(payload.fallback_text) : null,
+              ...readClarificationHeading(payload),
               clarificationId: String(payload.clarification_id),
               questions: parseThetaQuestions(payload.questions),
               multiSelect: Boolean(payload.multi_select),
@@ -4049,6 +4055,7 @@ export function resolveHydratedClarificationPending(
     candidates,
     fallbackText:
       last.fallback_text != null ? String(last.fallback_text) : null,
+    ...readClarificationHeading(last),
     clarificationId: String(last.clarification_id),
     questions: parseThetaQuestions(last.questions),
     multiSelect: Boolean(last.multi_select),

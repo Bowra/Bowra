@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from bowhead_core.chat_reference_storage import ReferenceCipher
+from bowhead_core.tool_action_trace import ToolActionStop, ToolActionTrace
 from bowhead_gateway.llm_request_recorder import LLMRequestRecorder
 from bowhead_router.invocation import canonical_transport_bytes
 from bowhead_router.request_record import RequestRecordEntry
@@ -78,6 +81,39 @@ async def test_flush_writes_records_for_existing_turns(tmp_path):
     assert await recorder.flush_once() == 1
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT turn_id FROM llm_request_records").fetchall() == [("t_1",)]
+
+
+async def test_private_stops_follow_the_selected_send_and_cannot_recreate_a_deleted_record(tmp_path):
+    path = _core_db(tmp_path)
+    recorder = LLMRequestRecorder(str(path), _cipher())
+    request_id = "lrq_" + "1" * 32
+    selected = replace(_entry(), record_id=request_id, trace_call_id="call", purpose="decision")
+    trace = ToolActionTrace("t_1", "call.1", "model", "call", 1, request_id)
+    stop = ToolActionStop(trace, "denied")
+    recorder.record(replace(selected, record_id="lrq_" + "2" * 32))
+    recorder.record(selected)
+    recorder.record(stop)
+    assert await recorder.flush_once() == 3
+    recorder.record(stop)
+    recorder.record(ToolActionStop(replace(trace, trace_call_id="another", proposal_index=2), "denied"))
+    recorder.record(ToolActionStop(replace(trace, turn_id="another", proposal_index=3), "denied"))
+    recorder.record(ToolActionStop(replace(trace, action_id="call.4", proposal_index=4), "approval_pending"))
+    assert await recorder.flush_once() == 1
+    with sqlite3.connect(path) as db:
+        rows = db.execute("SELECT id,chunk_hashes_json,request_digest FROM llm_request_records ORDER BY rowid").fetchall()
+        rejected, accepted = [json.loads(row[1])[0] for row in rows]
+        assert "stops" not in rejected and rejected["purpose"] == "decision" and rejected["call"] == "call"
+        assert rows[1][0] == request_id and rows[0][2] == rows[1][2] == hashlib.sha256(BODY).hexdigest()
+        assert accepted.pop("stops") == {
+            "1": {"origin": "model", "outcome": "denied"},
+            "4": {"origin": "model", "outcome": "approval_pending"},
+        }
+        assert accepted == rejected
+        db.execute("DELETE FROM llm_request_records WHERE id=?", (request_id,))
+    recorder.record(stop)
+    assert await recorder.flush_once() == 0
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT count(*) FROM llm_request_records").fetchone() == (1,)
 
 
 @pytest.mark.parametrize("interval", [0.0, 1.0])

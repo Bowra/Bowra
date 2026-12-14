@@ -269,7 +269,7 @@ async def test_output_language_role_preserves_reference_data_and_stable_prefix(m
     assert len(set(r.systems)) == 1
     for system, msgs in zip(r.systems, r.messages, strict=True):
         refs_at = [j for j, (_role, content) in enumerate(msgs) if REFS_OPEN in content]
-        language_at = [j for j, (_role, content) in enumerate(msgs) if "输出语言与术语规范" in content]
+        language_at = [j for j, (_role, content) in enumerate(msgs) if "## Output language and terminology" in content]
         assert len(refs_at) == 1 and msgs[refs_at[0]][0] == "user"
         assert REFS_OPEN not in system
         if profile == "lead":

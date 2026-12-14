@@ -247,17 +247,19 @@ surfaces:
       - e2e:packages/bowhead_frontend/e2e/theme-agent-surfaces.spec.ts
     exception: null
   - id: authenticated_home
-    routes:
-      - /
-    owners:
-      - bowhead_frontend
+    routes: [/, /feed]
+    owners: [bowhead_frontend]
     source_roots:
       - packages/bowhead_frontend/app/(app)/page.tsx
+      - packages/bowhead_frontend/app/(app)/feed
       - packages/bowhead_frontend/components/home
+      - packages/bowhead_frontend/components/feed
       - packages/bowhead_frontend/components/canvas
     guard_roots:
       - packages/bowhead_frontend/app/(app)/page.tsx
+      - packages/bowhead_frontend/app/(app)/feed
       - packages/bowhead_frontend/components/home
+      - packages/bowhead_frontend/components/feed
       - packages/bowhead_frontend/components/canvas
     forbidden_patterns:
       - --c-cool
@@ -281,6 +283,7 @@ surfaces:
     status: verified
     evidence:
       - test:packages/bowhead_frontend/components/home/HomeWorkSurface.test.tsx
+      - test:packages/bowhead_frontend/components/feed/FeedPage.test.tsx
       - test:packages/bowhead_frontend/components/canvas/section-revision-drawer.test.tsx
       - test:packages/bowhead_frontend/components/canvas/safe-html-preview.test.tsx
       - e2e:packages/bowhead_frontend/e2e/theme-knowledge-surfaces.spec.ts
@@ -327,13 +330,26 @@ surfaces:
       - e2e:packages/bowhead_frontend/e2e/theme-knowledge-surfaces.spec.ts
     exception: null
   - id: content_library_surfaces
-    routes: [/files, /files/storage, /files/trash, /files/view, /help, /release-notes, /library, /reports]
+    routes:
+      [
+        /files,
+        /files/storage,
+        /files/trash,
+        /files/view,
+        /help,
+        /release-notes,
+        /library,
+        /reports,
+        /results,
+      ]
     owners: [bowhead_frontend]
     source_roots:
       - packages/bowhead_frontend/app/(app)/files
       - packages/bowhead_frontend/app/(app)/help
       - packages/bowhead_frontend/app/(app)/library
       - packages/bowhead_frontend/app/(app)/reports
+      - packages/bowhead_frontend/app/(app)/results
+      - packages/bowhead_frontend/components/my-results
       - packages/bowhead_frontend/components/files
       - packages/bowhead_frontend/components/help
       - packages/bowhead_frontend/app/(app)/release-notes
@@ -342,6 +358,8 @@ surfaces:
       - packages/bowhead_frontend/app/(app)/help
       - packages/bowhead_frontend/app/(app)/library
       - packages/bowhead_frontend/app/(app)/reports
+      - packages/bowhead_frontend/app/(app)/results
+      - packages/bowhead_frontend/components/my-results
       - packages/bowhead_frontend/components/files
       - packages/bowhead_frontend/components/help
       - packages/bowhead_frontend/app/(app)/release-notes
@@ -371,6 +389,8 @@ surfaces:
       - test:packages/bowhead_frontend/app/(app)/reports/page.test.tsx
       - test:packages/bowhead_frontend/app/(app)/reports/page.export-route.test.ts
       - test:packages/bowhead_frontend/components/help/help-center-page.test.tsx
+      - test:packages/bowhead_frontend/components/help/release-notes-page.test.tsx
+      - e2e:packages/bowhead_frontend/e2e/my-results.spec.ts
       - e2e:packages/bowhead_frontend/e2e/files-accessibility.spec.ts
       - test:packages/bowhead_frontend/components/help/release-notes-page.test.tsx
     exception: null

@@ -547,6 +547,8 @@
   "submission_store_unavailable": "Der Status dieses Sendevorgangs kann derzeit nicht gespeichert werden. Versuchen Sie es später erneut.",
   "suspended": "Dieses Team ist gesperrt. Diese Aktion ist daher nicht verfügbar. Wenden Sie sich an die Systemadministration.",
   "tamper": "Die Lizenzverifizierung der Bereitstellung ist fehlgeschlagen. Bitten Sie die Systemadministration, Lizenz und Bereitstellungskonfiguration zu prüfen.",
+  "already_activated": "Diese Installation ist bereits aktiviert. Melden Sie sich mit dem Administratorkonto an.",
+  "invalid_seat_limit": "Diese Lizenz erlaubt keine Benutzer: Die Platzanzahl muss mindestens 1 betragen. Fordern Sie beim Anbieter eine korrigierte Lizenz an und aktivieren Sie erneut.",
   "target_user_not_found": "Dieses Mitglied wurde im aktuellen Team nicht gefunden. Aktualisieren Sie die Mitgliederliste und versuchen Sie es erneut.",
   "team_membership_required": "Sie sind kein Mitglied des aktuellen Teams mehr. Aktualisieren Sie die Seite oder wechseln Sie das Team und versuchen Sie es erneut.",
   "team_model_runtime_unavailable": "Der Modellservice des Teams ist vorübergehend nicht verfügbar. Ihre Auswahl wurde gespeichert. Aktualisieren Sie die Seite und versuchen Sie es später erneut.",

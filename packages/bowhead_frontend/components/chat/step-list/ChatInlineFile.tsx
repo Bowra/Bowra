@@ -10,7 +10,6 @@ import { requestCanvasDataFocus } from "@/lib/canvas-workspace-focus";
 import { recordFileVersion, useNewestFileVersion } from "@/lib/file-version-registry";
 import { fileExtensionLabel, fileTypeIcon } from "@/lib/file-type-icon";
 import { useFileDownload } from "@/lib/use-file-download";
-import { useResultsWorkspaceCapabilitySnapshot } from "@/lib/use-results-workspace-capability";
 
 /**
  * subagent-unification P5a — a produced **deliverable** file inside a chat answer (Chat Cards Spec §6, D10).
@@ -58,7 +57,6 @@ export function fmtSize(bytes?: number): string {
 export function ChatInlineFile({ data }: { data: ChatInlineFileData }) {
   const tAttach = useTranslations("attachment");
   const resultsT = useTranslations("results_workspace");
-  const resultsWorkspaceEnabled = useResultsWorkspaceCapabilitySnapshot();
   const { fileType, mime, pruned, lineage } = data;
   // 116 recheck N6: a newer version delivered while the page is open reaches this card without a reload.
   const shownNewest = useNewestFileVersion(lineage?.root);
@@ -136,7 +134,7 @@ export function ChatInlineFile({ data }: { data: ChatInlineFileData }) {
     <ChatCardButton variant="secondary" icon={RotateCcw} onClick={runDownload} aria-label={downloadLabel}>
       {tAttach("retry")}
     </ChatCardButton>
-  ) : resultsWorkspaceEnabled ? (
+  ) : (
     <button
       type="button"
       className="ui-card-dl"
@@ -149,10 +147,6 @@ export function ChatInlineFile({ data }: { data: ChatInlineFileData }) {
     >
       {glyph}
     </button>
-  ) : (
-    <span className="ui-card-dl" data-state={status} aria-hidden="true">
-      {glyph}
-    </span>
   );
 
   const Icon = fileTypeIcon(filename, mime ?? "");
@@ -164,14 +158,8 @@ export function ChatInlineFile({ data }: { data: ChatInlineFileData }) {
       data-state={status}
       media={<LucideGlyph icon={Icon} size={20} aria-hidden="true" />}
       title={filename}
-      onActivate={
-        resultsWorkspaceEnabled
-          ? () => requestCanvasDataFocus(latest?.id ?? data.id, { entryPoint: "chat" })
-          : status === "downloading"
-            ? () => undefined
-            : runDownload
-      }
-      activateLabel={resultsWorkspaceEnabled ? resultsT("open_object", { filename }) : downloadLabel}
+      onActivate={() => requestCanvasDataFocus(latest?.id ?? data.id, { entryPoint: "chat" })}
+      activateLabel={resultsT("open_object", { filename })}
       trailing={trailing}
       progress={status === "downloading" ? pct / 100 : undefined}
       secondary={

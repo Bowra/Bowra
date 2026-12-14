@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import type { Slice } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
+import { TextSelection } from "@tiptap/pm/state";
 import { isProseRange, REWRITE_TEXT_LIMIT, REWRITE_INSTRUCTION_LIMIT, trimToInlineContent } from "./ai-rewrite-scope";
 import type { RewritePreset } from "@/components/canvas/ai-rewrite-menu";
 import type { SourceRef } from "./canvas-pm-adapter";
@@ -339,12 +340,15 @@ export function useAIRewrite(opts: UseAIRewriteOpts) {
       if (selected.from === selected.to) return null;
       const { from, to } = trimToInlineContent(editor.state.doc, selected.from, selected.to);
       if (!isProseRange(editor, from, to)) {
+        // A refused selection replaces the previous request: closing this error must not return focus there.
+        lastRequestRef.current = null;
         setState({ ...IDLE, error: "invalid_request" });
         return null;
       }
       const text = editor.state.doc.textBetween(from, to, "\n");
       if (!text.trim()) return null;
       if (text.length > REWRITE_TEXT_LIMIT || (customPrompt?.length ?? 0) > REWRITE_INSTRUCTION_LIMIT) {
+        lastRequestRef.current = null;
         setState({ ...IDLE, error: "invalid_request" });
         return null;
       }
@@ -460,6 +464,8 @@ export function useAIRewrite(opts: UseAIRewriteOpts) {
     } else {
       tr.insertText(text, from, to);
     }
+    // Leave a caret after the accepted text, where returnFocus puts keyboard focus.
+    tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(to, 1)), -1));
     tr.setMeta("preventUpdate", false);
     editor.view.dispatch(tr);
     editor.view.dispatch(closeHistory(editor.state.tr));
@@ -486,7 +492,23 @@ export function useAIRewrite(opts: UseAIRewriteOpts) {
     void start(request.preset, request.customPrompt, request.range);
   }, [editor, reset, start]);
 
-  return { state, start, tryStart, cancel, accept, reject, clearError: reset, retry };
+  /**
+   * Return keyboard focus to the report after the review bar's own action (its buttons unmount with it,
+   * which left focus on the page body). A caret goes to the end of the passage: after the accepted text,
+   * or after the kept original when the rewrite was reverted, stopped or failed. A caret, not the
+   * original selection, so the selection toolbar does not reopen over it.
+   */
+  const returnFocus = useCallback(() => {
+    if (!editor || editor.isDestroyed || !editor.isEditable) return;
+    const request = lastRequestRef.current;
+    if (request && requestStillMatches(editor, request)) {
+      const { doc } = editor.state;
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(doc.resolve(request.range.to), -1)));
+    }
+    editor.view.focus();
+  }, [editor]);
+
+  return { state, start, tryStart, cancel, accept, reject, clearError: reset, retry, returnFocus };
 }
 
 export type { SourceRef };

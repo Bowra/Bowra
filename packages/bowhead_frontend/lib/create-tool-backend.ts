@@ -17,6 +17,7 @@ import {
   type ProposeResult,
 } from "@/lib/team-tool-sources-api";
 import { personalMcpApi, type PersonalMcpConnection } from "@/lib/personal-mcp-api";
+import { toolDescriptionText } from "@/lib/tool-labels";
 import { codedErrorMessage } from "@/lib/user-facing-error";
 
 export type SourceMode = "url" | "mcp" | "json";
@@ -98,7 +99,7 @@ export const teamCreateToolBackend: CreateToolBackend = {
 
 interface PersonalPreviewResponse {
   endpoint: string;
-  tools: Array<{ remote_name: string; description: string; risk: string }>;
+  tools: Array<{ remote_name: string; description: string; description_hidden?: boolean; risk: string; recommended?: boolean }>;
 }
 
 function errorCode(cause: unknown): string | undefined {
@@ -139,11 +140,12 @@ export const personalCreateToolBackend: CreateToolBackend = {
         operation_id: tool.remote_name,
         method: "MCP",
         path: "",
-        summary: tool.description,
-        // Personal discovery never trusts remote annotations: the member confirms every call.
+        summary: toolDescriptionText(tool),
+        // Personal discovery never trusts remote annotations: an unreviewed tool asks the member on every call.
         is_write: false,
         approval_executable: null,
         tags: [],
+        ...(tool.recommended ? { recommended: true } : {}),
       }));
       return {
         route_away: false,

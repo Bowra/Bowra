@@ -18,6 +18,8 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
+from bowhead_core.language_directive import language_name_in_english
+from bowhead_core.presentation_locale import resolve_presentation_locale
 from bowhead_core.published_diagnostics import publish_skill_workflow_failure
 from bowhead_core.workflow_creator_trigger import workflow_creator_enabled
 from bowhead_core.workflow_distill import (
@@ -31,7 +33,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from bowhead_gateway.credit_admission import check_credit_admission
-from bowhead_gateway.error_handler import localize_error_message
+from bowhead_gateway.error_handler import _resolve_ui_language, localize_error_message
 from bowhead_gateway.routes._deps import resolve_team_router
 from bowhead_gateway.routes.auth import _current_user
 from bowhead_gateway.skill_workflow_errors import skill_workflow_http_error
@@ -192,7 +194,7 @@ async def distill(
 
     # build_distill_prompt has a soft trace cap (scripts dropped last, marked truncated, §2.3);
     # always retain fixed schema/few-shot/hard-rule suffix. No blind endpoint truncation displacing the output contract.
-    system, user_prompt = build_distill_prompt(digest)
+    system, user_prompt = build_distill_prompt(digest, ui_language=await _resolve_ui_language(request))
 
     # Batch 2-a call site 2: previously used process-level assembly router; dev got echo (parse failure → oral fallback),
     # prod raised (same oral fallback). **Users always got only an oral draft, with only logger.warning**.
@@ -413,6 +415,7 @@ async def dry_run(
                 body.trigger_query,
                 final_answer,
                 body.checkpoints,
+                ui_language=await _resolve_ui_language(request),
             )
         failure_code = judge_error_code
 
@@ -631,8 +634,14 @@ async def _dispatch_dryrun_turn(
 _JUDGE_SYSTEM = (
     "你是 recipe 试跑结果的严格评审。给你触发问题、recipe 试跑产出的最终答案、以及该 recipe 的"
     "自检 checkpoints。**逐条**判断最终答案是否满足每个 checkpoint（看实质内容不是措辞），给 "
-    "pass/fail + 一句中文理由。整体 verdict：全部 checkpoint 通过=pass，否则=fail。只返 JSON。"
+    "pass/fail + 一句理由。整体 verdict：全部 checkpoint 通过=pass，否则=fail。只返 JSON。"
 )
+
+
+def _judge_system(ui_language: str | None) -> str:
+    """The judge charter plus the fact that each reason is shown to the user as written (English run audit)."""
+    language = language_name_in_english(resolve_presentation_locale(ui_language))
+    return f"{_JUDGE_SYSTEM}\nInterface language: {language}. The dry-run card shows each checkpoint reason to the user as written; write the reasons in {language}."
 
 
 async def _judge_recipe(
@@ -640,6 +649,8 @@ async def _judge_recipe(
     trigger_query: str,
     final_answer: str,
     checkpoints: list[str],
+    *,
+    ui_language: str | None = None,
 ) -> tuple[str, list[dict], str | None]:
     """Judge one dry-run and return only a finite failure code."""
 
@@ -661,7 +672,7 @@ async def _judge_recipe(
                 LLMRequest(
                     model="",
                     messages=[Message(role="user", content=user_prompt)],
-                    system=_JUDGE_SYSTEM,
+                    system=_judge_system(ui_language),
                     max_output_tokens=1500,
                     temperature=0.0,
                     response_format={"type": "json_object"},

@@ -78,8 +78,13 @@ export interface MeUser {
     /** FEATURE_AGENT_RELEASE_BAR: the Agent workbench shows the release bar. */
     agent_release_bar?: boolean;
     file_library?: boolean;
+    my_results?: boolean;
     /** FEATURE_AGENT_DRAFT_TRIAL_V1: an Agent's Owner can chat with the saved draft (试用草稿). */
     agent_draft_trial?: boolean;
+    /** FEATURE_HOME_TIMELINE: Home shows up to three next steps from the person's own records. */
+    home_timeline?: boolean;
+    /** FEATURE_HOME_FEED: 动态 (`/feed/`) is on. */
+    home_feed?: boolean;
     /** The notification center is on (`BOWHEAD_NOTIFICATION_CENTER`): shows the Notifications help. */
     notification_reach?: boolean;
     /** The notification center is on: scheduled runs may flag results; the task form offers "only when flagged". */
@@ -110,29 +115,23 @@ export interface MeUser {
     /** “固化此流程” entry gate: workflow_creator && BOWHEAD_WORKFLOW_SOLIDIFY_ENTRY (default off).
      *  Separate from workflow_creator, which also gates team skill governance (the /skills/team/ tab); cannot disable together. */
     workflow_solidify?: boolean;
-    /** Whether team subagent authoring is available to this caller. */
-    subagent_creator?: boolean;
     /** Member-safe Subagent catalog rollout. The server keeps this false unless its API master switch is also on. */
     subagent_management_v2?: boolean;
-    /** Existing settings content in the shared Canvas; domain permissions still apply. */
-    configuration_agent?: boolean;
-    settings_pages_canvas?: boolean;
     /** Retained multi-object creation editors; domain APIs remain authoritative. */
     configuration_canvas?: boolean;
     /** Team-scoped conversational Subagent authoring rollout resolved by the server. */
     subagent_authoring?: {
-      authoring: boolean;
       draft_chat_edit: boolean;
       unified_draft: boolean;
     };
     /** content-permissions wave 2 — true iff BOWHEAD_ACCESS_REQUESTS is on. Gates /settings/access-requests. */
     access_requests?: boolean;
-    feedback_loop?: boolean;
     /** License-owner onboarding readiness surface, gated server-side by feature flag and Team role. */
     team_onboarding?: boolean;
     /** Team-level Space governance and invitation assignment UI. */
     space_admin_v2?: boolean;
     local_directory?: boolean;
+    local_departments?: boolean;
     kb_health_observation?: boolean;
     kb_use_guard?: boolean;
     /** Deployment admits German AI answers (FEATURE_GERMAN_AI_OUTPUT); gates the Deutsch answer-language option. */
@@ -149,6 +148,8 @@ export interface MeUser {
   credit_period_resets_at?: string | null;
   locale: string;
   timezone: string;
+  /** The pinned start page and its explanation card (home-feed FR1–FR4); null while 动态 is off or unreadable. */
+  home_landing?: { page: "home" | "feed"; intro_dismissed: boolean } | null;
   // P4.5.23 onboarding signals.
   is_team_admin: boolean;
   workspace_count: number;
@@ -252,6 +253,7 @@ export interface LoginCapabilities {
   oauth_providers: Array<"feishu">;
   enterprise_oidc: boolean;
   enterprise_wecom?: boolean;
+  team_feishu?: boolean;
 }
 
 export function localActivationRequired(
@@ -958,6 +960,11 @@ export async function oauthLoginRedirect(
 export { AuthError, AuthTransportError };
 
 export { _post as postAuthJson };
+
+export function teamFeishuLoginRedirect(next: string): Promise<{ redirect_url: string }> {
+  const query = new URLSearchParams({ next });
+  return _post(`/api/v1/integrations/feishu/login/start?${query}`, {});
+}
 
 /** Start OIDC with the browser entry header before leaving the application. */
 export function oidcLoginRedirect(next: string): Promise<{ redirect_url: string }> {

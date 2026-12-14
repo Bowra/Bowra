@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { FoldHorizontal as LucideFoldHorizontal } from "lucide-react";
-import { ChevronLeft, Chat, FileDown, Maximize, RefreshCw, X } from "@/components/icons";
+import { LibraryReaderHeader } from "@/components/files/library-reader-header";
+import { Chat, FileDown, Maximize, RefreshCw, X } from "@/components/icons";
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { copyTextWithFallback } from "@/lib/clipboard";
 import { toast } from "@/lib/use-toast";
@@ -120,6 +121,7 @@ export interface PresentationEditHost {
 }
 
 interface FileReaderToolbar {
+  primaryDownload?: boolean;
   actions: RowAction[];
   source: React.ReactNode;
   primary: React.ReactNode;
@@ -532,7 +534,7 @@ export function ArtifactPreview({
   const sharedHeaderProps = {
     readerActions: fileReader && [
       ...textActions,
-      { id: "download", label: t("download"), href, newTab: true, onSelect: onDownload },
+      ...(fileReader.primaryDownload ? [] : [{ id: "download", label: t("download"), href, newTab: true, onSelect: onDownload }]),
       ...fileReader.actions.map(action => ({ ...action, onSelect: action.onSelect && leaveFullViewThen(action.onSelect) })),
     ],
     artifactId: fileId, filename, meta: headerMeta, href, onDownload, capabilities, resultRole, mode,
@@ -805,32 +807,21 @@ function ArtifactPreviewHeader({
   useToastClearance(compactActions ? headElement : null);
   if (fileReader && readerActions) {
     return (
-      <header className="artifact-viewer-head library-reader-head">
-        {onClose && (
-          <Button variant="plain" className="library-reader-back" onClick={onClose}>
-            <ChevronLeft size={16} aria-hidden />{fileReader.backLabel}
+      <LibraryReaderHeader backLabel={fileReader.backLabel} onClose={onClose} title={filename} source={fileReader.source}>
+        {fileReader.primary}
+        {onExpand && (
+          <Button variant="plain" className={compactText ? "library-expand-text" : undefined}
+            aria-label={expandLabel} title={expandLabel} onClick={event => onExpand(event.currentTarget)}>
+            <Maximize size={16} aria-hidden />
           </Button>
         )}
-        <div className="artifact-viewer-title">
-          <strong title={filename}>{filename}</strong>
-          {fileReader.source}
-        </div>
-        <div className="library-reader-actions">
-          {fileReader.primary}
-          {onExpand && (
-            <Button variant="plain" className={compactText ? "library-expand-text" : undefined}
-              aria-label={expandLabel} title={expandLabel} onClick={event => onExpand(event.currentTarget)}>
-              <Maximize size={16} aria-hidden />
-            </Button>
-          )}
-          <RowActionsMenu actions={readerActions} />
-          {onClose && (
-            <Button variant="plain" className="library-reader-close" aria-label={t("close")} title={t("close")} onClick={onClose}>
-              <X size={16} aria-hidden />
-            </Button>
-          )}
-        </div>
-      </header>
+        <RowActionsMenu actions={readerActions} />
+        {onClose && (
+          <Button variant="plain" className="library-reader-close" aria-label={t("close")} title={t("close")} onClick={onClose}>
+            <X size={16} aria-hidden />
+          </Button>
+        )}
+      </LibraryReaderHeader>
     );
   }
   // Wide headers with result actions open full view from ⋯ (results toolbar design D1); the phone toolbar keeps its

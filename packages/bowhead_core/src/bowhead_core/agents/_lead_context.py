@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from bowhead_core.delta.registered_fact_store import RegisteredFactStore
+    from bowhead_core.tool_action_trace import ToolActionTrace
 
 
 # G3 wire #2 (δ active facts injection in peer dispatch)
@@ -44,7 +45,8 @@ _CURRENT_SUBAGENT_ID_CONTEXTVAR: contextvars.ContextVar[str | None] = contextvar
 # Exact correlation for the Lead's currently executing subagent_spawn tool.
 # Each parallel sibling runs in its own copied asyncio context, so this avoids
 # attaching peer prose/terminal facts to a sibling by arrival order.
-_CURRENT_SPAWN_TRACE_CONTEXTVAR: contextvars.ContextVar[tuple[str | None, str | None] | None] = contextvars.ContextVar(
+type _SpawnTrace = tuple[str | None, str | None, ToolActionTrace | None]
+_CURRENT_SPAWN_TRACE_CONTEXTVAR: contextvars.ContextVar[_SpawnTrace | None] = contextvars.ContextVar(
     "current_spawn_trace",
     default=None,
 )
@@ -168,16 +170,23 @@ def reset_current_output_language(token: contextvars.Token) -> None:
 def set_current_spawn_trace(
     call_id: str | None,
     parent_step_id: str | None,
-) -> contextvars.Token[tuple[str | None, str | None] | None]:
-    return _CURRENT_SPAWN_TRACE_CONTEXTVAR.set((call_id, parent_step_id))
+    action: ToolActionTrace | None = None,
+) -> contextvars.Token[_SpawnTrace | None]:
+    return _CURRENT_SPAWN_TRACE_CONTEXTVAR.set((call_id, parent_step_id, action))
 
 
 def get_current_spawn_trace() -> tuple[str | None, str | None] | None:
-    return _CURRENT_SPAWN_TRACE_CONTEXTVAR.get()
+    trace = _CURRENT_SPAWN_TRACE_CONTEXTVAR.get()
+    return trace[:2] if trace is not None else None
+
+
+def get_current_spawn_action() -> ToolActionTrace | None:
+    trace = _CURRENT_SPAWN_TRACE_CONTEXTVAR.get()
+    return trace[2] if trace is not None else None
 
 
 def reset_current_spawn_trace(
-    token: contextvars.Token[tuple[str | None, str | None] | None],
+    token: contextvars.Token[_SpawnTrace | None],
 ) -> None:
     _CURRENT_SPAWN_TRACE_CONTEXTVAR.reset(token)
 

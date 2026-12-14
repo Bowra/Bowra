@@ -44,6 +44,7 @@ import os
 import re
 from typing import Any
 
+from bowhead_router.request_record import request_purpose
 from bowhead_router.types import ToolSchema
 
 from bowhead_core.agents._lead_context import run_invocations, run_ref_allowlist
@@ -222,10 +223,11 @@ async def _compose_header_insight(payload: dict[str, Any], ctx: Any) -> None:
 
     t0 = _hi_time.monotonic()
     try:
-        resp = await asyncio.wait_for(
-            router.invoke("narrative", llm_req),
-            timeout=_HEADER_INSIGHT_TIMEOUT_S,
-        )
+        with request_purpose("header_insight"):
+            resp = await asyncio.wait_for(
+                router.invoke("narrative", llm_req),
+                timeout=_HEADER_INSIGHT_TIMEOUT_S,
+            )
     except TimeoutError:
         _bump_header_insight_empty("timeout")
         return
@@ -278,13 +280,15 @@ def _bump_header_insight_empty(reason: str) -> None:
         pass
 
 
-def _build_fallback_narrative() -> str:
-    """π Phase D Item B — user-grade prose for ν1 bail envelope.
+def _build_fallback_narrative(lang: str = "en-US") -> str:
+    """π Phase D Item B — user-grade prose for ν1 bail envelope, in the answer language ``lang``.
 
     r2 §B explicit: do NOT leak internal terms ("注：peer 引用了 N 个未确认 ID")
     to chat. User sees a plain "重述需求" prompt.
     """
-    return "我已经基于查到的数据整理了一段文字结论。如果需要更精确的数字, 请告诉我具体想看的指标 / 时间范围 / 维度, 我重新拉一次."
+    from bowhead_core.report_chrome_text import chrome_text
+
+    return chrome_text("bail_fallback_narrative", lang)
 
 
 def _payload_has_any_evidence(payload: dict[str, Any]) -> bool:
@@ -888,6 +892,9 @@ def _make_handler() -> Any:
             # This did fail and retry once; making it green is a separate decision outside this change.
             return {
                 "ok": False,
+                # The step row words this code in the interface language (step_facts `return_sent_back`);
+                # error_message stays for older readers.
+                "error_code": "return_format_invalid",
                 "error_message": "这一步返回的内容格式不合法，正在重新整理。",
                 "error": (f"args 解析失败：{args['_args_parse_error']}. 重发标准 JSON: subagent_return(payload={{...AnalysisPayload}})."),
             }
@@ -941,6 +948,7 @@ def _make_handler() -> Any:
             if not normalized or len(normalized) != len(questions):
                 return {
                     "ok": False,
+                    "error_code": "clarification_incomplete",
                     "error_message": "澄清问题未写完整，正在重新整理。",
                     "error": (
                         "needs_user_input requires 1-3 valid questions inside "
@@ -1164,8 +1172,11 @@ def _make_handler() -> Any:
                         logger.warning("ledger.reconcile_retry_exhausted turn=%s sub=%s", getattr(ctx, "turn_id", ""), _handler_subagent_id)
                         if isinstance(payload, dict):
                             from bowhead_core.analysis_payload import append_system_caveat as _append_sys_cav
+                            from bowhead_core.report_chrome_text import chrome_lang as _ledger_lang
+                            from bowhead_core.report_chrome_text import chrome_text as _ledger_text
 
-                            _append_sys_cav(payload, "⚠ 部分数字未能与计算台账对齐，请以原始数据为准。")  # Review item 3
+                            # Review item 3: a report caveat, so it follows the report chrome language.
+                            _append_sys_cav(payload, _ledger_text("ledger_unaligned_caveat", _ledger_lang(getattr(ctx, "language_context", None))))
                     else:
                         # Shadow: observe only, take no action.
                         _ledger_inc("ledger_reconcile_total", labels={"mode": _ledger_mode, "outcome": "mismatch", "has_gf": _has_gf})
@@ -1433,7 +1444,9 @@ def _make_handler() -> Any:
                                     user_id=_ν_user_id,
                                     workspace_id=_ν_workspace_id,
                                 )
-                                _bail_narrative = _build_fallback_narrative()
+                                from bowhead_core.report_chrome_text import chrome_lang as _bail_lang
+
+                                _bail_narrative = _build_fallback_narrative(_bail_lang(getattr(ctx, "language_context", None)))
                                 # CTO P1-1 fix: omit `title` from bail
                                 # envelope so Lead's _resolve_final_answer
                                 # chain (exec_summary → title → narrative →

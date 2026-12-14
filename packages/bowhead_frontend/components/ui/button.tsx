@@ -29,9 +29,9 @@ export type ButtonSize = "sm" | "md" | "lg";
 /**
  * Generic button. Appearance uses the `settings-button` class family; styles/ui-refresh.css renders the component design spec.
  *
- * - `lg`: same as `md` under legacy appearance (also carries `settings-button--md`); 32px high under the new appearance.
- * - `loading`: writes `aria-busy`; the new appearance shows a spinner before the text. The button remains focusable,
- *   with disabling determined by the caller's `disabled`.
+ * - `lg`: 32px high; it also carries `settings-button--md`.
+ * - `loading`: writes `aria-busy` and shows a spinner before the text. The button remains focusable, with disabling
+ *   determined by the caller's `disabled`.
  * - `icon` / `iconEnd`: 14px glyphs before / after the text, drawn like `ButtonLink`'s: a lucide icon or an export of
  *   `@/components/icons`.
  * - `ref` reaches the `<button>` (React 19 passes it as a prop), so a Button can be a floating trigger

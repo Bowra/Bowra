@@ -32,6 +32,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from bowhead_gateway._entitlement_gate import require_not_readonly
+from bowhead_gateway.error_handler import _resolve_ui_language
 from bowhead_gateway.routes._deps import team_router_or_409
 from bowhead_gateway.routes.auth import _current_user
 from bowhead_gateway.routes.scheduled import _user_id
@@ -135,7 +136,8 @@ async def create_config_draft(
         user_id=_user_id(request),
         user_email=user.email,
         team_id=user.team_id,
-        locale=(request.headers.get("accept-language") or "en-US").split(",")[0].strip() or "en-US",
+        # The interface language: the prompt asks for needs_confirm reasons and questions in it.
+        locale=await _resolve_ui_language(request),
         current_values=body.current_values,
     )
     from bowhead_router.usage import usage_context

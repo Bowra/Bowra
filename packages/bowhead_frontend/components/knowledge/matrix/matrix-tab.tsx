@@ -28,6 +28,7 @@ import type { TemplateViewSummary } from "@/lib/kb-matrix/types";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { useSpaceSelection } from "@/lib/use-space";
 import { kbRecordError } from "@/lib/kb-record-error";
+import { useSeedText } from "@/lib/kb-seed-copy";
 import { KB_SECTION_PATHS, NEW_MATRIX_PATH, extractionRecordsHref, matrixHref } from "../kb-nav";
 
 import { type CiteHoverInfo, MatrixGrid } from "./matrix-grid";
@@ -55,6 +56,7 @@ export type MatrixSectionKey = "matrix" | "records" | "templates";
 export function MatrixTab({ section, mode }: { section: MatrixSectionKey; mode?: "new" | "detail" }) {
   const t = useTranslations("kbMatrix");
   const tRecords = useTranslations("records");
+  const seedText = useSeedText();
   const router = useAppRouter();
   const searchParams = useSearchParams();
   const requestedView = mode === "detail" ? searchParams?.get("view") : null;
@@ -156,14 +158,24 @@ export function MatrixTab({ section, mode }: { section: MatrixSectionKey; mode?:
     if (!ws || !activeDocType) return;
     let cancelled = false;
     setLoadingSnap(true);
-    loadTemplateSnapshot(ws, activeDocType)
+    loadTemplateSnapshot(ws, activeDocType, seedText)
       .then((snap) => !cancelled && setMatrixSnapshot(snap))
       .catch((e) => !cancelled && setError(tRecords(kbRecordError(e, "load"))))
       .finally(() => !cancelled && setLoadingSnap(false));
     return () => {
       cancelled = true;
     };
-  }, [ws, activeDocType, isMxView, tRecords]);
+  }, [ws, activeDocType, isMxView, tRecords, seedText]);
+
+  // Seeded extraction tables are listed under their name in the interface language.
+  const shownViews = useMemo(
+    () =>
+      views.map((v) => {
+        const dt = docTypes.find((d) => d.doc_type_id === v.docTypeId);
+        return dt ? { ...v, name: seedText.name(dt) } : v;
+      }),
+    [views, docTypes, seedText],
+  );
 
   const openView = useCallback(
     (id: string) => {
@@ -303,7 +315,10 @@ export function MatrixTab({ section, mode }: { section: MatrixSectionKey; mode?:
       return <div style={{ padding: 24, textAlign: "center", color: "var(--c-ink-3)" }}>{t("loading")}</div>;
     }
     const fromDoc = fromDt ? (docTypes.find((d) => d.doc_type_id === fromDt) ?? null) : null;
-    const preset = fromDoc ? { name: fromDoc.name, columns: fieldsToColumns(fromDoc.fields) } : undefined;
+    // Applying a seeded template creates its columns in the interface language; the matrix is user data from then on.
+    const preset = fromDoc
+      ? { name: seedText.name(fromDoc), columns: fieldsToColumns(seedText.shownFields(fromDoc)) }
+      : undefined;
     return (
       <>
         {/* review P3: applied template deleted/invalid → disclose before degrading to ordinary creation (never silent). */}
@@ -381,7 +396,7 @@ export function MatrixTab({ section, mode }: { section: MatrixSectionKey; mode?:
           {...templateManagerProps}
           groups="extraction"
           onChanged={onTemplatesChanged}
-          trailing={<TemplateRecordsSection views={views} loading={loadingList} onOpen={openView} />}
+          trailing={<TemplateRecordsSection views={shownViews}loading={loadingList} onOpen={openView} />}
         />
       );
     }
@@ -404,7 +419,7 @@ export function MatrixTab({ section, mode }: { section: MatrixSectionKey; mode?:
     <div className="mx-app" style={{ outline: "none" }} tabIndex={0} onKeyDown={onKeyDown} data-testid="kb-matrix-app">
       <div className="mx-topbar">
         <IconButton label={t("back")} icon={<IcBack s={16} />} onClick={backToList} />
-        <span className="mx-title">{snapshot?.title ?? activeDocType.name}</span>
+        <span className="mx-title">{snapshot?.title ?? seedText.name(activeDocType)}</span>
         <span className="mx-meta">
           {snapshot ? t("meta", { rows: snapshot.rows.length, cols: snapshot.columns.length }) : ""}
         </span>

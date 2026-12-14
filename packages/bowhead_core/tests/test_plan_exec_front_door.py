@@ -25,6 +25,7 @@ import pytest
 from bowhead_core.agents.lead_orchestrator import LeadRuntime, _run_plan_execution_turn
 from bowhead_core.agents.registry import AgentRegistry
 from bowhead_core.agents.turn_context import SerializableTurnContext
+from bowhead_core.artifact_store import ArtifactStore, LocalBackend
 from bowhead_core.plan_reify import assign_levels
 from bowhead_core.plan_store import PlanStatus, PlanStore, StepStatus, new_step
 from bowhead_core.subagent import SubagentResult
@@ -345,7 +346,9 @@ async def test_scenario_g_retry_semantics_new_leg_recomposes(tmp_path, monkeypat
     rt2 = _runtime(store, runner, canvas_store=_FakeCanvasStore())
     res2 = await _run_plan_execution_turn(_sctx(plan.id, turn_id="t_fd_retry_noop"), rt2)
     assert len(calls) == 1, "无新 DONE 步不得重渲"
-    assert "先前生成" in res2.final_answer
+    # No language context: the fixed text is English and ends with the canonical pointer.
+    assert "The report was produced earlier" in res2.final_answer
+    assert res2.final_answer.endswith("The full report is on the canvas.")
 
     # ── Retry②: rerun one new leg → recompose, aggregate all 3 legs ──
     from bowhead_core.plan_reify import assign_levels as _al
@@ -365,7 +368,11 @@ async def test_scenario_g_retry_semantics_new_leg_recomposes(tmp_path, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_scenario_i_writerless_empty_report_demotes_to_blocked(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [("zh-CN", "报告内容未能生成"), ("en-US", "the report content could not be produced")],
+)
+async def test_scenario_i_writerless_empty_report_demotes_to_blocked(tmp_path, monkeypatch, language, expected) -> None:
     """review P1(demote 死路): 新式 plan compose 出 0 非 meta 内容 → plan 必须
     demote 回 BLOCKED(重试真实可点),不许留在 COMPLETED 终态说「可在计划卡重试」。"""
     monkeypatch.setenv("BOWHEAD_WRITE_REPORT", "0")
@@ -384,8 +391,10 @@ async def test_scenario_i_writerless_empty_report_demotes_to_blocked(tmp_path, m
         }
     )
     rt = _runtime(store, runner, canvas_store=_FakeCanvasStore(kinds=("meta",)))
+    rt.parent_ctx.language_context = SimpleNamespace(output_language=language)
     res = await _run_plan_execution_turn(_sctx(plan.id), rt)
-    assert "报告内容未能生成" in res.final_answer
+    # The fixed completion text follows the answer language.
+    assert expected in res.final_answer
     fresh = await store.get_plan(plan.id, user_id="u", workspace_id="w")
     assert str(fresh.status) == "blocked", "新式 plan 空报告必须 demote(此前恒 COMPLETED=死承诺)"
     blocked_evs = rt.parent_bus.find_all("plan_blocked")
@@ -419,7 +428,7 @@ async def test_scenario_g_psi_composed_report_counts_as_content(tmp_path, monkey
     rt.parent_bus._psi_compose_done = True  # ψ-E persisted during step execution.
     res = await _run_plan_execution_turn(_sctx(plan.id), rt)
     assert res.status == TurnStatus.COMPLETED
-    assert "报告内容未能生成" not in res.final_answer, "库里有报告还谎报未生成"
+    assert "the report content could not be produced" not in res.final_answer, "库里有报告还谎报未生成"
     assert res.final_answer.endswith("The full report is on the canvas.")
     dones = rt.parent_bus.find_all("done")
     assert dones[0].payload["response_kind"] == "canvas"
@@ -482,7 +491,7 @@ async def test_scenario_h_answer_plan_surfaces_leg_answer_not_echo(tmp_path, mon
     assert res.status == TurnStatus.COMPLETED
     assert "周生生" in res.final_answer, f"leg 答案没浮出: {res.final_answer!r}"
     assert res.final_answer.strip() != plan.objective, "终稿不许回显用户原话"
-    assert "报告内容未能生成" not in res.final_answer
+    assert "the report content could not be produced" not in res.final_answer
     dones = rt.parent_bus.find_all("done")
     assert dones[0].payload["response_kind"] == "chat"
     fresh = await store.get_plan(plan.id, user_id="u", workspace_id="w")
@@ -623,7 +632,7 @@ async def test_plan_report_reply_is_written_by_the_model_in_the_answer_language(
         "Write the reply in English, even if the facts above are in another language."
     )
     facts = request.messages[-1].content
-    assert "Summary: 发现 X 趋势" in facts and "Summary: 利润率 12%" in facts and "Files saved in this Turn: none" in facts
+    assert "Summary: 发现 X 趋势" in facts and "Summary: 利润率 12%" in facts and "Files delivered in this Turn: none" in facts
     assert res.final_answer == "The review finds a 12% margin.\n\nThe full report is on the canvas."
     # Two legs 100/50 each, then title and reply 300/40 each.
     assert (res.tokens_input, res.tokens_output) == (800, 180)
@@ -725,3 +734,128 @@ async def test_old_plan_with_a_retired_writer_step_completes_without_gap_or_dupl
     assert "[plan_gap]" not in flat and "canvas-writer" not in flat
     assert "writer 当年的综述" not in flat
     assert "发现 X 趋势" in flat and "利润率 12%" in flat
+
+
+# ── Delivered files: the answer of a completed plan shows their cards ──
+
+_PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+
+def _pptx(slides: int) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for i in range(1, slides + 1):
+            z.writestr(f"ppt/slides/slide{i}.xml", "<s/>")
+    return buf.getvalue()
+
+
+async def _versioned_artifact_store(tmp_path) -> ArtifactStore:
+    """The content domain after migration 0228 (file versions), with the Turn rows the version check reads."""
+    from importlib import import_module
+
+    import aiosqlite
+
+    contract = import_module("bowhead_core.migrations.versions.0228_artifact_versions")
+    store = ArtifactStore(backend=LocalBackend(root_dir=tmp_path / "files"), db_path=str(tmp_path / "art.db"))
+    await store.initialize()
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.executescript(
+            "CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, session_id TEXT, status TEXT NOT NULL DEFAULT 'completed', ended_at TEXT);"
+            "CREATE TABLE IF NOT EXISTS artifact_purge_claims (artifact_id TEXT PRIMARY KEY);"
+        )
+        await db.executemany("INSERT INTO turns(id, session_id) VALUES (?, ?)", [("t_fd", "s"), ("t_earlier", "s")])
+        for column, declaration in contract.COLUMNS:
+            await db.execute(f"ALTER TABLE artifacts ADD COLUMN {column} {declaration}")
+        for statement in (contract.LINEAGE_INDEX, contract.VERSION_OF_UNIQUE, contract.VERSION_IMMUTABLE):
+            await db.execute(statement)
+        await db.commit()
+    return store
+
+
+async def _save(store: ArtifactStore, filename: str, content: bytes, *, kind: str = "deliverable", turn: str = "t_fd", **extra: Any) -> Any:
+    mime = _PPTX_MIME if filename.endswith(".pptx") else "text/csv"
+    return await store.put_bytes(
+        content=content,
+        filename=filename,
+        mime=mime,
+        created_by="u",
+        source="python_sandbox",
+        kind=kind,
+        producer_kind="python_sandbox",
+        created_by_turn=turn,
+        session_id="s",
+        workspace_id="w",
+        **extra,
+    )
+
+
+async def _run_delivering_plan(tmp_path, monkeypatch, art: ArtifactStore, *, router: Any = None, analyst_payload: Any = None) -> Any:
+    monkeypatch.setenv("BOWHEAD_WRITE_REPORT", "0")
+    import bowhead_core.canvas_composer as cc
+
+    async def _compose(**_kw: Any) -> list[str]:
+        return ["meta", "narrative", "insight_card"]
+
+    monkeypatch.setattr(cc, "compose_canvas_from_payload", _compose)
+    store, plan = await _setup_plan(str(tmp_path / "p.db"), ["financial-analyst", "consultant"])
+    runner = _ProfileStubRunner(
+        by_profile={
+            "financial-analyst": _sub("financial-analyst", payload=analyst_payload),
+            "consultant": _sub("consultant", payload={"title": "经营会 PPT", "exec_summary": "5 页 PPT 已保存"}),
+        }
+    )
+    rt = _runtime(store, runner, canvas_store=_FakeCanvasStore(), router=router)
+    rt.parent_ctx.artifact_store = art
+    rt.result = await _run_plan_execution_turn(_sctx(plan.id), rt)
+    return rt
+
+
+@pytest.mark.asyncio
+async def test_completed_plan_answer_shows_the_delivered_deck_and_the_reply_names_it(tmp_path, monkeypatch) -> None:
+    """116 t_dec1a7a258c6 (2026-12-11): the plan saved a 5-page deck in two versions, yet its answer had no card
+    and the reply chose among about 40 saved CSV and output files. The answer now carries the newest deck's
+    card, and the reply is written from the delivered files only."""
+    art = await _versioned_artifact_store(tmp_path)
+    first = await _save(art, "2025年经营会复盘_5页.pptx", _pptx(4))
+    newest = await _save(art, "2025年经营会复盘_5页.pptx", _pptx(5), version_of_target=first.id)
+    work = await _save(art, "quarter.csv", b"q,v\n1,2\n", kind="sandbox_output")
+    earlier = await _save(art, "earlier.pptx", _pptx(3), turn="t_earlier")
+    router = _ReplyRouter("复盘找出了拖后腿的季度和品类，5 页 PPT 已备好。")
+
+    rt = await _run_delivering_plan(tmp_path, monkeypatch, art, router=router, analyst_payload={"title": "财务", "exec_summary": "一季度同比 -0.91%"})
+
+    assert rt.result.status == TurnStatus.COMPLETED
+    order = [e.event_type for e in rt.parent_bus.events if e.event_type in ("lead.final.payload", "final_answer", "done")]
+    assert order == ["lead.final.payload", "final_answer", "done"]
+    (payload,) = [e.payload for e in rt.parent_bus.find_all("lead.final.payload")]
+    assert [(a["kind"], a["id"], a.get("slide_count")) for a in payload["inline_artifacts"]] == [("file", newest.id, 5)]
+    assert {first.id, work.id, earlier.id}.isdisjoint(a["id"] for a in payload["inline_artifacts"])
+    assert payload["exec_summary"] == rt.result.final_answer
+    # Cards only: the report keeps its pointer line; no report card, output counts or work-file line.
+    assert not {"outputs", "report_changes", "work_files"} & payload.keys()
+    assert rt.result.final_answer.endswith("The full report is on the canvas.")
+    (request,) = router.reply_requests
+    assert "Files delivered in this Turn: 2025年经营会复盘_5页.pptx" in request.messages[-1].content
+    assert "quarter.csv" not in request.messages[-1].content
+
+
+@pytest.mark.asyncio
+async def test_completed_plan_without_delivered_files_emits_no_payload(tmp_path, monkeypatch) -> None:
+    art = await _versioned_artifact_store(tmp_path)
+    await _save(art, "quarter.csv", b"q,v\n1,2\n", kind="sandbox_output")
+    rt = await _run_delivering_plan(tmp_path, monkeypatch, art, analyst_payload={"title": "财务", "exec_summary": "一季度同比 -0.91%"})
+    assert rt.result.status == TurnStatus.COMPLETED
+    assert rt.parent_bus.find_all("lead.final.payload") == []
+
+
+@pytest.mark.asyncio
+async def test_blocked_plan_delivers_no_cards(tmp_path, monkeypatch) -> None:
+    """116 t_9dcfaade3668: a blocked plan's declared scenarios.csv was never the requested result."""
+    art = await _versioned_artifact_store(tmp_path)
+    await _save(art, "scenarios.csv", b"a,b\n")
+    rt = await _run_delivering_plan(tmp_path, monkeypatch, art, analyst_payload=None)
+    assert rt.result.status == TurnStatus.FAILED
+    assert rt.parent_bus.find_all("lead.final.payload") == []

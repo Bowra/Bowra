@@ -11,6 +11,13 @@ import {
 } from "./sidebar-nav";
 
 describe("unified sidebar navigation schema", () => {
+  it("uses one destination for the personal library on every sidebar", () => {
+    const nav = visibleSidebarNavigation({ capabilities: { my_results: true } });
+    expect(nav.filter((item) => item.id === "reports")).toMatchObject([{ labelKey: "my_results", route: "/results/" }]);
+    const withFeed = visibleSidebarNavigation({ capabilities: { my_results: true, home_feed: true } });
+    expect(withFeed.slice(0, 3).map((item) => item.labelKey)).toEqual(["home", "feed", "my_results"]);
+  });
+
   it("keeps the existing work order and places Agents before Capability Center", () => {
     expect(UNIFIED_SIDEBAR_NAV.map((item) => item.id)).toEqual([
       "new_work",
@@ -43,6 +50,7 @@ describe("unified sidebar navigation schema", () => {
 
   it.each([
     ["/", "", { primaryId: "new_work", leafId: "new_work" }],
+    ["/results/", "?view=shared", { primaryId: "reports", leafId: "reports" }],
     ["/reports/", "", { primaryId: "reports", leafId: "reports" }],
     ["/files/", "", { primaryId: "library", leafId: "files" }],
     ["/files/storage/", "", { primaryId: "library", leafId: "files" }],
@@ -205,8 +213,27 @@ describe("unified sidebar navigation schema", () => {
 
   it.each(["owner", "team_admin", "audit_admin", "member", null] as const)("requires an existing Agent capability for %s", (teamRole) => {
     expect(visibleSidebarNavigation({ teamRole }).some((item) => item.id === "agents")).toBe(false);
-    // Without the marketplace cutover no role is sent to the former built-in Agents page (IA P3 decision 5).
-    expect(visibleSidebarNavigation({ teamRole, capabilities: { subagent_creator: true } }).some((item) => item.id === "agents")).toBe(false);
+  });
+
+  it("names 新工作 首页 and adds 动态 after it, both pinnable, only with FEATURE_HOME_FEED", () => {
+    const off = visibleSidebarNavigation({ teamRole: "member", authenticated: true, capabilities: {} });
+    expect(off.slice(0, 2).map((item) => [item.id, item.labelKey])).toEqual([["new_work", "new_work"], ["reports", "reports"]]);
+    expect(off.some((item) => item.kind !== "group" && item.pin)).toBe(false);
+
+    const on = visibleSidebarNavigation({ teamRole: "member", authenticated: true, capabilities: { home_feed: true } });
+    expect(on.slice(0, 3)).toMatchObject([
+      { kind: "action", id: "new_work", labelKey: "home", action: "new-session", activeRoute: "/", pin: "home" },
+      { kind: "direct", id: "feed", labelKey: "feed", route: "/feed/", pin: "feed" },
+      { id: "reports" },
+    ]);
+  });
+
+  it.each([
+    ["/feed/", "?filter=mine", "", { primaryId: "feed", leafId: "feed" }],
+    ["/bowhead/feed/", "?item=run%3Ar1", "/bowhead", { primaryId: "feed", leafId: "feed" }],
+    ["/", "", "", { primaryId: "new_work", leafId: "new_work" }],
+  ])("selects 动态 on %s", (pathname, search, base, expected) => {
+    expect(activeSidebarDestination(pathname, search, base)).toEqual(expected);
   });
 });
 
@@ -228,13 +255,14 @@ describe("unified sidebar English labels", () => {
     const navigation = visibleSidebarNavigation({
       teamRole: "owner",
       authenticated: true,
-      capabilities: { subagent_management_v2: true, personal_mcp: true },
+      capabilities: { subagent_management_v2: true, personal_mcp: true, home_feed: true },
     });
     const keys = navigation.flatMap((item) =>
       item.kind === "group" ? [item.labelKey, ...item.children.map((child) => child.labelKey)] : [item.labelKey],
     );
-    keys.push("work", "recent_work", "search_all_work");
-    expect(keys).toEqual(expect.arrayContaining(["new_work", "knowledge", "centers.connections"]));
+    // 新工作 is the label while FEATURE_HOME_FEED is off.
+    keys.push("new_work", "work", "recent_work", "search_all_work");
+    expect(keys).toEqual(expect.arrayContaining(["home", "feed", "knowledge", "centers.connections"]));
     for (const key of keys) {
       const label = lookup(key);
       expect(typeof label, key).toBe("string");

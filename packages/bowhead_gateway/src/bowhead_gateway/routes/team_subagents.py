@@ -1360,7 +1360,10 @@ def _builtin_public(base: dict[str, Any], ov: Any | None) -> dict[str, Any]:
     name = str(base["name"])
     # Fields outside the manifest's team_overrides never take effect, even on legacy rows.
     ov = restrict_override_to_manifest(name, ov)
-    desc, _ = effective_description(str(base["description"]), ov)
+    from bowhead_core.agents.prompts.peer_block import description_for_display
+
+    # A legacy override the Lead filter hid is sent as a flag, not as the model-facing placeholder.
+    desc, description_hidden = description_for_display(effective_description(str(base["description"]), ov)[0])
     version = int(getattr(ov, "row_version", 0) or 0)
     enabled = bool(getattr(ov, "enabled", True))
     payload: dict[str, Any] = {
@@ -1368,6 +1371,7 @@ def _builtin_public(base: dict[str, Any], ov: Any | None) -> dict[str, Any]:
         "enabled": enabled,
         "model": effective_model(str(base["model"]), ov),
         "description": desc,
+        "description_hidden": description_hidden,
         "display_name": effective_display_name(name, ov),
         "max_iterations": int(base["max_iterations"]),
         "primary_capability": effective_primary_capability(
@@ -1580,16 +1584,16 @@ def _validate_builtin_override(
                 field_name,
             )
     # ⚠ review P1-2: passing lint does not ensure survival at rendering. description also passes hijack checks ('优先'
-    # and similar wording is absent from lint but in the hijack table); a hit replaces the entire text with '(描述含诱导措辞, 已隐藏)'.
+    # and similar wording is absent from lint but in the hijack table); a hit replaces the entire text with a placeholder.
     # Previously silently accepted, making admins believe routing bias took effect while the whole text was discarded and overwritten on next save.
     # **Reject on writes** so admins immediately know to reword (PRD user story #2's original wording triggers it).
     if body.description:
         from bowhead_core.agents.prompts.peer_block import (
-            sanitize_builtin_override_description,
+            screen_builtin_override_description,
         )
 
-        cleaned = sanitize_builtin_override_description(body.description, name="preflight")
-        if cleaned is None or cleaned.startswith("(描述含诱导措辞"):
+        screened = screen_builtin_override_description(body.description, name="preflight")
+        if screened is None or screened.hidden:
             _reject(
                 "builtin_description_hijack_rejected",
                 "description contains routing-hijack wording (e.g. 优先 / 必须 / 总是) that the Lead prompt strips; rephrase it as a plain capability description",

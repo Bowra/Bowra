@@ -24,7 +24,7 @@
  * (all sections, including charts), reporting chart counts as report-part counts.
  * Now describe actual phases:
  *   - Before compose (monotonic latch `selectComposeStarted`) → title "正在分析" + currently running
- *     step's backend Chinese headline (`selectRunningStepLabel`, e.g. "查询数据 · sales.xlsx");
+ *     step's name in the interface language (`selectRunningStepLabel`, e.g. "Query data · sales.xlsx");
  *     without running step, fall back to "已产出 N 张图".
  *   - After compose → title "正在更新报告" + "正在撰写报告".
  * ⚠ Phase uses canvas report-header **monotonic latch**, not existence of a running step —
@@ -106,7 +106,7 @@ export function useStreamingActivity(turnId: string | null): { title: string; de
   const figures = Number(figuresStr) || 0;
   const reportParts = Number(partsStr) || 0;
 
-  // report-streaming D3: currently running step — backend already supplies Chinese headline ("查询数据").
+  // report-streaming D3: currently running step, named by the shared step-name rule in the interface language.
   const subRunning = useCallback(
     (cb: () => void) => (turnId ? subscribeTurn(turnId, cb) : () => {}),
     [turnId],

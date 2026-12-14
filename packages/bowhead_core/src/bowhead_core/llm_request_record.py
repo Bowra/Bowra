@@ -26,6 +26,7 @@ from bowhead_router.request_record import RequestRecordEntry
 
 from bowhead_core.chat_reference_storage import ReferenceCipher, ReferenceScope
 from bowhead_core.sqlite_domains import domain_layout_active
+from bowhead_core.tool_action_trace import ToolActionStop
 
 RETENTION = timedelta(days=14)
 OMIT_CHUNK_BYTES = 256 * 1024
@@ -150,15 +151,18 @@ def prepare_request_records(
         for chunk in split_body(entry.canonical_body):
             digest = chunk.digest
             ref = {"f": chunk.field, "h": digest}
-            if chunk.field == HEADER_FIELD and entry.trace_call_id is not None:
-                ref["call"] = entry.trace_call_id
+            if chunk.field == HEADER_FIELD:
+                if entry.trace_call_id is not None:
+                    ref["call"] = entry.trace_call_id
+                if entry.purpose is not None:
+                    ref["purpose"] = entry.purpose
             if chunk.role is not None:
                 ref["role"] = chunk.role
             chunk_refs.append(ref)
             omitted = len(chunk.data) > OMIT_CHUNK_BYTES
             ciphertext = None if omitted else cipher.seal(scope=scope, purpose=CHUNK_PURPOSE, identity=f"{turn_id}:{digest}", content=chunk.data)
             chunks.append((turn_id, digest, ciphertext, len(chunk.data), int(omitted), created_at))
-        record_id = "lrq_" + uuid4().hex
+        record_id = entry.record_id or "lrq_" + uuid4().hex
         record = (
             record_id,
             turn_id,
@@ -231,6 +235,25 @@ async def write_prepared_request_records(db: aiosqlite.Connection, entries: Iter
     return written
 
 
+async def write_tool_stops(db: aiosqlite.Connection, stops: Iterable[ToolActionStop]) -> int:
+    """Attach a stop only to its existing send. No original record means no write."""
+    written = 0
+    for stop in stops:
+        trace = stop.trace
+        if trace.proposal_index is None or trace.trace_call_id is None or trace.selected_request_id is None:
+            continue
+        path = f'$[0].stops."{trace.proposal_index}"'
+        payload = json.dumps({"origin": trace.origin, "outcome": stop.outcome}, separators=(",", ":"))
+        async with db.execute(
+            "UPDATE llm_request_records SET chunk_hashes_json=json_insert(chunk_hashes_json,?,json(?)) "
+            "WHERE id=? AND turn_id=? AND json_extract(chunk_hashes_json,'$[0].f')=? "
+            "AND json_extract(chunk_hashes_json,'$[0].call')=? AND json_type(chunk_hashes_json,?) IS NULL",
+            (path, payload, trace.selected_request_id, trace.turn_id, HEADER_FIELD, trace.trace_call_id, path),
+        ) as cursor:
+            written += cursor.rowcount
+    return written
+
+
 async def write_request_records(db: aiosqlite.Connection, cipher: ReferenceCipher, entries: Iterable[RequestRecordEntry]) -> int:
     """Compatibility writer for explicit operator/test transactions; Gateway prepares separately."""
     entries = tuple(entries)
@@ -292,7 +315,9 @@ async def list_turn_request_records(db: aiosqlite.Connection, turn_id: str) -> l
     return [dict(zip((*_RECORD_COLUMNS, "change_count"), row, strict=True)) for row in rows]
 
 
-async def rebuild_request(db: aiosqlite.Connection, cipher: ReferenceCipher, record: dict[str, object]) -> RebuiltRequest:
+async def rebuild_request(
+    db: aiosqlite.Connection, cipher: ReferenceCipher, record: dict[str, object], *, include_changes: bool = True
+) -> RebuiltRequest:
     """Decrypt a record's chunks and change records and check the body against its digest."""
     turn_id = str(record["turn_id"])
     scope = ReferenceScope(
@@ -322,6 +347,15 @@ async def rebuild_request(db: aiosqlite.Connection, cipher: ReferenceCipher, rec
         values.append((ref["f"], json.loads(cipher.open(scope=scope, purpose=CHUNK_PURPOSE, identity=f"{turn_id}:{digest}", ciphertext=ciphertext))))
     body = rebuild_body(values)
     matches = None if omitted else hashlib.sha256(body).hexdigest() == record["request_digest"]
+
+    if not include_changes:
+        return RebuiltRequest(
+            record={key: value for key, value in record.items() if key != "chunk_hashes_json"},
+            body=body,
+            omitted_chunks=tuple(omitted),
+            digest_matches=matches,
+            changes=(),
+        )
 
     async with db.execute(
         "SELECT c.id, c.record_id, c.kind, c.detail_ciphertext, c.created_at FROM llm_request_changes c "

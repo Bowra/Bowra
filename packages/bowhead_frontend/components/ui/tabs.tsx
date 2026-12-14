@@ -3,7 +3,7 @@
 /**
  * Tabs (component unification P1, step 6, docs/design/组件统一-技术设计.md).
  *
- * Behavior and aria only; legacy appearance adds no visuals: caller supplies unchanged classes, inline styles and children.
+ * Behavior and aria; without an appearance it adds no visuals: the caller supplies classes, inline styles and children.
  * Appearance batch two: `TabList` `appearance` adds `ui-tabs ui-tabs--underline` (underlined tabs) or
  * `ui-tabs ui-tabs--segmented` (segmented-style tabs); styles/ui-refresh.css unifies them per spec.
  * Omit appearance to add no class (call site opts out of unification).

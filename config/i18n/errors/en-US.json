@@ -547,6 +547,8 @@
   "submission_store_unavailable": "The send state cannot be saved right now. Try again later.",
   "suspended": "This team is suspended, so this action is unavailable. Contact your system administrator.",
   "tamper": "Deployment license verification failed. Contact your system administrator to check the license and deployment configuration.",
+  "already_activated": "This installation is already activated. Sign in with the administrator account.",
+  "invalid_seat_limit": "This license allows no users: its seat limit must be at least 1. Ask your vendor for a corrected license, then activate again.",
   "target_user_not_found": "This member was not found in the current team. Refresh the member list and try again.",
   "team_membership_required": "You are no longer a member of the current team. Refresh the page or switch teams and try again.",
   "team_model_runtime_unavailable": "The team model service is temporarily unavailable. Your choice was saved; refresh and try again later.",

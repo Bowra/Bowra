@@ -593,6 +593,21 @@ def _turn_ordinals(first_writes: Iterable[tuple[str, str]]) -> dict[str, int]:
     return {turn_id: index for index, (turn_id, _) in enumerate(ordered, start=1)}
 
 
+LIBRARY_REPORT_SECTION_SQL = f"superseded=0 AND quarantined=0 AND kind!='meta' AND kind NOT IN ({_REPORT_AUXILIARY_KINDS_SQL})"
+
+
+@dataclass(frozen=True)
+class LibraryReportFilter:
+    """Additional filters for the cross-conversation read, applied before LIMIT."""
+
+    oldest: bool = False
+    archived: bool = False
+    target: str | None = None
+    include_empty: bool = False
+    query: str = ""
+    boundary: tuple[str, str, str] | None = None
+
+
 @dataclass
 class CanvasStore:
     db_path: str | Path
@@ -2228,6 +2243,7 @@ class CanvasStore:
         workspace_ids: list[str] | None = None,
         exclude_user_id: str | None = None,
         after: list[Any] | None = None,
+        library: LibraryReportFilter | None = None,
     ) -> list[dict[str, Any]]:
         """P4.2: 跨 session 列用户所有 canvas (带 sections_count + last_activity).
         sort: updated_desc / sections_desc / title_asc.
@@ -2283,10 +2299,49 @@ class CanvasStore:
         )
         report_kinds = f" AND kind NOT IN ({_REPORT_AUXILIARY_KINDS_SQL})" if report_surface else ""
         keys = _REPORT_LIST_SORT_KEYS[normalize_report_list_sort(sort)]
+        source_column = "NULL"
+        if library:
+            # Both qualification and title/count projection must use the same section.
+            report_kinds = f" AND {LIBRARY_REPORT_SECTION_SQL}"
+            visible = f"FROM canvas_sections WHERE canvas_id=c.id AND hidden_for_chat_mode=0{report_kinds}"
+            valid = f"EXISTS(SELECT 1 {visible})"
+            if library.include_empty:
+                valid = f"({valid} OR NOT EXISTS(SELECT 1 FROM canvas_sections WHERE canvas_id=c.id AND kind IN ({_REPORT_AUXILIARY_KINDS_SQL})))"
+            where_sql += f" AND {valid}"
+            if library.archived:
+                where_sql += " AND c.status='archived'"
+            if library.target:
+                where_sql += " AND c.id=?"
+                params.append(library.target)
+            if session_ids is None:
+                source_column = """(SELECT title FROM sessions origin WHERE origin.id=c.session_id
+                    AND origin.workspace_id=c.workspace_id AND origin.user_id=c.user_id AND origin.deleted_at IS NULL)"""
+            if library.query:
+                # Match literal visible strings only. JSON property names and referenced
+                # objects are never a search surface, including on the shared reader.
+                body = f"""EXISTS(SELECT 1 {visible} AND EXISTS(
+                   SELECT 1 FROM json_tree(CASE WHEN json_valid(payload) THEN payload ELSE '{{}}' END) jt
+                   WHERE jt.type='text' AND jt.key IN ('text','title','markdown','heading','label','subtitle','content','description','h1','h2','h3')
+                   AND (jt.path='$' OR jt.path GLOB '$.items[[]*]' OR jt.path GLOB '$.blocks[[]*]'
+                       OR jt.path GLOB '$.paragraphs[[]*]' OR jt.path GLOB '$.sections[[]*]')
+                   AND instr(lower(jt.value),lower(?))>0))"""
+                if self._fts_enabled and len(library.query) >= 3:
+                    body = f"(c.id IN (SELECT canvas_id FROM canvas_fts WHERE canvas_fts MATCH ?) AND {body})"
+                where_sql += f" AND (instr(lower(c.title),lower(?))>0 OR instr(lower({source_column}),lower(?))>0 OR {body})"
+                params.extend([library.query, library.query])
+                if self._fts_enabled and len(library.query) >= 3:
+                    params.append(_fts_match_query(library.query))
+                params.append(library.query)
+            direction = "ASC" if library.oldest else "DESC"
+            keys = (("updated_at", direction), ("id", direction))
+            if library.boundary:
+                comparison = ">" if library.oldest else "<"
+                where_sql += f" AND (c.updated_at,'report','report:'||c.id) {comparison} (?,?,?)"
+                params.extend(library.boundary)
         inner = f"""
             SELECT c.id, c.session_id, c.workspace_id, c.user_id, c.title,
                    c.status, c.created_at, c.updated_at,
-                   COALESCE(c.title, '') AS sort_title,
+                   {source_column} AS source_title, COALESCE(c.title, '') AS sort_title,
                    (SELECT COUNT(*) FROM canvas_sections s
                     WHERE s.canvas_id = c.id AND s.hidden_for_chat_mode = 0{report_kinds}) AS sec_count,
                    (SELECT COUNT(*) FROM canvas_sections sq
@@ -2347,6 +2402,7 @@ class CanvasStore:
                 "updated_at": r["updated_at"],
                 "sections_count": int(r["sec_count"] or 0),
                 "first_section_title": first_title_map.get(r["id"]),
+                **({"source_title": r["source_title"]} if library else {}),
             }
             for r in rows
         ]

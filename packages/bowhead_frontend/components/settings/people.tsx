@@ -7,7 +7,8 @@ import { useTranslations } from "next-intl";
 import { useEditionMemberDetails } from "@/edition/member-details";
 import { OrganizationProfileDialog } from "@/components/admin/access/local-directory-dialogs";
 import { MembersTable } from "@/components/admin/members/members-table";
-import { Tab, TabList, Tabs } from "@/components/ui/tabs";
+import { DepartmentsPanel } from "@/components/admin/access/departments";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { PromoteModal } from "@/components/admin/members/promote-modal";
 import { TransferOwnerDialog } from "@/components/admin/members/transfer-owner-dialog";
@@ -84,6 +85,8 @@ export function SettingsPeople() {
   const spaceRoleLabel = useSpaceRoleLabel();
   const tCommon = useTranslations("common");
   const tSpaces = useTranslations("settings.workspaces");
+  const directoryText = useTranslations("localDirectory");
+  const [departmentsEnabled, setDepartmentsEnabled] = useState(false);
   const [localDirectory, setLocalDirectory] = useState(false);
   const [organization, setOrganization] = useState<{ teamId: string; member: AdminMemberRow } | null>(null);
   const searchParams = useSearchParams();
@@ -119,7 +122,7 @@ export function SettingsPeople() {
   const [bulkRemovalBusy, setBulkRemovalBusy] = useState(false);
   const [bulkRemovalResult, setBulkRemovalResult] = useState<{ removed: number; failed: string[] } | null>(null);
   const [canViewCredits, setCanViewCredits] = useState(false);
-  const [activeView, setActiveView] = useState<"members" | "invites">("members");
+  const [activeView, setActiveView] = useState<"members" | "invites" | "departments">("members");
   // 批量添加: the Team it was opened for (a Team switch closes it), and how people are added.
   const [bulkTeamId, setBulkTeamId] = useState<string | null>(null);
   const [bulkMode, setBulkMode] = useState<"paste" | "upload">("upload");
@@ -182,7 +185,8 @@ export function SettingsPeople() {
 
   useEffect(() => {
     const params = new URL(window.location.href).searchParams;
-    setActiveView(params.get("view") === "invites" ? "invites" : "members");
+    const view = params.get("view");
+    setActiveView(view === "invites" || view === "departments" ? view : "members");
     setMemberSearch((params.get("q") ?? "").slice(0, 120));
     setDebouncedMemberSearch((params.get("q") ?? "").slice(0, 120));
     setInviteSearch((params.get("invite_q") ?? "").slice(0, 120));
@@ -224,10 +228,10 @@ export function SettingsPeople() {
 
   useEffect(() => { setSelectedMemberIds([]); }, [debouncedMemberSearch, memberPage, memberRole]);
 
-  function selectView(view: "members" | "invites") {
+  function selectView(view: "members" | "invites" | "departments") {
     setActiveView(view);
     const url = new URL(window.location.href);
-    if (view === "invites") url.searchParams.set("view", "invites");
+    if (view !== "members") url.searchParams.set("view", view);
     else url.searchParams.delete("view");
     window.history.replaceState(withoutNextRouterHistoryMarkers(window.history.state), "", url);
   }
@@ -312,11 +316,13 @@ export function SettingsPeople() {
       if (meResult.status === "fulfilled") {
         setCurrentUserId(meResult.value.id);
         setCurrentTeamId(meResult.value.team_id);
+        setDepartmentsEnabled(meResult.value.capabilities?.local_departments === true);
         setLocalDirectory(meResult.value.capabilities?.local_directory === true);
         setSpaceAdminV2(meResult.value.capabilities?.space_admin_v2 === true);
         setCanViewCredits(meResult.value.credit_capabilities?.credits_read === true);
       } else {
         setCurrentUserId("");
+        setDepartmentsEnabled(false);
         setLocalDirectory(false);
         setSpaceAdminV2(false);
         setCanViewCredits(false);
@@ -472,7 +478,9 @@ export function SettingsPeople() {
     .includes(inviteSpaceSearch.trim().toLowerCase()));
   const hasStaleData = Boolean(error && data);
   const roleLabel = data ? t(`role_${data.your_role}`) : "";
-  const displayView = showInvites ? activeView : "members";
+  const showDepartments = departmentsEnabled && localDirectory && canManageMembers && Boolean(currentTeamId);
+  const showTabs = showInvites || showDepartments;
+  const displayView = activeView === "departments" && !showDepartments ? "members" : activeView;
 
   function formatActionError(e: unknown): string {
     if (e instanceof AdminMembersError) {
@@ -933,7 +941,7 @@ export function SettingsPeople() {
       <SettingsHeaderSlot
         // The caller's own team role, as plain text: it explains what this page lets them change.
         meta={data ? <span className="people-role-note">{t("your_role")} <strong>{roleLabel}</strong></span> : null}
-        actions={canManageMembers && (directCreateAvailable || invitationCreationAvailable) ? (
+        actions={displayView !== "departments" && canManageMembers && (directCreateAvailable || invitationCreationAvailable) ? (
           <>
             <Button icon={Upload} onClick={() => {
               // A fresh start: nothing left over from a drawer a Team switch hid.
@@ -977,28 +985,31 @@ export function SettingsPeople() {
 
       {data ? (
         <section className="people-list-section">
-          {/* Members and pending invites are two tabs only when there can be invites (SaaS, or invites left over);
-            * otherwise the member list follows the head directly, without a strip of one tab. */}
-          {showInvites ? (
-            <Tabs value={displayView} onValueChange={selectView} idBase="people">
+          <Tabs value={displayView} onValueChange={selectView} idBase="people">
+            {showTabs && (
               <TabList appearance="underline" className="people-view-tabs" aria-label={t("view_label")}>
                 <Tab value="members" aria-controls="people-panel-members">
                   {memberResultsPending ? t("view_members_searching") : memberFilterActive
                     ? t("view_members_filtered", { count: memberTotal })
                     : t("view_members", { count: memberTotal })}
                 </Tab>
-                <Tab value="invites" aria-controls="people-panel-invites">
+                {showDepartments && <Tab value="departments">{directoryText("departments")}</Tab>}
+                {showInvites && <Tab value="invites" aria-controls="people-panel-invites">
                   {inviteResultsPending ? t("view_invites_searching") : invitesError
                     ? t("view_invites_unavailable") : inviteFilterActive
                       ? t("view_invites_filtered", { count: invitesTotal })
                     : t("view_invites", { count: invitesTotal })}
-                </Tab>
+                </Tab>}
               </TabList>
-            </Tabs>
-          ) : null}
-          {displayView === "members" ? (
+            )}
+            {showDepartments && (
+              <TabPanel value="departments" className="people-view-panel">
+                <DepartmentsPanel key={currentTeamId} teamId={currentTeamId} />
+              </TabPanel>
+            )}
+          {displayView === "members" && (
             <div
-              {...(showInvites ? { role: "tabpanel", "aria-labelledby": "people-tab-members" } : {})}
+              {...(showTabs ? { role: "tabpanel", "aria-labelledby": "people-tab-members" } : {})}
               id="people-panel-members"
               className="people-view-panel"
             >
@@ -1060,8 +1071,8 @@ export function SettingsPeople() {
               <PeoplePagination position="bottom" page={memberPage} total={memberTotal} size={pageSize} loading={memberResultsPending}
                 onPageChange={(page) => { setSelectedMemberIds([]); setMemberPage(page); }} onSizeChange={changePageSize} />
             </div>
-          ) : (
-            <div role="tabpanel" id="people-panel-invites" aria-labelledby="people-tab-invites" className="people-view-panel">
+          )}
+            <TabPanel value="invites" className="people-view-panel">
               <div className="people-list-toolbar">
                 <Field id="settings-people-invite-search" label={t("search_invite_label")}>
                   <input id="settings-people-invite-search" className="settings-input" type="search"
@@ -1078,8 +1089,8 @@ export function SettingsPeople() {
                 busy={inviteBusy} onResend={resendInvite} onRevoke={revokeInvite} />}
               {!invitesError ? <PeoplePagination position="bottom" page={invitePage} total={invitesTotal} size={pageSize}
                 loading={inviteResultsPending} onPageChange={setInvitePage} onSizeChange={changePageSize} /> : null}
-            </div>
-          )}
+            </TabPanel>
+          </Tabs>
         </section>
       ) : null}
 
@@ -1202,7 +1213,7 @@ export function SettingsPeople() {
 
       {memberDrawerOpen && shownMember ? (
         <PersonDrawer
-          key={shownMember.id}
+          key={`person:${currentTeamId}:${shownMember.id}`}
           memberId={shownMember.id}
           row={data?.items.find((member) => member.user_id === shownMember.id) ?? null}
           tab={shownMember.tab}
@@ -1277,7 +1288,8 @@ export function SettingsPeople() {
 
       {localDirectory && canManageMembers && organization && organization.teamId === currentTeamId && (
         <OrganizationProfileDialog
-          key={organization.member.user_id}
+          departmentsEnabled={showDepartments}
+          key={`organization:${organization.teamId}:${organization.member.user_id}`}
           teamId={currentTeamId}
           memberId={organization.member.user_id}
           name={organization.member.display_name || organization.member.email}
@@ -1495,6 +1507,7 @@ function PendingInvites({
   onRevoke: (inviteId: string) => Promise<void>;
 }) {
   const t = useTranslations("settings.people");
+  const tCommon = useTranslations("common");
   if (invites.length === 0) {
     return <EmptyState kind={isFiltered ? "no-match" : "empty"} layout="list" title={t(isFiltered ? "pending_search_empty" : "pending_empty")} />;
   }
@@ -1518,7 +1531,7 @@ function PendingInvites({
                 <summary>{t("pending_assignment_show")}</summary>
                 <span>{invite.initial_workspace_grants.map((grant) =>
                   spaces.find((space) => space.workspace_id === grant.workspace_id)?.name ?? t("pending_assignment_unknown"),
-                ).join("、")}</span>
+                ).join(tCommon("list_separator"))}</span>
               </details>
             ) : null}
           </div>

@@ -119,12 +119,13 @@ async def test_access_store_deny_wins_and_allowlist(stores) -> None:
     assert decision["allowed"] is True
     assert decision["reason"] == "allowed_by_grant"
 
+    other = await access.create_group(team_id=team.id, workspace_id=ws_id, name="Support", created_by=creator.id)
     await access.create_or_update_resource_grant(
         team_id=team.id,
         resource_kind="skill",
         resource_id="restricted",
         principal_type="group",
-        principal_id="grp_other",
+        principal_id=other.id,
         permission="use",
         effect="allow",
         created_by=creator.id,

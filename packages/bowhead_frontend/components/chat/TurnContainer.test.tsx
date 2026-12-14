@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 import { renderIntl } from "@/__tests__/intl-render";
+import { CANVAS_FOCUS_DATA_EVENT } from "@/lib/canvas-workspace-focus";
 import { dispatchToTurnStore } from "@/lib/turn-store-dispatch";
 import {
   _resetAllTurnsForTesting,
@@ -164,13 +165,29 @@ it.each(["", "/bowhead", "/ai/apps/bowhead"])("downloads sent attachments on bro
       turnId: "t-download", user: "Review this file", running: true,
       userAttachments: [{ fileId: "art_sent", filename: "large.csv", mime: "text/csv", size: 20 * 1024 * 1024 }],
     })} />);
-    fireEvent.click(container.querySelector(".ub-attachments .v2-chip")!);
+    fireEvent.click(container.querySelector(".ub-attachments .v2-chip__dl")!);
     await waitFor(() => expect(click).toHaveBeenCalledOnce());
     const anchor = click.mock.contexts[0] as HTMLAnchorElement;
     expect(anchor.getAttribute("href")).toBe(`${prefix}/api/v1/files/art_sent`);
   } finally {
     delete window.__BOWHEAD_BASE_PATH__;
     click.mockRestore();
+  }
+});
+
+it("opens a sent attachment in Results", () => {
+  const opened: string[] = [];
+  const listen = (event: Event) => opened.push((event as CustomEvent<{ artifactId: string }>).detail.artifactId);
+  window.addEventListener(CANVAS_FOCUS_DATA_EVENT, listen);
+  try {
+    const { container } = renderIntl(<TurnContainer runner={emptyRunner({
+      turnId: "t-download", user: "Review this file", running: true,
+      userAttachments: [{ fileId: "art_sent", filename: "large.csv", mime: "text/csv", size: 20 * 1024 * 1024 }],
+    })} />);
+    fireEvent.click(container.querySelector(".ub-attachments .v2-chip__open-hit")!);
+    expect(opened).toEqual(["art_sent"]);
+  } finally {
+    window.removeEventListener(CANVAS_FOCUS_DATA_EVENT, listen);
   }
 });
 
@@ -209,11 +226,27 @@ describe("TurnContainer composition (Phase 1.7-B)", () => {
           ],
         },
         "请根据上下文自行判断",
+        "、",
       );
 
       expect(fallback).toContain("主要看哪个区域?: 华中");
       expect(fallback).toContain("重点看哪些指标?: 请根据上下文自行判断");
       expect(fallback).not.toContain("__bowhead_question_skip__");
+    });
+
+    // 2026-12-11 English run: answers were joined with a Chinese "、" in the English UI.
+    it("joins answers with the interface language's list separator", () => {
+      const submit = {
+        values: ["Which measure?: Revenue", "Which period?: Month"],
+        answers: [
+          { question: "Which measure?", source: "custom" as const, answer: "Revenue" },
+          { question: "Which period?", source: "custom" as const, answer: "Month" },
+        ],
+      };
+      expect(clarificationMultiFallbackText(submit, "Decide from context", ", "))
+        .toBe("Which measure?: Revenue, Which period?: Month");
+      expect(clarificationMultiFallbackText(submit, "请根据上下文自行判断", "、"))
+        .toBe("Which measure?: Revenue、Which period?: Month");
     });
   });
 
@@ -854,6 +887,65 @@ describe("TurnContainer composition (Phase 1.7-B)", () => {
   });
 
   describe("UserMessage plain-text", () => {
+    it("keeps the line breaks of a sent message", () => {
+      // Mutation: drop pre-wrap's carrier (render the text outside ExpandableText) → the 116 survey ran into one paragraph.
+      const text = "第一章\n- 背景\n- 目标";
+      const { container } = renderIntl(
+        <TurnContainer runner={emptyRunner({ turnId: "t-ub-lines", user: text, running: true })} />,
+      );
+      const body = container.querySelector('[data-testid="user-msg-text"] .ui-expandable-text__body');
+      expect(body?.textContent).toBe(text);
+    });
+
+    it("a long message expanded while its Turn runs stays expanded once the Turn is archived", () => {
+      // Mutation: keep the expanded state inside the message → the archived copy remounts folded.
+      const lineHeight = 21;
+      Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("ui-expandable-text__body") ? 40 * lineHeight : 0;
+        },
+      });
+      const realStyle = window.getComputedStyle.bind(window);
+      const styleSpy = vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element) =>
+        new Proxy(realStyle(el), {
+          get(target, prop) {
+            if (prop === "lineHeight") return `${lineHeight}px`;
+            if (prop === "fontSize") return "14px";
+            const value = Reflect.get(target, prop, target);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        }),
+      );
+      try {
+        const user = "很长的问题\n".repeat(40);
+        function Flow() {
+          const [archived, setArchived] = useState(false);
+          return (
+            <>
+              <button type="button" data-testid="archive" onClick={() => setArchived(true)}>archive</button>
+              <TurnContainer
+                runner={archived
+                  ? emptyRunner({ archivedTurns: [archivedTurn({ turnId: "t-long", user, userMsgId: "bub-msg-long" })] })
+                  : emptyRunner({ turnId: "t-long", user, userMsgId: "bub-msg-long", running: true })}
+              />
+            </>
+          );
+        }
+        const { container, getByTestId } = renderIntl(<Flow />);
+        const toggle = () => container.querySelector<HTMLButtonElement>('[data-testid="user-msg-text"] .ui-expandable-text__toggle')!;
+        expect(toggle().getAttribute("aria-expanded")).toBe("false");
+        fireEvent.click(toggle());
+        expect(toggle().getAttribute("aria-expanded")).toBe("true");
+        fireEvent.click(getByTestId("archive"));
+        expect(container.querySelectorAll('[data-testid="user-msg"]')).toHaveLength(1);
+        expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      } finally {
+        styleSpy.mockRestore();
+        delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+      }
+    });
+
     it("user message has no background fill (plain-text path)", () => {
       const { container } = renderIntl(
         <TurnContainer

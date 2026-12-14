@@ -50,6 +50,34 @@ describe("PresetDirectory", () => {
     expect(screen.getByText("暂无可用的预置连接器")).toBeTruthy();
   });
 
+  it("describes a known preset in the interface language and keeps the catalog text for an unknown one", () => {
+    const presets: ConnectorPreset[] = [
+      { id: "zapier", name: "Zapier", icon: "plug", kind: "mcp", auth: "oauth", blurb: "Catalog text", mcp_url: "https://mcp.zapier.com/api/v1/connect" },
+      { id: "acme", name: "Acme", icon: "cloud", kind: "mcp", auth: "none", blurb: "Acme catalog text", mcp_url: "https://acme.example/mcp" },
+    ];
+    renderIntl(<PresetDirectory presets={presets} onPick={() => {}} />, { locale: "en-US" });
+    expect(screen.getByText("Thousands of apps, via your Zapier account")).toBeTruthy();
+    expect(screen.queryByText("Catalog text")).toBeNull();
+    expect(screen.getByText("Acme catalog text")).toBeTruthy();
+    cleanup();
+    renderIntl(<PresetDirectory presets={presets} onPick={() => {}} />, { locale: "de-DE" });
+    expect(screen.getByText("Tausende Apps über Ihr Zapier-Konto")).toBeTruthy();
+  });
+
+  it("finds a preset by its description in the interface language", () => {
+    const many: ConnectorPreset[] = Array.from({ length: 8 }, (_, i) => ({
+      id: i === 0 ? "stripe" : `c${i}`,
+      name: i === 0 ? "Stripe" : `Conn ${i}`,
+      icon: "card",
+      kind: "mcp",
+      auth: "oauth",
+    }));
+    renderIntl(<PresetDirectory presets={many} onPick={() => {}} />, { locale: "en-US" });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "invoices" } });
+    expect(screen.getByText("Stripe")).toBeTruthy();
+    expect(screen.queryByText("Conn 3")).toBeNull();
+  });
+
   it("filters via search when there are more than 6 presets", () => {
     const many: ConnectorPreset[] = Array.from({ length: 8 }, (_, i) => ({
       id: `c${i}`,

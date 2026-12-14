@@ -3,7 +3,7 @@
 A best-effort denylist that strips credential-shaped substrings from any string
 that may reach the LLM / logs / ctx. It lives in its OWN dependency-free module so
 the cred-leak chokepoints can share ONE implementation without import cycles:
-``openapi_tool_source`` (engine error/success text), ``team_tool_registry_view``
+``openapi_tool_source`` (engine error text), ``team_tool_registry_view``
 (isError bridge), and ``tool_registry.execute()`` (the funnel where EVERY tool's
 raised-exception text becomes ``invocation.error`` — native / MCP / team-created).
 
@@ -11,11 +11,19 @@ Scope (cca engine security disposition): this is the BEST-EFFORT layer. A regex
 denylist of credential SHAPES is irreducibly incomplete — the STRUCTURAL guarantees
 (error paths echo only bounded safe fields; injected auth headers are scrubbed) are
 what's gate-able. Scrub is the belt-and-suspenders net on top.
+
+``scrub`` is for error and diagnostic text. Its keyword rules remove the word after "token",
+"password", "Basic" and similar words, so ordinary prose loses words ("a Basic AI step",
+"a token per request"). Tool results, tool metadata and model-written text therefore do not go
+through it: what a service returns has only the credentials Bowhead sent removed, by exact value
+(``sent_credentials`` + ``redact_values``).
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 _SCRUB_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?i)bearer\s+\S+"), "Bearer [redacted]"),  # \S+ catches base64url JWTs (+/=)
@@ -48,3 +56,49 @@ def scrub(s: str) -> str:
     for pat, repl in _SCRUB_PATTERNS:
         s = pat.sub(repl, s)
     return s
+
+
+# Request headers that carry no credential, so their values are never treated as one.
+_NON_CREDENTIAL_HEADERS = frozenset({"accept", "accept-encoding", "content-type", "user-agent", "host", "mcp-protocol-version"})
+
+
+def sent_credentials(headers: Mapping[str, str]) -> list[str]:
+    """The credential values a request carried: each header value, and the token after a scheme or
+    prefix (``Bearer <token>``, ``ApiKey <key>`` give both forms). Longest first, so a whole header
+    value is replaced before its token."""
+    values: set[str] = set()
+    for name, value in headers.items():
+        if not isinstance(value, str) or name.lower() in _NON_CREDENTIAL_HEADERS:
+            continue
+        value = value.strip()
+        if not value:
+            continue
+        values.add(value)
+        _, _, token = value.partition(" ")
+        if token.strip():
+            values.add(token.strip())
+    return sorted(values, key=lambda secret: (-len(secret), secret))
+
+
+def redact_values(value: Any, secrets: Iterable[str]) -> Any:
+    """Replace every exact occurrence of each secret in the strings of ``value`` (a string, or
+    lists and dicts of them, keys included) with ``[redacted]``. Everything else is kept as is."""
+    secrets = [secret for secret in secrets if secret]
+    if not secrets:
+        return value
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, str):
+            for secret in secrets:
+                if secret in node:
+                    node = node.replace(secret, "[redacted]")
+            return node
+        if isinstance(node, list):
+            return [walk(item) for item in node]
+        if isinstance(node, tuple):
+            return tuple(walk(item) for item in node)
+        if isinstance(node, dict):
+            return {walk(key): walk(item) for key, item in node.items()}
+        return node
+
+    return walk(value)

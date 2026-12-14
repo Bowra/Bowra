@@ -32,7 +32,7 @@ vi.mock("@/lib/feedback-candidates-api", () => ({
 describe("AgentCreateEntry", () => {
   it("explains that creation needs a Space instead of silently returning Home", async () => {
     spaceSelection.mockReturnValue({ loading: false, error: null, activeId: null });
-    useAuthSession.mockReturnValue({ me: { team_role: "owner", capabilities: { subagent_creator: true } } });
+    useAuthSession.mockReturnValue({ me: { team_role: "owner", capabilities: {} } });
     const view = render(<AgentCreateEntry />);
     expect(view.getByText("create_no_space_title")).toBeTruthy();
     expect(view.getByText("create_no_space_body_manage")).toBeTruthy();
@@ -44,7 +44,7 @@ describe("AgentCreateEntry", () => {
 
   it("tells a member without a Space whom to ask, with no settings link", () => {
     spaceSelection.mockReturnValue({ loading: false, error: null, activeId: null });
-    useAuthSession.mockReturnValue({ me: { team_role: "member", capabilities: { subagent_creator: true } } });
+    useAuthSession.mockReturnValue({ me: { team_role: "member", capabilities: {} } });
     const view = render(<AgentCreateEntry />);
     expect(view.getByText("create_no_space_body_member")).toBeTruthy();
     expect(view.queryByRole("button", { name: "create_no_space_action" })).toBeNull();
@@ -63,7 +63,7 @@ describe("AgentCreateEntry", () => {
   it("carries an adopted Agent purpose into the right-side creation flow", async () => {
     window.history.replaceState(null, "", "/agents/new/?feedback_prefill=1&ref=new");
     useAuthSession.mockReturnValue({
-      me: { capabilities: { subagent_creator: true } },
+      me: { capabilities: {} },
     });
     peekFeedbackPrefill.mockReturnValue({
       prefill: { kind: "cca_intent", purpose: "整理会议行动项" },
@@ -80,7 +80,7 @@ describe("AgentCreateEntry", () => {
 
   it("opens an empty right-side creation flow without a handoff purpose", async () => {
     useAuthSession.mockReturnValue({
-      me: { capabilities: { subagent_creator: true } },
+      me: { capabilities: {} },
     });
 
     render(<AgentCreateEntry />);
@@ -92,7 +92,7 @@ describe("AgentCreateEntry", () => {
 
   it("keeps the direct creation entry usable when session storage is denied", async () => {
     useAuthSession.mockReturnValue({
-      me: { capabilities: { subagent_creator: true } },
+      me: { capabilities: {} },
     });
     vi.stubGlobal("sessionStorage", {
       setItem: () => { throw new Error("storage denied"); },
@@ -103,10 +103,8 @@ describe("AgentCreateEntry", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/?agent_create=1"));
   });
 
-  it("returns a direct deep link to the market when creation is disabled", async () => {
-    useAuthSession.mockReturnValue({
-      me: { capabilities: { subagent_creator: false } },
-    });
+  it("returns a direct deep link to the market while no one is signed in", async () => {
+    useAuthSession.mockReturnValue({ me: null });
 
     render(<AgentCreateEntry />);
 

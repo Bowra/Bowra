@@ -26,6 +26,7 @@ from bowhead_core.config_copilot import (
     FormRegistration,
     LiteApplyError,
     MaterializeResult,
+    coded_note,
     register_form,
 )
 from bowhead_core.language_context import german_ai_output_enabled
@@ -94,6 +95,7 @@ async def _scheduled_context(ctx: FormContext) -> str:
 async def _scheduled_materialize(ctx: FormContext, data: dict[str, Any]) -> MaterializeResult:
     issues: list[FieldIssue] = []
     notes: dict[str, str] = {}
+    note_codes: dict[str, dict[str, Any]] = {}
     normalized = dict(data)
 
     error = cron_validation_error(str(normalized.get("cron", "")))
@@ -142,7 +144,9 @@ async def _scheduled_materialize(ctx: FormContext, data: dict[str, Any]) -> Mate
             suffix += 1
             candidate = f"{name[:55]} ({suffix})"[:60]
         normalized["name"] = candidate
-        notes["name"] = f"与已有任务重名，已改为「{candidate}」"
+        notes["name"], note_codes["name"] = coded_note(
+            "name_renamed", f"A task with this name already exists; renamed to “{candidate}”.", name=candidate
+        )
 
     intent = (ctx.intents.get("workspace") or "").strip()
     if intent:
@@ -151,18 +155,21 @@ async def _scheduled_materialize(ctx: FormContext, data: dict[str, Any]) -> Mate
         matches = [item for item in spaces if str(item.get("name") or "").strip() == intent]
         if len(matches) == 1:
             normalized["workspace_id"] = matches[0]["workspace_id"]
-            notes["workspace_id"] = f"已按你的描述选择空间「{intent}」"
+            notes["workspace_id"], note_codes["workspace_id"] = coded_note(
+                "workspace_selected", f"Chose the Space “{intent}” from your description.", space=intent
+            )
         else:
             issues.append(
                 FieldIssue(
                     field="workspace_id",
                     code="workspace_intent_unresolved",
-                    message=f"空间「{intent}」未找到或有歧义，已保持当前空间",
+                    message=f"No single Space is named “{intent}”; the current Space is kept.",
                     repairable=False,
+                    params={"space": intent},
                 )
             )
 
-    return MaterializeResult(normalized=normalized, issues=issues, notes=notes)
+    return MaterializeResult(normalized=normalized, issues=issues, notes=notes, note_codes=note_codes)
 
 
 async def _visible_scheduled_jobs(ctx: FormContext) -> list[Any]:
@@ -295,7 +302,11 @@ async def _appearance_materialize(ctx: FormContext, data: dict[str, Any]) -> Mat
         resolved = await _appearance_resolved(ctx)
         for field in sorted(set(patch) & set(resolved["locks"])):
             patch.pop(field)
-            issues.append(FieldIssue(field=field, code="team_locked", message="该字段被团队策略锁定，个人设置不会生效", repairable=False))
+            issues.append(
+                FieldIssue(
+                    field=field, code="team_locked", message="Team policy locks this field; a personal setting has no effect.", repairable=False
+                )
+            )
     return MaterializeResult(normalized=patch, issues=issues)
 
 
@@ -487,7 +498,7 @@ async def _ws_i18n_materialize(ctx: FormContext, data: dict[str, Any]) -> Materi
     notes: dict[str, str] = {}
     if KEY_DEFAULT_DATA_LANGUAGE in patch:
         # Informational note, not an issue: notes pass through propose payload to light confirmation; Lead text must explain scope.
-        notes[KEY_DEFAULT_DATA_LANGUAGE] = "空间数据语言影响全空间成员的 LLM 翻译方向"
+        notes[KEY_DEFAULT_DATA_LANGUAGE] = "The Space data language sets the AI translation direction for every member of the Space."
     return MaterializeResult(normalized=patch, notes=notes)
 
 
@@ -639,59 +650,77 @@ async def _llm_provider_materialize(ctx: FormContext, data: dict[str, Any]) -> M
     normalized = dict(data)
     issues: list[FieldIssue] = []
     notes: dict[str, str] = {}
+    note_codes: dict[str, dict[str, Any]] = {}
 
     protocol = str(normalized.get("protocol") or "").strip()
     if protocol not in _CAPS_BY_PROTOCOL:
-        issues.append(FieldIssue(field="protocol", code="protocol_unknown", message=f"protocol 只能是：{'、'.join(_PROVIDER_PROTOCOLS)}"))
+        options = " / ".join(_PROVIDER_PROTOCOLS)
+        issues.append(
+            FieldIssue(field="protocol", code="protocol_unknown", message=f"protocol must be one of: {options}", params={"options": options})
+        )
         protocol = ""
     normalized["protocol"] = protocol
 
     runtime_key = _normalize_runtime_key(str(normalized.get("name") or ""))
     if not runtime_key or not _RUNTIME_KEY_RE.match(runtime_key):
-        issues.append(FieldIssue(field="name", code="name_invalid", message="name 需以字母或数字开头，只含字母数字和 _ . -"))
+        issues.append(
+            FieldIssue(
+                field="name", code="name_invalid", message="name must start with a letter or digit and contain only letters, digits, _ . and -"
+            )
+        )
     else:
         if runtime_key != (normalized.get("name") or ""):
-            notes["name"] = f"已规范化为 {runtime_key}"
+            notes["name"], note_codes["name"] = coded_note("provider_name_normalized", f"Normalized to {runtime_key}.", name=runtime_key)
         normalized["name"] = runtime_key
         if runtime_key in await _llm_provider_existing_keys(ctx):
-            issues.append(FieldIssue(field="name", code="runtime_key_taken", message="该名称已被现有 provider 占用，请换一个"))
+            issues.append(FieldIssue(field="name", code="runtime_key_taken", message="An existing provider already uses this name; choose another."))
 
     base_url = str(normalized.get("base_url") or "").strip()
     if protocol != "azure_openai" and not base_url:
-        issues.append(FieldIssue(field="base_url", code="base_url_required", message="需要 base_url"))
+        issues.append(FieldIssue(field="base_url", code="base_url_required", message="base_url is required."))
     if base_url:
         if not base_url.startswith(("http://", "https://")):
-            issues.append(FieldIssue(field="base_url", code="base_url_invalid", message="base_url 需以 http(s):// 开头"))
+            issues.append(FieldIssue(field="base_url", code="base_url_invalid", message="base_url must start with http:// or https://."))
         for tail in ("/chat/completions", "/completions", "/messages", "/embeddings"):
             if base_url.rstrip("/").endswith(tail):
                 base_url = base_url.rstrip("/")[: -len(tail)]
-                notes["base_url"] = f"已去掉末尾的 {tail}（base_url 只到 /v1）"
+                notes["base_url"], note_codes["base_url"] = coded_note(
+                    "base_url_tail_removed", f"Removed the trailing {tail}; base_url ends at /v1.", tail=tail
+                )
                 break
         normalized["base_url"] = base_url
 
     if protocol == "azure_openai" and not str(normalized.get("api_version") or "").strip():
-        issues.append(FieldIssue(field="api_version", code="api_version_required", message="azure_openai 需要 api_version"))
+        issues.append(FieldIssue(field="api_version", code="api_version_required", message="azure_openai needs api_version."))
 
     auth_type = str(normalized.get("auth_type") or "bearer").strip()
     if auth_type not in ("bearer", "api_key", "secret_header", "none"):
-        issues.append(FieldIssue(field="auth_type", code="auth_type_unknown", message="auth_type 只能是 bearer / api_key / secret_header / none"))
+        issues.append(FieldIssue(field="auth_type", code="auth_type_unknown", message="auth_type must be bearer / api_key / secret_header / none."))
     elif auth_type in ("api_key", "secret_header") and not str(normalized.get("auth_header_name") or "").strip():
-        issues.append(FieldIssue(field="auth_header_name", code="auth_header_required", message="该认证方式需要提供请求头名称"))
+        issues.append(FieldIssue(field="auth_header_name", code="auth_header_required", message="This authentication type needs a header name."))
 
     models = normalized.get("models") or []
     if protocol == "custom_http" and not models:
-        issues.append(FieldIssue(field="models", code="model_required", message="custom_http 至少要声明一个模型"))
+        issues.append(FieldIssue(field="models", code="model_required", message="custom_http needs at least one model."))
     allowed_caps = set(_CAPS_BY_PROTOCOL.get(protocol, _UI_CAPS))
     cleaned_models: list[dict[str, Any]] = []
     for index, model in enumerate(models):
         item = dict(model)
         if not str(item.get("id") or "").strip():
-            issues.append(FieldIssue(field="models", code="model_id_required", message=f"第 {index + 1} 个模型缺少 id"))
+            issues.append(
+                FieldIssue(field="models", code="model_id_required", message=f"Model {index + 1} has no id.", params={"position": index + 1})
+            )
             continue
         bad_caps = [cap for cap in (item.get("caps") or []) if cap not in allowed_caps]
         if bad_caps:
+            caps = ", ".join(bad_caps)
             issues.append(
-                FieldIssue(field="models", code="cap_unsupported", message=f"{protocol or '该 protocol'} 不支持能力：{'、'.join(bad_caps)}")
+                FieldIssue(
+                    field="models",
+                    code="cap_unsupported",
+                    message=f"{protocol or 'This protocol'} does not support these capabilities: {caps}",
+                    params={"protocol": protocol or "none", "caps": caps},
+                )
             )
             item["caps"] = [cap for cap in (item.get("caps") or []) if cap in allowed_caps]
         if not item.get("caps"):
@@ -702,14 +731,15 @@ async def _llm_provider_materialize(ctx: FormContext, data: dict[str, Any]) -> M
                 FieldIssue(
                     field="models",
                     code="override_key_invalid",
-                    message=f"request_body_overrides 的键必须是能力名，收到：{'、'.join(bad_override_keys)}",
+                    message=f"request_body_overrides keys must be capability names; got: {', '.join(bad_override_keys)}",
+                    params={"keys": ", ".join(bad_override_keys)},
                 )
             )
             item["request_body_overrides"] = {key: value for key, value in (item.get("request_body_overrides") or {}).items() if key in allowed_caps}
         cleaned_models.append(item)
     normalized["models"] = cleaned_models
 
-    return MaterializeResult(normalized=normalized, issues=issues, notes=notes)
+    return MaterializeResult(normalized=normalized, issues=issues, notes=notes, note_codes=note_codes)
 
 
 async def _llm_provider_read(ctx: FormContext) -> dict[str, Any]:

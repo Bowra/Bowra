@@ -124,6 +124,15 @@ describe("审批页首次加载", () => {
     expect(screen.queryByText(/项待处理/)).toBeNull();
   });
 
+  it("words the default reason in the reader's language", async () => {
+    api.fetchApprovals.mockResolvedValue([{ ...item("R1"), reasonCode: "write_needs_admin_approval" }]);
+    renderIntl(<ApprovalsPage />);
+    expect(await screen.findByText("写操作需要管理员审批")).toBeTruthy();
+    cleanup();
+    renderIntl(<ApprovalsPage />, { locale: "en-US" });
+    expect(await screen.findByText("Write actions need administrator approval.")).toBeTruthy();
+  });
+
   it("加载失败时显示错误，不显示空状态", async () => {
     api.fetchApprovals.mockRejectedValue(new Error("boom"));
     renderIntl(<ApprovalsPage />);

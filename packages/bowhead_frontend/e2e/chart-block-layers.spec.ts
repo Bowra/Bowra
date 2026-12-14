@@ -31,11 +31,9 @@ const TABLE_ROWS = Array.from({ length: 1 }, (_, i) => ({ store: `门店 ${i + 1
 async function mockReport(page: Page) {
   await mockAuthedApp(page);
   // Results workspace: sticky report toolbar above report (the one covering title in 116 mobile screenshot).
-  await page.route("**/health", (route: Route) => route.fulfill(json({ feature_flags: { results_workspace: true } })));
-  await page.route("**/api/v1/results/capabilities", (route: Route) => route.fulfill(json({ detail: "not found" }, 404)));
-  await page.addInitScript(() => {
-    window.localStorage.setItem("bowhead.feature.results_workspace", "1");
-  });
+  await page.route("**/api/v1/results/capabilities", (route: Route) => route.fulfill(json({
+    dto_version: 1, workspace: true, complete_list: false, scale_nav: false, max_page_size: 50,
+  })));
   await page.route("**/api/v1/sessions/s_chart", (route: Route) =>
     route.fulfill(json({
       session: {

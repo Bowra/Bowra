@@ -134,7 +134,7 @@ describe("source values and readable display magnitudes", () => {
     expect(text).toBe("A: 0.0009亿元");
   });
 
-  test("hover preserves percentage observations using their declared scale", () => {
+  test("hover rounds percentage observations like a Table cell, using their declared scale", () => {
     const spec: ChartSpec = { kind: "line", title: "Rate", row_count: 1,
       columns: [{ key: "date", header: "Date", type: "date" },
         { key: "rate", header: "Rate", type: "numeric", unit: "%", percent_scale: "fraction" }],
@@ -144,7 +144,21 @@ describe("source values and readable display magnitudes", () => {
     const hover = cfg.options.plugins!.tooltip!.callbacks!.label!;
     expect(hover.call({} as TooltipModel<ChartType>, {
       dataset, dataIndex: 0, parsed: { y: 0.123456 }, chart: { options: cfg.options },
-    } as unknown as TooltipItem<ChartType>)).toBe("Rate: 12.3456%");
+    } as unknown as TooltipItem<ChartType>)).toBe("Rate: 12.35%");
+  });
+
+  test("hover writes a column's values with the decimals its Table cells share", () => {
+    const spec: ChartSpec = { kind: "scatter", title: "Growth", row_count: 2,
+      columns: [{ key: "x", header: "国防支出增速", type: "numeric", unit: "%" }, { key: "y", header: "烟草税利增速", type: "numeric", unit: "%" }],
+      rows: [{ x: 11.86027619821285, y: 10.018347549022682 }, { x: 6.1, y: 3.69 }] };
+    const cfg = buildChartJSConfig(spec, STUB_THEME as any);
+    const dataset = { ...(cfg.data.datasets[0] as any) };
+    const hover = cfg.options.plugins!.tooltip!.callbacks!.label!;
+    const read = (dataIndex: number, x: number, y: number) => hover.call({} as TooltipModel<ChartType>, {
+      dataset, dataIndex, parsed: { x, y }, chart: { options: cfg.options },
+    } as unknown as TooltipItem<ChartType>);
+    expect(read(0, 11.86027619821285, 10.018347549022682)).toContain("国防支出增速 11.86%; 烟草税利增速 10.02%");
+    expect(read(1, 6.1, 3.69)).toContain("国防支出增速 6.10%; 烟草税利增速 3.69%");
   });
 
   test("scatter axes use independent currency magnitudes", () => {
@@ -152,8 +166,9 @@ describe("source values and readable display magnitudes", () => {
       columns: [{ key: "x", header: "Revenue", type: "numeric", unit: "元" }, { key: "y", header: "Cost", type: "numeric", unit: "元" }],
       rows: [{ x: 1e8, y: 1000 }, { x: 2e8, y: 2000 }],
     }, STUB_THEME as any);
-    expect((cfg.options.scales!.x as any).title.text).toBe("Revenue（万元）");
-    expect((cfg.options.scales!.y as any).title.text).toBe("Cost（元）");
+    // A Latin measure name takes half-width brackets; the unit stays as the data has it.
+    expect((cfg.options.scales!.x as any).title.text).toBe("Revenue (万元)");
+    expect((cfg.options.scales!.y as any).title.text).toBe("Cost (元)");
     expect((cfg.options.scales!.x as any).ticks.callback(1e8)).toBe("10,000");
   });
 
@@ -223,7 +238,7 @@ describe("native mark observation readouts", () => {
     const result = callback.call({} as TooltipModel<ChartType>, {
       dataset: cfg.data.datasets[0], dataIndex: 0, raw: cfg.data.datasets[0].data[0],
     } as unknown as TooltipItem<ChartType>);
-    expect(result).toContain("USD 1,234.56789");
+    expect(result).toContain("USD 1,234.57");
   });
 
   test("scatter reads each axis independently with its own unit", () => {
@@ -235,7 +250,7 @@ describe("native mark observation readouts", () => {
     const result = callback.call({} as TooltipModel<ChartType>, {
       dataset: cfg.data.datasets[0], dataIndex: 0, parsed: { x: 1234.56789, y: 17 }, chart: { options: cfg.options },
     } as unknown as TooltipItem<ChartType>);
-    expect(result).toContain("Amount USD 1,234.56789");
+    expect(result).toContain("Amount USD 1,234.57");
     expect(result).toContain("People 17people");
   });
 
@@ -2632,7 +2647,7 @@ describe("同轴百分比统一档位", () => {
     const dataset = cloned.datasets.find((ds) => ds.label === "利润率")!;
     const callback = (cfg.options as any).plugins.tooltip.callbacks.label;
     expect(callback({ dataset, dataIndex: 0, parsed: { y: dataset.data[0] }, chart: { options: cfg.options } }))
-      .toBe("利润率: 19.87352816409153%");
+      .toBe("利润率: 19.87%");
     expect(mixedSpec().rows![0].利润率).toBe(0.1987352816409153);
   });
 
@@ -3055,7 +3070,7 @@ describe("mixed native charts compare observed values in one tooltip", () => {
     const tooltip = (cfg.options as any).plugins.tooltip;
     expect(tooltip).toMatchObject({ mode: "index", axis: "x", intersect: false });
     const values = cfg.data.datasets.map((dataset) => tooltip.callbacks.label({ dataset: { ...dataset }, dataIndex: 1, parsed: { y: dataset.data[1] }, chart: { options: cfg.options } }));
-    expect(values.join(" | ")).toContain("63.45678CNY 10k");
+    expect(values.join(" | ")).toContain("63.46CNY 10k");
     expect(values.join(" | ")).toContain("CNY");
     expect(values).toContain("Margin: 43.25%");
     expect(spec.rows![1].margin).toBe(0.4325);

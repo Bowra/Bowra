@@ -326,3 +326,27 @@ async def test_auto_chart_from_previous_turn_does_not_borrow_current_source() ->
     assert source.calls == []
     assert canvas.appended_payload is not None
     assert all(not col.get("unit") for col in canvas.appended_payload["spec"]["columns"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("lang", "title"), [("en-US", "Data chart"), ("zh-CN", "数据图表")])
+async def test_auto_built_chart_without_caption_titles_it_in_the_report_language(lang: str, title: str) -> None:
+    """Evidence without a caption gets the default chart title of the report's language."""
+    from bowhead_core.canvas_composer import _try_auto_build_chart_section
+
+    art = _FakeArtifact(id="art_666666666666", filename="d.csv", path="d.csv")
+    art.source = "bi_fetch_rows"
+    canvas = _CapturingCanvasStore()
+    sid = await _try_auto_build_chart_section(
+        canvas_id="cv_1",
+        artifact_store=_RichArtifactStore([art], {"d.csv": _CSV}),
+        canvas_store=canvas,
+        data_artifact_id=art.id,
+        caption="",
+        user_id="u",
+        turn_id="t_1",
+        bus=None,
+        lang=lang,
+    )
+    assert sid is not None
+    assert canvas.appended_payload["spec"]["title"] == title

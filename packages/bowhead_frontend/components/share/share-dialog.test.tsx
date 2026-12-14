@@ -15,7 +15,7 @@ vi.mock("@/lib/use-results-capabilities", () => ({
 
 beforeEach(() => {
   vi.mocked(useResultsCapabilities).mockReturnValue({
-    workspace: true, completeList: true, scaleNav: true, resolved: true, error: null,
+    completeList: true, scaleNav: true, resolved: true, error: null,
     contentSharing: true, sharingDisabled: false,
   });
 });
@@ -128,7 +128,7 @@ describe("ShareDialog", () => {
 
   it.each([true, false])("retains revocation while sharing is disabled or unverified: %s", async (explicitlyDisabled) => {
     vi.mocked(useResultsCapabilities).mockReturnValue({
-      workspace: true, completeList: true, scaleNav: true, resolved: true, error: null,
+      completeList: true, scaleNav: true, resolved: true, error: null,
       contentSharing: false, sharingDisabled: explicitlyDisabled,
     });
     vi.mocked(getShares).mockResolvedValue(SHARED);

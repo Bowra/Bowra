@@ -49,6 +49,7 @@ function formatObservedAt(value: string, locale: string): string {
 
 export default function SetupPage() {
   const t = useTranslations("team_onboarding");
+  const tc = useTranslations("common");
   const locale = useLocale();
   const router = useAppRouter();
   const snapshotRef = useRef<TeamOnboardingStatus | null>(null);
@@ -423,7 +424,7 @@ export default function SetupPage() {
                         ) : (
                           <span>
                             {capabilityContacts.length
-                              ? t("capability_needs_admin_named", { names: capabilityContacts.join("、") })
+                              ? t("capability_needs_admin_named", { names: capabilityContacts.join(tc("list_separator")) })
                               : t("capability_needs_admin")}
                           </span>
                         )}

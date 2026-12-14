@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
 
 import httpx2 as httpx
 import lark_oapi.ws.client as lark_ws_client
@@ -1154,6 +1155,22 @@ class _FakeLongConnectionBridge:
         return {"toast": {"type": "success", "content": "ok"}}
 
 
+class _FailingLongConnectionBridge(_FakeLongConnectionBridge):
+    async def handle_card_callback(self, body: dict[str, Any]) -> dict[str, Any]:
+        raise RuntimeError("bridge down")
+
+
+def _card_click(locale: str | None) -> dict[str, Any]:
+    value: dict[str, Any] = {"bowhead_action": "live_callback_probe"}
+    if locale is not None:
+        value["locale"] = locale
+    return {
+        "schema": "2.0",
+        "header": {"event_type": "card.action.trigger", "tenant_key": "tenant_1"},
+        "event": {"operator": {"open_id": "ou_user"}, "action": {"value": value}},
+    }
+
+
 class _FakeRunningLongConnectionWorker:
     @property
     def status(self) -> dict[str, Any]:
@@ -1226,6 +1243,36 @@ async def test_feishu_long_connection_worker_claims_and_dispatches_message(tmp_p
 
     assert bridge.handled == 1
     assert await store.get_message_status("om_msg") == "started"
+
+
+@pytest.mark.asyncio
+async def test_feishu_card_click_failure_toast_uses_the_card_language() -> None:
+    """English run audit: card-click toasts were fixed Chinese; they follow the language the card was rendered in."""
+    worker = FeishuLongConnectionWorker(
+        bridge=_FailingLongConnectionBridge(),  # type: ignore[arg-type]
+        store=object(),  # type: ignore[arg-type]
+        app_config_resolver=EnvFeishuAppConfigResolver(Settings()),
+    )
+
+    english = await worker.handle_card_action_payload(_card_click("en-US"))
+    chinese = await worker.handle_card_action_payload(_card_click("zh-CN"))
+    unmarked = await worker.handle_card_action_payload(_card_click(None))
+
+    assert english["toast"] == {"type": "warning", "content": "The action failed. Check its status in Bowhead Web."}
+    assert chinese["toast"] == {"type": "warning", "content": "操作失败，请在 Bowhead Web 查看状态。"}
+    # A card from before buttons carried a language: English, the product default.
+    assert unmarked["toast"]["content"] == english["toast"]["content"]
+
+
+def test_feishu_card_click_without_a_running_loop_answers_in_the_card_language() -> None:
+    worker = FeishuLongConnectionWorker(
+        bridge=_FakeLongConnectionBridge(),  # type: ignore[arg-type]
+        store=object(),  # type: ignore[arg-type]
+        app_config_resolver=EnvFeishuAppConfigResolver(Settings()),
+    )
+
+    assert worker._run_card_action_sync(_card_click("zh-CN"))["toast"]["content"] == "Bowhead 暂时无法处理卡片操作，请稍后再试。"
+    assert worker._run_card_action_sync(_card_click("en-US"))["toast"]["content"] == "Bowhead can't handle card actions right now. Try again shortly."
 
 
 def test_feishu_long_connection_card_action_returns_bridge_toast(tmp_path) -> None:
@@ -1462,7 +1509,7 @@ def test_spanish_workspace_picker_retains_locale_in_callback() -> None:
         chat_id="oc_chat",
         locale="es-MX",
     )
-    assert card["header"]["title"]["content"] == "Elige un espacio"
+    assert card["header"]["title"]["content"] == "Elija un espacio"
     assert card["elements"][1]["actions"][0]["value"]["locale"] == "es-ES"
 
 
@@ -1558,8 +1605,18 @@ def test_large_result_tables_leave_room_for_the_answer_and_full_result_link() ->
     card = renderer.answer_card("分析完成。", artifacts=tables, locale="zh-CN", result_url="https://bowhead.example/portal/s/s_result/")
     assert renderer.card_request_bytes(card) <= renderer.MAX_CARD_BODY_BYTES
     assert 0 < sum(element["tag"] == "table" for element in card["elements"]) < len(tables)
-    output = json.dumps(card, ensure_ascii=False)
-    assert "分析完成。" in output and "[查看完整结果](https://bowhead.example/portal/s/s_result/)" in output
+    assert card["elements"][0]["content"] == "分析完成。"
+    button = card["elements"][-1]["actions"][0]
+    assert button["text"]["content"] == "打开会话"
+    assert button["url"] == "https://bowhead.example/portal/s/s_result/"
+
+
+def test_report_card_drops_leading_newline_markers_and_keeps_markdown_layout() -> None:
+    text = "<newline>\r\n<newline>\r\n你好！\r\n\r\n```text\r\n<newline>\r\n```"
+    card = renderer.answer_card(text, locale="zh-CN", result_url="https://bowhead.example/report", has_report=True)
+    assert card["elements"][0]["content"] == "你好！\n\n```text\n<newline>\n```"
+    assert card["elements"][-1]["actions"][0]["text"]["content"] == "查看完整报告"
+    assert renderer.answer_text("    <newline>\n") == "    <newline>\n"
 
 
 def test_answer_card_preserves_the_data_of_a_chart_without_a_native_mapping() -> None:
@@ -3264,6 +3321,7 @@ async def test_feishu_new_binding_gets_one_private_space_tip_before_processing(
         *import_module("bowhead_core.migrations.versions.0244_feishu_connections").DDL,
         *import_module("bowhead_core.migrations.versions.0245_feishu_binding_revocations").DDL,
         *import_module("bowhead_core.migrations.versions.0247_im_space_intro").FEISHU_DDL,
+        *import_module("bowhead_core.migrations.versions.0256_feishu_login").DDL,
     )
     async with open_shared_ctx(channel.connections.db_path) as db:
         for statement in ddl:
@@ -3329,8 +3387,12 @@ async def test_feishu_clear_deletes_only_the_original_session_on_inbox_retry(
     await settings.set(fixture.user.id, "ui_language", "zh-CN")
     bridge.app.state.user_settings_store = settings
     channel = FeishuChannel(bridge.app, str(fixture.feishu_store.db_path), "https://open.feishu.cn")
+    ddl = (
+        *import_module("bowhead_core.migrations.versions.0244_feishu_connections").DDL,
+        *import_module("bowhead_core.migrations.versions.0256_feishu_login").DDL,
+    )
     async with open_shared_ctx(channel.connections.db_path) as db:
-        for statement in import_module("bowhead_core.migrations.versions.0244_feishu_connections").DDL:
+        for statement in ddl:
             await db.execute(statement)
         await db.commit()
     connection = await channel.connections.save(
@@ -4325,9 +4387,9 @@ async def test_bridge_replies_unconfigured_card_and_skips_turn(
         ),
         (
             "es-ES",
-            "Ahora estás en el espacio «Workspace 0». Envía tu pregunta.",
-            "Tu selección se ha enviado.",
-            "Completa esta aprobación en Bowhead Web.",
+            "Ahora está en el espacio «Workspace 0». Envíe su pregunta.",
+            "Su selección se ha enviado.",
+            "Complete esta aprobación en Bowhead Web.",
         ),
     ],
 )
@@ -4872,7 +4934,7 @@ def test_feishu_failed_card_shows_localized_reason_only() -> None:
     assert card["elements"] == [renderer._markdown(im_error_message("user_credit_exhausted", "zh-CN"))]
 
 
-@pytest.mark.parametrize("delivery", ["entity", "patch", "web", "group", "rejected"])
+@pytest.mark.parametrize("delivery", ["entity", "patch", "web", "group", "rejected", "coded"])
 async def test_clarification_updates_task_card_or_uses_scoped_fallback(tmp_path, monkeypatch, initialize_migrated_core_database, delivery):
     fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
     bridge = fixture.bridge
@@ -4929,6 +4991,9 @@ async def test_clarification_updates_task_card_or_uses_scoped_fallback(tmp_path,
         payload = {"clarification_id": clarification.request_id}
         if delivery in {"entity", "patch", "web"}:
             payload["fallback_text"] = "Which letters fit your task?"
+        if delivery == "coded":
+            # A product-written heading arrives as a code and is worded in the card's locale.
+            payload |= {"fallback_text": None, "fallback_kind": "datarc_workspace_select", "fallback_params": {"count": 3}}
         if delivery == "entity":
             payload["questions"] = [{"type": "single_select", "question": "Which letter should we use?", "options": list("abc")}]
         for seq in (10, 11):
@@ -4973,7 +5038,12 @@ async def test_clarification_updates_task_card_or_uses_scoped_fallback(tmp_path,
             content = record["card"]
         buttons = [button for element in content["elements"] for button in element.get("actions", [])]
         question_text = [element["text"]["content"] for element in content["elements"] if element["tag"] == "div"]
-        assert question_text == (["Which letters fit your task?"] if delivery in {"patch", "web"} else [])
+        expected_question = {
+            "patch": ["Which letters fit your task?"],
+            "web": ["Which letters fit your task?"],
+            "coded": ["Which Datarc workspace should this query use? You have access to 3."],
+        }
+        assert question_text == expected_question.get(delivery, [])
         if not question_text:
             assert content["header"]["title"]["content"] == "Choose an option"
         assert buttons[-1]["url"].startswith("https://bowhead.example/customer/bowhead/s/")
@@ -5177,7 +5247,14 @@ async def test_team_messages_reuse_the_localized_feishu_session(tmp_path, monkey
     assert "这是最终答案" in json.dumps(card_updates[-1][1], ensure_ascii=False)
     elements = card_updates[-1][1]["body"]["elements"]
     assert any(element["tag"] == "chart" for element in elements)
-    assert elements[-1]["content"] == f"[查看完整结果](https://bowhead.example/portal/s/{request.session_id}/)"
+    button = elements[-1]
+    assert button["text"]["content"] == "打开会话"
+    applink = urlsplit(button["behaviors"][0]["default_url"])
+    assert (applink.netloc, applink.path) == ("applink.feishu.cn", "/client/web_url/open")
+    assert parse_qs(applink.query) == {
+        "mode": ["window"],
+        "url": [f"https://bowhead.example/portal/api/v1/integrations/feishu/result/open?turn={request.turn_id}&report=0"],
+    }
     second = copy.deepcopy(first)
     second["event"]["message"]["content"] = json.dumps({"text": "再看看上个月"})
     second["header"]["event_id"] = "evt_2"

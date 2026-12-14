@@ -147,6 +147,63 @@ it("reverts a preview without creating an undoable document mutation", async () 
   expect(editor.getText()).toBe("Alpha selected omega");
 });
 
+it("returns focus with a caret after the accepted text, and Undo still restores the original", async () => {
+  const { editor, result } = setup(frame("done", { final_text: "Updated" }));
+  const focus = vi.spyOn(editor.view, "focus");
+  // Block rewrites pass their range explicitly; the editor's own caret can be anywhere else.
+  await act(async () => {
+    await result.current.start("grammar", undefined, { from: 7, to: 15 });
+  });
+  act(() => editor.commands.setTextSelection(1));
+  act(() => {
+    result.current.accept();
+    result.current.returnFocus();
+  });
+  expect(editor.getText()).toBe("Alpha Updated omega");
+  // "Alpha " ends at 7; the accepted "Updated" ends at 14.
+  expect(editor.state.selection.empty).toBe(true);
+  expect(editor.state.selection.from).toBe(14);
+  expect(focus).toHaveBeenCalledTimes(1);
+  act(() => editor.commands.undo());
+  expect(editor.getText()).toBe("Alpha selected omega");
+});
+
+it("returns focus with a caret after the kept passage when a rewrite is reverted", async () => {
+  const { editor, result } = setup(frame("done", { final_text: "Updated" }));
+  const focus = vi.spyOn(editor.view, "focus");
+  await act(async () => {
+    await result.current.start("grammar");
+  });
+  act(() => {
+    result.current.reject();
+    result.current.returnFocus();
+  });
+  // A caret, not the original 7–15 selection, so the selection toolbar does not reopen over it.
+  expect(editor.state.selection.empty).toBe(true);
+  expect(editor.state.selection.from).toBe(15);
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(editor.commands.undo()).toBe(false);
+});
+
+it("keeps the caret where it is when closing a refused selection after an earlier rewrite", async () => {
+  const { editor, result } = setup(frame("done", { final_text: "Updated" }));
+  await act(async () => {
+    await result.current.start("grammar");
+  });
+  act(() => result.current.reject());
+  // An over-long instruction is refused before any request; the earlier passage (7–15) is no longer the target.
+  act(() => editor.commands.setTextSelection({ from: 2, to: 4 }));
+  await act(async () => {
+    await result.current.start("custom", "x".repeat(1001));
+  });
+  expect(result.current.state.error).toBe("invalid_request");
+  act(() => {
+    result.current.clearError();
+    result.current.returnFocus();
+  });
+  expect([editor.state.selection.from, editor.state.selection.to]).toEqual([2, 4]);
+});
+
 it.each(["cancel", "context", "unmount"])("ignores late responses after %s", async (action) => {
   const editor = new Editor({
     extensions: [StarterKit, AiRewriteDecorationsExtension],

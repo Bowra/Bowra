@@ -44,6 +44,7 @@ from PIL import Image, UnidentifiedImageError
 
 from bowhead_core.chart.numeric_display import currency_identity, numeric_display
 from bowhead_core.error_catalog import CodedError
+from bowhead_core.export_copy import export_text
 from bowhead_core.export_ir import (
     ExportIR,
     ExportIRBlock,
@@ -197,7 +198,7 @@ def render_export_xlsx(
     workbook.remove(default_sheet)
     workbook.properties.creator = "Bowhead"
     workbook.properties.title = export_ir.document.title
-    workbook.properties.subject = "Canvas 数据工作簿"
+    workbook.properties.subject = export_text("data_workbook_subject", export_ir.document.locale)
     workbook.calculation.fullCalcOnLoad = True
     workbook.calculation.forceFullCalc = True
     workbook.calculation.calcMode = "auto"

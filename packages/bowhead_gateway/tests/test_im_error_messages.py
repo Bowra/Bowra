@@ -117,3 +117,33 @@ def test_translated_errors_use_the_selected_locale(locale: str, expected: str) -
     assert im_error_message("user_cancel", locale) == expected
     assert im_error_message("raw HTTP 500 secret", locale) == IM_ERROR_MESSAGES[locale]["lead_internal_error"]
     assert im_interface_message("choice_resume_failed", locale, message=expected).endswith(expected)
+
+
+@pytest.mark.parametrize(
+    "locale, expected",
+    [
+        ("en-US", "Which Datarc workspace should this query use? You have access to 3."),
+        ("zh-CN", "你有 3 个可访问的北极九章工作区，这次查询用哪个？"),
+        ("de-DE", "Welchen Datarc-Arbeitsbereich soll diese Abfrage verwenden? Sie haben Zugriff auf 3."),
+    ],
+)
+def test_coded_clarification_headings_are_worded_in_the_im_locale(locale: str, expected: str) -> None:
+    """english-run-audit S4: Feishu and WeCom word a product-written card heading from its code."""
+    from bowhead_core.agents.clarification_tool import CLARIFICATION_HEADINGS
+    from bowhead_gateway.im.error_messages import im_clarification_heading
+
+    payload = {"fallback_text": None, "fallback_kind": "datarc_workspace_select", "fallback_params": {"count": 3}}
+    assert im_clarification_heading(payload, locale) == expected
+    assert im_clarification_heading({"fallback_kind": "multi_default", "fallback_params": {}}, locale) == im_interface_message(
+        "clarification_heading_multi_default", locale
+    )
+    # Every heading code has IM copy.
+    assert {f"clarification_heading_{kind}" for kind in CLARIFICATION_HEADINGS} <= set(IM_INTERFACE_MESSAGES[locale])
+    # Model-written text, unknown codes and malformed parameters have no coded heading.
+    for other in (
+        {"fallback_text": "Which region?"},
+        {"fallback_kind": "unknown", "fallback_params": {}},
+        {"fallback_kind": "datarc_workspace_select", "fallback_params": {}},
+        None,
+    ):
+        assert im_clarification_heading(other, locale) is None

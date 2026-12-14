@@ -43,6 +43,7 @@ import { useAppRouter } from "@/lib/use-app-router";
 import { formatDateTime, getCurrentLocale } from "@/lib/locale";
 
 type Props = {
+  unified?: boolean;
   page: FileLibraryPage;
   revision: number;
   onPage: (rows: FileDTO[]) => void;
@@ -69,12 +70,12 @@ function listScroller(list: HTMLElement | null): Element | null {
   return document.scrollingElement;
 }
 
-function readLocation(page: FileLibraryPage) {
+function readLocation(page: FileLibraryPage, unified: boolean) {
   const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
   const scope = params.get("view");
   const view: LibraryView = page === "trash"
     ? "trash"
-    : libraryViews.find((item) => item === scope) ?? "deliverables";
+    : unified && (!scope || scope === "deliverables") ? "all" : libraryViews.find((item) => item === scope) ?? (unified ? "all" : "deliverables");
   const filters = { ...defaultFilters };
   for (const key of filterKeys) filters[key] = params.get(key) || defaultFilters[key];
   for (const key of ["since", "until"] as const) {
@@ -115,6 +116,7 @@ function updateLocation(
 }
 
 export function LibraryBrowser({
+  unified = false,
   page,
   revision,
   onPage,
@@ -134,7 +136,7 @@ export function LibraryBrowser({
   const { describe } = useLibraryFilterLabels();
   const common = useTranslations("common");
   const router = useAppRouter();
-  const [initial] = useState(() => readLocation(page));
+  const [initial] = useState(() => readLocation(page, unified));
   const [view, setView] = useState<LibraryView>(initial.view);
   const overview = page === "storage";
   const [input, setInput] = useState(initial.q);
@@ -164,7 +166,7 @@ export function LibraryBrowser({
   const trail = data?.previous_cursors ? [null, ...data.previous_cursors] : cursors;
   useEffect(() => {
     function syncLocation() {
-      const target = readLocation(page);
+      const target = readLocation(page, unified);
       setView(target.view);
       setCursors([null]);
       setInput(target.q);
@@ -246,10 +248,10 @@ export function LibraryBrowser({
           return;
         }
         if (page === "files") {
-          const requested = readLocation(page);
+          const requested = readLocation(page, unified);
           const next = item.views.includes(requested.view)
             ? requested.view
-            : libraryViews.find((value) => item.views.includes(value));
+            : unified ? item.views.includes("all") ? "all" : undefined : libraryViews.find((value) => item.views.includes(value));
           if (!next && item.views.includes("trash")) {
             router.replace(`${FILE_LIBRARY_PATHS.trash}?focus=${encodeURIComponent(focus)}`);
             return;
@@ -685,7 +687,7 @@ export function LibraryBrowser({
       <PageTabs
         label={f("title")}
         items={[
-          ...libraryViews.map((scope) => ({
+          ...(unified ? (["all", "uploads", "run"] as const) : libraryViews).map((scope) => ({
             key: scope,
             label: t(scope),
             href: fileLibraryListHref(scope),

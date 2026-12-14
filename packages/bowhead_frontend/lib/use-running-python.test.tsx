@@ -148,3 +148,42 @@ describe("useSessionPythonSteps — 写代码阶段不列条目", () => {
     expect(live.filter((s) => s.state === "active")).toHaveLength(runningCount);
   });
 });
+
+/**
+ * Results › Code card title (2026-12-11 English run, spike §3 row 2): every English chat Turn that ran Python titled
+ * its card "运行代码", because the title read the backend heading, which is Chinese by definition.
+ */
+describe("useSessionPythonSteps — card title follows the interface language", () => {
+  afterEach(() => {
+    document.documentElement.lang = "";
+  });
+
+  function runPython(intent: string | null) {
+    const { result } = renderHook(() => useSessionPythonSteps(["t_title"]));
+    act(() => {
+      dispatchToTurnStore("step_started", {
+        card_id: "t_title",
+        step_id: "step_py",
+        step_type: "tool_run",
+        header_zh: "运行代码",
+        started_at: "2026-12-11T00:00:00Z",
+        tool_name: "python_sandbox",
+        call_id: "py",
+        ...(intent ? { input_preview: intent } : {}),
+        code_input: { language: "python", code: "print(1)", truncated: false },
+      });
+    });
+    return projectCodeRuns({ sections: [], executionSteps: result.current })[0]!.label;
+  }
+
+  it("en-US: the card reads the English step name", () => {
+    document.documentElement.lang = "en-US";
+    // Mutation: restore `step.headerZh || step.label` → this fails with "运行代码".
+    expect(runPython("Rank brands by 2025 revenue")).toBe("Run Code");
+  });
+
+  it("zh-CN: the card still reads 运行代码", () => {
+    document.documentElement.lang = "zh-CN";
+    expect(runPython(null)).toBe("运行代码");
+  });
+});

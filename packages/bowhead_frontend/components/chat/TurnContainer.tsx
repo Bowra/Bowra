@@ -35,17 +35,19 @@
  * rules become dead and are swept in 1.7-E.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   canonicalizeAnswers,
   projectAnswerValues,
 } from "@/lib/clarification-answers";
+import { clarificationHeadingText } from "@/lib/clarification-heading";
 import { buildOptionValueByLabel, relabelQuestions } from "@/lib/clarification-option-labels";
 import { clarificationDraftIdentity, clearClarificationDraft } from "@/lib/clarification-draft";
 import type { ComposerPersistenceScope } from "@/lib/composer-persistence-scope";
 import { ChatAnswerCard } from "./BreakEvenCard";
 import { ScheduledJobCards } from "./scheduled-job-card";
 import { useLocale, useTranslations } from "next-intl";
+import { ExpandableText } from "@/components/ui/expandable-text";
 
 import {
   fetchEffectDisclosure,
@@ -169,7 +171,6 @@ import { appPath } from "@/lib/base-path";
 import { requestCanvasDataFocus } from "@/lib/canvas-workspace-focus";
 import { openCommentView, reviewOfBatch } from "@/lib/office-comments";
 import { openPlanReport } from "@/lib/plan-report-open";
-import { useResultsWorkspaceCapability } from "@/lib/use-results-workspace-capability";
 import { getCurrentLocale, formatMessageTime } from "@/lib/locale";
 import { resolveReplyTimeMs, resolveUserMessageTimeMs } from "@/lib/turn-user-time";
 import { CharIcon } from "@/components/char-icon";
@@ -221,6 +222,8 @@ const PAUSE_POLL_MAX_ATTEMPTS = 30;
 export function clarificationMultiFallbackText(
   { answers }: ClarificationMultiSubmit,
   skipFallback: string,
+  /** The interface language's list separator (`common.list_separator`): "、" in Chinese, ", " in English. */
+  separator: string,
 ): string {
   const questionCount = new Set(answers.map((answer) => answer.question)).size;
   return answers
@@ -231,7 +234,7 @@ export function clarificationMultiFallbackText(
       return questionCount > 1 ? `${answer.question}: ${answer.answer}` : answer.answer;
     })
     .filter(Boolean)
-    .join("、") || skipFallback;
+    .join(separator) || skipFallback;
 }
 
 /**
@@ -374,6 +377,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
   // NOTE: `t` (imported as `tokens`) is the design-token object used throughout
   // this file; the translator is bound to `tr` to avoid shadowing it.
   const tr = useTranslations("chat");
+  const tCommon = useTranslations("common");
   const tResults = useTranslations("results_workspace");
   const tpc = useTranslations("plan_card");
   const tClar = useTranslations("clarification");
@@ -526,9 +530,11 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
     // Batch2 (PRD §3.3b): tool_context_select (Datarc workspace selection) shows options'
     // label and returns value (Datarc workspace ID); remember checkbox + switching hint.
     const isToolContextSelect = cp.kind === "tool_context_select" && (cp.options?.length ?? 0) > 0;
+    // The model's heading, or a product heading worded in the interface language (lib/clarification-heading.ts).
+    const heading = clarificationHeadingText(cp, tClar);
     const questions: ThetaClarificationQuestion[] | null = isToolContextSelect
       ? [{
-          question: cp.fallbackText || tr("clarification_fallback_question"),
+          question: heading || tr("clarification_fallback_question"),
           options: (cp.options ?? []).map((o) => o.label),
           type: "single_select",
         }]
@@ -536,7 +542,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
         ? relabelQuestions(cp.questions)
         : cp.candidates?.length
           ? [{
-              question: cp.fallbackText || tr("clarification_fallback_question"),
+              question: heading || tr("clarification_fallback_question"),
               options: cp.candidates,
               // 2026-09-07: synthesized questions **inherit backend multi_select**. This is where information
               // was lost: card creation with candidates but no questions (CH2 merged N≥2 has this shape)
@@ -553,7 +559,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
       : buildOptionValueByLabel(cp.questions);
     return {
       questions,
-      intro: cp.fallbackText ?? null,
+      intro: heading,
       clarificationId: cp.clarificationId,
       valueByLabel,
       showRemember: isToolContextSelect && Boolean(cp.rememberOption),
@@ -562,7 +568,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
       footHint: isToolContextSelect ? tr("clarification_switch_hint") : null,
       documentDraft: cp.purpose === "document_draft",
     };
-  }, [runner.clarificationPending, answeredSummary, tr]);
+  }, [runner.clarificationPending, answeredSummary, tr, tClar]);
 
   const draftIdentity = useMemo(() => clarification && clarificationDraftIdentity(
     clarificationDraftScope, runner.sessionId, runner.turnId, clarification.clarificationId,
@@ -1255,6 +1261,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
     const fallbackText = clarificationMultiFallbackText(
       { values, answers },
       tr("clarification_skip_fallback"),
+      tCommon("list_separator"),
     );
     const canonicalAnswers = canonicalizeAnswers(
       answers,
@@ -1606,6 +1613,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
   const liveTurnIndex = archivedTurns.length;
 
   return (
+    <UserTextExpansionProvider>
     <div
       className="chat-content-frame"
       style={{
@@ -1708,6 +1716,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
               text={runner.user}
               attachments={runner.userAttachments}
               id={userMsgId}
+              expansionKey={userMsgId ?? runner.turnId}
               time={userTimeText}
             />
           ) : null}
@@ -1900,7 +1909,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
             {runner.running ? <LiveTurnOutputs steps={turnStoreState?.steps} turnId={runner.turnId ?? null} /> : null}
           </div>
 
-          {turnComplete && <ChatAnswerCard key={elapsedAnchorKey} payload={runner.finalPayload} generation={runner.executionGeneration} />}
+          {turnComplete && <ChatAnswerCard turnId={runner.turnId} key={elapsedAnchorKey} payload={runner.finalPayload} generation={runner.executionGeneration} />}
           {/* A task Lead created exists once its step succeeded, whether or not the Turn later completes. */}
           <ScheduledJobCards jobs={turnStoreState?.scheduledJobs} />
 
@@ -2104,6 +2113,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
       {runner.sessionId ? <EarlierPendingQuestions sessionId={runner.sessionId} currentTurnId={runner.turnId} running={runner.running} /> : null}
       <div ref={tailRef} aria-hidden style={{ height: 1 }} />
     </div>
+    </UserTextExpansionProvider>
   );
 }
 
@@ -3259,6 +3269,7 @@ function ArchivedTurnView({
           text={archived.user}
           attachments={archived.userAttachments}
           id={userId}
+          expansionKey={userId ?? archived.turnId}
           time={userTimeText}
         />
       ) : null}
@@ -3365,7 +3376,7 @@ function ArchivedTurnView({
         </>
       )}
 
-      {archivedComplete && <ChatAnswerCard key={elapsedAnchorKeyOf(archived.turnId, archived.executionGeneration)} payload={archived.finalPayload} generation={archived.executionGeneration} />}
+      {archivedComplete && <ChatAnswerCard turnId={archived.turnId} key={elapsedAnchorKeyOf(archived.turnId, archived.executionGeneration)} payload={archived.finalPayload} generation={archived.executionGeneration} />}
       <ScheduledJobCards jobs={storeState?.scheduledJobs} />
 
       {archived.errorReason ? (
@@ -3670,10 +3681,37 @@ interface UserMessageProps {
   text: string;
   attachments?: AttachmentRef[];
   id?: string | null;
+  /** Keeps a long message's expanded state across the live → archived move (the message id, else the Turn id). */
+  expansionKey?: string | null;
   /** Display time stamp (HH:mm). Empty string elides. */
   time?: string;
   /** Display name — defaults to "你" per v8. */
   who?: string;
+}
+
+/**
+ * Long user messages the reader expanded, by message key. Held above every Turn, so a message expanded while its Turn
+ * runs stays expanded when the Turn moves to the archived list; not stored, so a reload shows it folded again. The
+ * state sits in its own provider: toggling re-renders the messages, not the Turns around them.
+ */
+const UserTextExpansionContext = createContext<{
+  expanded: ReadonlySet<string>;
+  setExpanded: (key: string, open: boolean) => void;
+} | null>(null);
+
+function UserTextExpansionProvider({ children }: { children: ReactNode }) {
+  const [expanded, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const setExpanded = useCallback((key: string, open: boolean) => {
+    setExpandedKeys((prev) => {
+      if (prev.has(key) === open) return prev;
+      const next = new Set(prev);
+      if (open) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+  const value = useMemo(() => ({ expanded, setExpanded }), [expanded, setExpanded]);
+  return <UserTextExpansionContext.Provider value={value}>{children}</UserTextExpansionContext.Provider>;
 }
 
 /**
@@ -3684,10 +3722,17 @@ interface UserMessageProps {
  * cream page background like a Discord-style "no bubble" message. Max
  * width 78% leaves breathing room on long single-line questions.
  */
-function UserMessage({ text, attachments, id, time, who }: UserMessageProps) {
+function UserMessage({ text, attachments, id, expansionKey, time, who }: UserMessageProps) {
   const tr = useTranslations("chat");
   const byline = who ?? tr("user_byline_self");
   const hasText = text && text.trim();
+  const expansion = useContext(UserTextExpansionContext);
+  const expansionControl = expansion && expansionKey
+    ? {
+        expanded: expansion.expanded.has(expansionKey),
+        onExpandedChange: (open: boolean) => expansion.setExpanded(expansionKey, open),
+      }
+    : {};
   return (
     <div
       data-msg-id={id ?? undefined}
@@ -3719,10 +3764,17 @@ function UserMessage({ text, attachments, id, time, who }: UserMessageProps) {
         {time ? `${byline} · ${time}` : byline}
       </div>
       {hasText ? (
-        <div
+        // Line breaks are kept, and a message over 16 lines folds to 12 (long-user-input design S1).
+        <ExpandableText
+          text={text}
+          align="end"
+          data-testid="user-msg-text"
+          {...expansionControl}
+          // Show less from the middle brings the byline back with the text: its 12 px mono line (17.4 px in
+          // JetBrains Mono), the 6 px under it and the message's 4 px top margin.
+          scrollMarginTop="1.75rem"
           style={{
             maxWidth: "78%",
-            overflowWrap: "anywhere",
             fontFamily: "var(--f-sans)",
             // 14px matches the answer body, so the question never outranks the answer it asked for.
             fontSize: "0.875rem",
@@ -3730,9 +3782,7 @@ function UserMessage({ text, attachments, id, time, who }: UserMessageProps) {
             color: "var(--c-ink)",
             fontWeight: 500,
           }}
-        >
-          {text}
-        </div>
+        />
       ) : (
         <div
           style={{
@@ -3755,7 +3805,6 @@ function UserMessage({ text, attachments, id, time, who }: UserMessageProps) {
 }
 
 function UserAttachmentStrip({ refs }: { refs: AttachmentRef[] }) {
-  const resultsWorkspaceEnabled = useResultsWorkspaceCapability();
   const resultsT = useTranslations("results_workspace");
   const commentsT = useTranslations("comments");
   return (
@@ -3793,20 +3842,16 @@ function UserAttachmentStrip({ refs }: { refs: AttachmentRef[] }) {
             key={r.fileId}
             item={item}
             onOpen={
-              resultsWorkspaceEnabled
-                ? sentComments
-                  ? () => openCommentView({ mode: "review", artifactId: r.fileId, comments: reviewOfBatch(sentComments), origin: "sent" })
-                  : () => requestCanvasDataFocus(r.fileId, {
-                      entryPoint: "chat",
-                    })
-                : undefined
+              sentComments
+                ? () => openCommentView({ mode: "review", artifactId: r.fileId, comments: reviewOfBatch(sentComments), origin: "sent" })
+                : () => requestCanvasDataFocus(r.fileId, {
+                    entryPoint: "chat",
+                  })
             }
             openLabel={
-              resultsWorkspaceEnabled
-                ? sentComments
-                  ? commentsT("open_sent", { filename: item.filename, count: sentComments.comments.length })
-                  : resultsT("open_object", { filename: item.filename })
-                : undefined
+              sentComments
+                ? commentsT("open_sent", { filename: item.filename, count: sentComments.comments.length })
+                : resultsT("open_object", { filename: item.filename })
             }
           />
         );

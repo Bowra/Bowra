@@ -57,13 +57,16 @@ describe("notification presentation from server facts", () => {
     await waitFor(() => expect(!!document.querySelector(".notification-bell__dot")).toBe(actionRequired === 0 && updatesUnread > 0));
     expect(!!document.querySelector(".notification-bell__badge")).toBe(actionRequired > 0);
   });
-  it("renders server-classified action rows even when already read", async () => {
+  it("labels server-classified action rows outside the Action tab, even when already read", async () => {
     api.fetchNotifications.mockResolvedValue(page([{ ...item("Answer required", true), type: "routine.needs_input", readAt: "now" }, item("Result ready")]));
     mount(); await open();
     await waitFor(() => expect(rows()).toHaveLength(2));
-    expect(rows()[0]).toHaveClass("action");
+    // Every row in the Action tab needs action, so none carries the label there.
+    expect(screen.queryByText("Needs action")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "All" }));
+    await waitFor(() => expect(rows()[0]).toHaveTextContent("Needs action"));
     expect(rows()[0]).not.toHaveClass("unread");
-    expect(rows()[1]).not.toHaveClass("action");
+    expect(rows()[1]).not.toHaveTextContent("Needs action");
   });
 });
 

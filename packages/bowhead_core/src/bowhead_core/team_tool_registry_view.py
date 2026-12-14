@@ -456,7 +456,8 @@ def _make_team_handler(
                 elif isinstance(structured, dict):
                     res = {"ok": True, "data": structured}
                 else:
-                    res = {"ok": True, "data": _scrub(_content_text(result.content))}
+                    # The service's own text; RemoteMcpToolClient already removed the credentials it sent.
+                    res = {"ok": True, "data": _content_text(result.content)}
         if notion_knowledge_binding and operation_id == "notion-search" and res.get("ok"):
             from bowhead_core.notion_knowledge import notion_knowledge_search_result
 

@@ -10,7 +10,7 @@ paths. These tests drive the chokepoint directly and assert the cred never survi
 from __future__ import annotations
 
 import pytest
-from bowhead_core.scrub import scrub
+from bowhead_core.scrub import redact_values, scrub, sent_credentials
 from bowhead_core.tool_registry import (
     ToolExecutionContext,
     ToolRegistry,
@@ -105,3 +105,15 @@ def test_extract_result_error_scrubs_result_dict_error_message() -> None:
     assert kind == "datarc_error"
     assert msg is not None
     assert "leaked-tok-998877" not in msg
+
+
+def test_sent_credentials_are_removed_by_exact_value_and_prose_is_kept() -> None:
+    """Results drop what the call sent, by exact value; the keyword scrub stays on error text."""
+    secrets = sent_credentials({"Authorization": "Basic dXNlcjpwYXNz", "X-API-Key": "ApiKey key-123456", "Accept": "application/json"})
+    assert secrets == ["Basic dXNlcjpwYXNz", "ApiKey key-123456", "dXNlcjpwYXNz", "key-123456"]
+    result = {"echo": "Authorization: Basic dXNlcjpwYXNz", "rows": ["key-123456", "application/json"], "note": "a Basic AI step, a token per request"}
+    assert redact_values(result, secrets) == {
+        "echo": "Authorization: [redacted]",
+        "rows": ["[redacted]", "application/json"],
+        "note": "a Basic AI step, a token per request",
+    }

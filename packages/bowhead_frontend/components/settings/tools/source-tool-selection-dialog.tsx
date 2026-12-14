@@ -133,7 +133,10 @@ export function SourceToolSelectionDialog({
     try {
       const catalog = backend ? await backend.list() : await listSourceTools(source.id);
       if (!alive.current) return;
-      setSelected(new Set(catalog.items.filter((item) => item.imported).map((item) => item.operation_id)));
+      const imported = catalog.items.filter((item) => item.imported);
+      // Nothing chosen yet: start from the service's reviewed core tools, when Bowhead knows them (Zapier).
+      const start = imported.length ? imported : catalog.items.filter((item) => item.recommended && !item.unavailable_reason);
+      setSelected(new Set(start.map((item) => item.operation_id)));
       setLoad({ kind: "ready", catalog });
     } catch (error) {
       if (alive.current) setLoad({ kind: "error", error: errorKey(error, "choose_tools_error_load") });

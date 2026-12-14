@@ -207,14 +207,50 @@ def test_turn_id_default_empty_when_not_passed() -> None:
     assert out[0]["turn_id"] == ""
 
 
-# ─── stdout scrubbing ───────────────────────────────────────────
-def test_stdout_pii_scrubbed() -> None:
+# ─── stdout preview ─────────────────────────────────────────────
+def test_stdout_preview_is_the_printed_output() -> None:
     inv = ToolInvocation(
         tool_name="python_sandbox",
-        arguments={"code": "print(x)"},
-        result={"stdout": "用户 alice@example.com 已注册", "outputs": []},
+        arguments={"code": "print(total)"},
+        result={"stdout": "营业额: 16534928991 元\n", "outputs": []},
     )
     out = _map_code_block(_mi([inv]))
-    assert len(out) == 1
-    assert "[REDACTED:邮箱]" in out[0]["stdout_preview"]
-    assert "alice@example.com" not in out[0]["stdout_preview"]
+    assert out[0]["stdout_preview"] == "营业额: 16534928991 元\n"
+
+
+def _bound_sandbox_inv(code: str) -> ToolInvocation:
+    return ToolInvocation(
+        tool_name="python_exec",
+        arguments={"code": code, "inputs": {"monthly": {"artifact_id": "art_in_1", "filename": "monthly.csv"}}},
+        result={"ok": True, "stdout": "", "result_json": {"ok": True, "exit_code": 0, "outputs": []}},
+    )
+
+
+def test_input_binding_header_follows_the_interface_language() -> None:
+    """The persisted code starts with a header naming its INPUTS files, in the Turn's interface language
+    (live on 116 en-US: Results › Code showed the Chinese header)."""
+    from bowhead_core.agents._lead_context import reset_current_ui_language, set_current_ui_language
+
+    for language, header in (
+        ("en-US", "# Input data (injected by the sandbox through INPUTS):"),
+        ("zh-CN", "# 输入数据 (由沙箱通过 INPUTS 注入):"),
+    ):
+        token = set_current_ui_language(language)
+        try:
+            (p,) = _map_code_block(_mi([_bound_sandbox_inv("print(INPUTS['monthly'])")]))
+        finally:
+            reset_current_ui_language(token)
+        assert p["code"] == f"{header}\n#   INPUTS['monthly'] = monthly.csv\n\nprint(INPUTS['monthly'])"
+
+
+def test_code_that_already_has_a_header_in_any_language_is_not_prefixed_again() -> None:
+    from bowhead_core.agents._lead_context import reset_current_ui_language, set_current_ui_language
+
+    for existing in ("# 输入数据 (由沙箱通过 INPUTS 注入):", "# Input data (injected by the sandbox through INPUTS):"):
+        code = f"{existing}\n#   INPUTS['monthly'] = monthly.csv\n\nprint(1)"
+        token = set_current_ui_language("de-DE")
+        try:
+            (p,) = _map_code_block(_mi([_bound_sandbox_inv(code)]))
+        finally:
+            reset_current_ui_language(token)
+        assert p["code"] == code

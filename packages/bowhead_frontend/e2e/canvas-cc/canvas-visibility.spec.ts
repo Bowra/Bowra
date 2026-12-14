@@ -82,9 +82,6 @@ test("DF-04: sandbox code/data cannot summon Report; explicit Data focus still o
       });
     },
   );
-  await page.addInitScript(() => {
-    window.localStorage.setItem("bowhead.feature.results_workspace", "1");
-  });
   await page.goto("/");
   await sendMessage(page, "pythondata");
 

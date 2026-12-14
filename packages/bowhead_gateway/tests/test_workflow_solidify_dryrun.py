@@ -352,6 +352,22 @@ async def test_dryrun_judge_writes_personal_verdict(app_ctx):
     assert "trigger_query" in (inst.verdict_json or "")
 
 
+@pytest.mark.parametrize(("ui_language", "language"), [("en-US", "American English"), ("zh-CN", "Simplified Chinese")])
+async def test_judge_asks_for_reasons_in_the_interface_language(ui_language, language):
+    """English run audit: checkpoint reasons were asked for in Chinese; the dry-run card shows them as written."""
+    requests: list = []
+
+    class _CapturingJudge:
+        async def invoke(self, agent_type, req, profile=None):
+            requests.append(req)
+            return SimpleNamespace(content=_JUDGE_PASS)
+
+    verdict, _rows, error = await ws._judge_recipe(_CapturingJudge(), "q", "answer", ["has a total"], ui_language=ui_language)
+
+    assert verdict == "pass" and error is None
+    assert f"Interface language: {language}." in requests[0].system and "中文理由" not in requests[0].system
+
+
 @pytest.mark.integration
 async def test_dryrun_bus_close_failure_does_not_reclassify_success(app_ctx):
     class CloseFailRegistry(EventBusRegistry):

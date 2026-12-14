@@ -296,7 +296,7 @@ skill_invoke(
   script="runner.py",
   input={
     "code": "<python>",
-    "intent": "<一句话：这次在算什么，会作为「数据来源」文案给用户看>",
+    "intent": "<一句话：这次在算什么，用回答的语言写，会作为「数据来源」文案给用户看>",
     "timeout_sec": 30
   }
 )

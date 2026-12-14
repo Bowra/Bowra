@@ -274,3 +274,50 @@ def test_fabrication_caveat_localized_and_filter_bilingual() -> None:
 def test_provenance_heading_in_chrome_table() -> None:
     assert chrome_text("provenance_heading", "en-US") == "**Data reliability notes**"
     assert chrome_text("provenance_heading", "zh-CN") == "**数据可信度提示**"
+
+
+def test_every_locale_has_every_key_with_the_same_placeholders() -> None:
+    """A key added to one table needs a real text in all five, with the same format fields."""
+    from string import Formatter
+
+    from bowhead_core.report_chrome_text import _CHROME
+
+    def fields(text: str) -> set[str]:
+        return {name for _literal, name, _spec, _conv in Formatter().parse(text) if name}
+
+    assert set(_CHROME) == {"en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"}
+    for locale, table in _CHROME.items():
+        assert set(table) == set(_CHROME["en-US"]), locale
+        for key, text in table.items():
+            assert text.strip() or key == "list_sep", (locale, key)
+            assert fields(text) == fields(_CHROME["en-US"][key]), (locale, key)
+
+
+def test_every_coded_clarification_heading_has_prose_copy_in_each_locale() -> None:
+    """A dropped card's coded heading becomes a line of the answer (lead_orchestrator ch2 prose fallback)."""
+    import string
+
+    from bowhead_core.agents.clarification_tool import CLARIFICATION_HEADINGS
+    from bowhead_core.report_chrome_text import chrome_text, supported_chrome_langs
+
+    for kind, (_english, params) in CLARIFICATION_HEADINGS.items():
+        for lang in supported_chrome_langs():
+            text = chrome_text("clarification_heading_" + kind, lang, **dict.fromkeys(params, "7"))
+            assert text and "{" not in text, (kind, lang)
+            placeholders = {name for _, name, _, _ in string.Formatter().parse(_raw(lang, "clarification_heading_" + kind)) if name}
+            assert placeholders <= set(params), (kind, lang, placeholders)
+
+
+def test_plan_workspace_precheck_text_follows_the_language() -> None:
+    from bowhead_core.report_chrome_text import chrome_text
+
+    assert chrome_text("plan_needs_workspace_above", "en-US", n=1) == (
+        "Choose a Datarc workspace before the plan runs (steps using BI data: 1). Choose one above, and the plan continues automatically."
+    )
+    assert chrome_text("plan_needs_workspace_in_chat", "zh-CN", n=3).startswith("执行前需要先选择北极九章工作区（3 步")
+
+
+def _raw(lang: str, key: str) -> str:
+    from bowhead_core import report_chrome_text
+
+    return report_chrome_text._CHROME[lang][key]

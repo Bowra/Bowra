@@ -33,6 +33,7 @@ from bowhead_core.config_copilot import (
     LiteApplyError,
     ResolvedTarget,
     _apply_field_policy,
+    field_note_meta,
     get_form,
     list_forms,
     readable_by,
@@ -67,15 +68,20 @@ _REDACTED = "[REDACTED]"
 # ── Sanitization seam (3-a prerequisite): three substitutions before others' config text enters Lead context ──
 _UNTRUSTED_TEXT_CAP = 2000  # Per-field value; longer text is unusable, and read inventories current state rather than copying full text
 _OBJECT_NAME_CAP = 120
-_HIDDEN_VALUE = "（内容含诱导措辞，已隐藏）"
-_HIDDEN_NAME = "（名称含诱导措辞，已隐藏）"
-_TRUNCATED_SUFFIX = "…（内容过长已截断，完整内容请引导用户到设置页查看）"
-# Inbound gate recognizes these three markers (`[[escaped:` comes from prompt_injection_defense.sanitize_for_injection)
+# The three placeholders below are read only by the model (config_read results, Lead copy); no page shows them,
+# so they are English like the rest of the model-facing roster.
+_HIDDEN_VALUE = "(value hidden because it contains instruction-like wording)"
+_HIDDEN_NAME = "(name hidden because it contains instruction-like wording)"
+_TRUNCATED_SUFFIX = "… (truncated because it is too long; for the full text, send the user to the settings page)"
+#: The placeholders used before 2026-12-12. Earlier Turns' config_read results keep them in the model's history,
+#: so the inbound gate still recognizes them when the model copies one back.
+_LEGACY_SANITIZER_MARKS: Final = ("（内容含诱导措辞，已隐藏）", "（名称含诱导措辞，已隐藏）", "…（内容过长已截断，完整内容请引导用户到设置页查看）")
+# Inbound gate recognizes these markers (`[[escaped:` comes from prompt_injection_defense.sanitize_for_injection)
 #: ⚠ Take the escape marker from `prompt_injection_defense`, without hardcoding its literal:
 #: `sanitize_for_injection` generates it; if its format changes while this code keeps the old string,
 #: this surface's inbound gate silently fails (drift risk identified in final review on 2026-09-08).
-#: The other three markers are private to this surface (hidden value/name/truncation suffix); do not share them.
-_SANITIZER_MARKS: Final = (ESCAPE_MARKER, _HIDDEN_VALUE, _HIDDEN_NAME, _TRUNCATED_SUFFIX)
+#: The other markers are private to this surface (hidden value/name/truncation suffix); do not share them.
+_SANITIZER_MARKS: Final = (ESCAPE_MARKER, _HIDDEN_VALUE, _HIDDEN_NAME, _TRUNCATED_SUFFIX, *_LEGACY_SANITIZER_MARKS)
 _MSG_MARKER_ECHOED = (
     "patch 里含有服务端的安全占位记号（如 [[escaped:…]] 或「已隐藏/已截断」字样）。"
     "那是读取时的展示替换，不是配置原文——不要把它写回配置。"
@@ -734,6 +740,12 @@ async def _propose_form_draft(
             "origin": "generated" if reg.field_policy.get(name, POLICY_GENERATED) == POLICY_GENERATED else "server",
             "needs_confirm": name in issue_by_field,
             "note": (issue_by_field[name].message if name in issue_by_field else result.notes.get(name)),
+            # The code and parameters the interface words the note with; the note text is English.
+            **(
+                {"note_code": issue_by_field[name].code, "note_params": dict(issue_by_field[name].params)}
+                if name in issue_by_field
+                else field_note_meta(result.note_codes.get(name))
+            ),
         }
         for name in meta_fields
     }

@@ -145,6 +145,8 @@ class ResultItemDTOV1(_ContractModel):
     version: ResultVersionV1 | None
     artifact_metadata: ResultArtifactMetadataV1 | None
     lineage: ResultLineageV1 | None = None
+    # A report with no heading or title: `title` is an English placeholder the page words in the interface language.
+    title_is_default: bool = False
 
     @model_validator(mode="after")
     def validate_artifact_metadata(self) -> ResultItemDTOV1:
@@ -201,6 +203,7 @@ class ResultsEffectiveCapabilityV1(_ContractModel):
 
 
 class ResultsProjectionStatusV1(_ContractModel):
+    delivery_evidence: Literal["ready", "unavailable"] = "ready"
     report_relations: Literal["ready", "unavailable"]
     execution_relations: Literal["ready", "unavailable"]
     export_relations: Literal["ready", "degraded"]

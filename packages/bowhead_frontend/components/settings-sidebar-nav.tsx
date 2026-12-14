@@ -145,7 +145,7 @@ function navCountScope(me: MeUser | null, context: NavigationContext): SettingsC
   const scope = {
     approvals: isTeamAdmin && context === "administration",
     accessRequests: Boolean(me?.capabilities?.access_requests) && context === "settings",
-    feedbackLoop: isTeamAdmin && Boolean(me?.capabilities?.feedback_loop) && context === "settings",
+    feedbackLoop: isTeamAdmin && context === "settings",
     // The 工作 item 定时任务 shows the running count on work and capability routes (P1 tech design §4).
     scheduled: context === "work" || context === "capabilities",
   };
@@ -177,7 +177,6 @@ export function useSettingsNavModel({
   const { items: spaces, activeId: activeSpaceId } = useSpaceSelection();
   const teamRole = teamRoleForUser(me);
   const accessRequestsOn = Boolean(me?.capabilities?.access_requests);
-  const feedbackLoopOn = Boolean(me?.capabilities?.feedback_loop);
   const deployment = useDeploymentFacts(enabled && context === "settings");
   const counters = useSettingsNavCounts(navCountScope(me, context), enabled && Boolean(me), refreshKey);
 
@@ -190,7 +189,6 @@ export function useSettingsNavModel({
           teamRole,
           capabilities: {
             access_requests: accessRequestsOn,
-            feedback_loop: feedbackLoopOn,
             file_library: Boolean(me?.capabilities?.file_library),
           },
           isLocalDeployment: deployment.local,
@@ -200,7 +198,7 @@ export function useSettingsNavModel({
         },
         active,
       ),
-    [accessRequestsOn, active, activeSpace, canManageActiveSpace, deployment, feedbackLoopOn, me, teamRole],
+    [accessRequestsOn, active, activeSpace, canManageActiveSpace, deployment, me, teamRole],
   );
   const scopedGroups = context === "settings" ? groups : centerNavigationGroups(context, me);
   return { groups: scopedGroups, active, activeSpaceName: activeSpace?.name ?? null, counters, context };

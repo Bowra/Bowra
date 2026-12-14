@@ -330,6 +330,18 @@ def test_draft_fields_via_mock_llm(client: TestClient) -> None:
     assert fields[1]["type"] == "date"
 
 
+@pytest.mark.parametrize(("cookie", "language"), [("en-US", "American English"), ("zh-CN", "Simplified Chinese")])
+def test_draft_names_the_interface_language_for_field_descriptions(client: TestClient, app_with_stores: FastAPI, cookie: str, language: str) -> None:
+    """English run audit: the user previews each drafted description as written, so it follows the interface language."""
+    client.cookies.set("NEXT_LOCALE", cookie)
+    r = client.post(
+        "/api/v1/kb/doc_types/draft", headers={"X-Workspace-Id": "ws_test"}, json={"workspace_id": "ws_test", "user_query": "contract amount"}
+    )
+    assert r.status_code == 200, r.text
+    system = app_with_stores.state.router.invoke.await_args.args[1].system
+    assert f"Interface language: {language}." in system
+
+
 def test_draft_failures_do_not_expose_model_diagnostics(
     client: TestClient,
     app_with_stores: FastAPI,

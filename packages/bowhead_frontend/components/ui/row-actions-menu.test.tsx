@@ -15,6 +15,16 @@ import { RowActionsMenu } from "./row-actions-menu";
 afterEach(() => cleanup());
 
 describe("RowActionsMenu", () => {
+  it("separates visible groups without leading or redundant danger separators", () => {
+    renderIntl(<RowActionsMenu label="Actions" actions={[
+      { id: "read", label: "Read", separateBefore: true },
+      { id: "pin", label: "Pin", separateBefore: true },
+      { id: "delete", label: "Delete", separateBefore: true, danger: true },
+    ]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    expect(screen.getAllByRole("separator")).toHaveLength(2);
+    expect(screen.getAllByRole("menuitem")[0].textContent).toBe("Read");
+  });
   it("触发按钮默认叫「更多操作」，打开后危险项标红，选中调用原处理函数并关闭菜单", () => {
     const onDelete = vi.fn();
     renderIntl(<RowActionsMenu actions={[{ id: "delete", label: "删除", danger: true, onSelect: onDelete }]} />);

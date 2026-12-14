@@ -52,7 +52,10 @@ def reg() -> ToolRegistry:
 async def test_golden_sentinel_prompt(reg: ToolRegistry) -> None:
     ctx = _ctx(accessible=WS2, switcher=None, active="")
     inv = await reg.execute("bi_query", {"text": "今年毛利"}, ctx)
-    assert inv.result["clarification"]["prompt"] == "你在北极九章有 2 个可访问的工作区，这次查询用哪个？"
+    clar = inv.result["clarification"]
+    # The model reads English; display surfaces word the code in their own language.
+    assert clar["prompt"] == "You have 2 accessible Datarc workspaces. Which one should this query use?"
+    assert (clar["prompt_kind"], clar["prompt_params"]) == ("datarc_workspace_select", {"count": 2})
 
 
 async def test_golden_no_project_error(reg: ToolRegistry) -> None:
@@ -85,7 +88,8 @@ async def test_golden_ambiguity_clarification_prompt(reg: ToolRegistry) -> None:
     ctx = _ctx(switcher=_Switcher())
     inv = await reg.execute("tool_switch_context", {"name": "北极九章"}, ctx)
     clar = inv.result["clarification"]
-    assert clar["prompt"] == "「北极九章」匹配到 2 个工作区，请确认用哪个："
+    assert clar["prompt"] == '"北极九章" matches 2 Datarc workspaces. Confirm which one to use.'
+    assert (clar["prompt_kind"], clar["prompt_params"]) == ("datarc_workspace_match", {"query": "北极九章", "count": 2})
     assert clar["tool"] == "datarc"
 
 

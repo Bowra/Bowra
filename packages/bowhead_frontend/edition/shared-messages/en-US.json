@@ -1,5 +1,53 @@
 {
   "localDirectory": {
+    "deleteRule": "Delete rule-based group",
+    "deleteFor": "Delete “{name}”?",
+    "deleteHint": "Members: {count}. Deleting the group stops its rule and removes all permissions and restrictions assigned to it. Member accounts, individual grants and other groups are unaffected. Reusing the name will not restore access.",
+    "signInAgain": "Your session has expired. Sign in again and check the latest state before retrying.",
+    "actionDenied": "This change requires write access. Ask a team owner or administrator to check your permissions.",
+    "deleteFailed": "Could not confirm group deletion. Reload the group list before trying again.",
+    "deleteMissing": "This group is unavailable or is not a local rule-based group. Reload and select a local rule-based group.",
+    "deleteStale": "The rule changed. Reload and check the members before deleting the group.",
+    "groupSubagent": "An agent still uses this group. Remove the group from the agent’s sharing settings before deleting it.",
+    "retireUnconfirmed": "Could not verify whether the department was retired. Check your connection and reload the department list.",
+    "retireInterrupted": "The connection was interrupted and the department is still active. Check your connection and try again.",
+    "retireFailed": "Could not retire the department. Reload and check the department before trying again.",
+    "joinGroups": "Groups to join ({count})",
+    "leaveGroups": "Groups to leave ({count})",
+    "keepGroups": "Still matched by name ({count})",
+    "departments": "Departments",
+    "unitCreate": "Add department",
+    "unitName": "Department name",
+    "unitEdit": "Rename or move",
+    "unitEditFor": "Edit department · {path}",
+    "unitActions": "Actions for {path}",
+    "parent": "Parent department",
+    "root": "Top level",
+    "addChild": "Add subdepartment",
+    "directMembers": "Direct members",
+    "directCount": "Direct members · {count}",
+    "unitSearch": "Search department paths",
+    "unitHelp": "Assign departments in each member’s organization profile. Counts exclude subdepartments.",
+    "unitEmpty": "No departments yet. Add one under Team and members → Departments.",
+    "unitNoMatch": "No departments match this search.",
+    "unitDuplicate": "This parent already has a department with that name. Choose another name or parent.",
+    "unitNameRequired": "Enter a department name to save.",
+    "unitMissing": "Department unavailable. Reload and select an active department.",
+    "unitCycle": "A department cannot sit under itself. Choose another parent.",
+    "unitChildren": "Move or retire the subdepartments first.",
+    "treeStale": "Departments changed. Reopen the editor and review the new paths before saving.",
+    "treeDisabled": "Department management is unavailable. Contact your administrator.",
+    "previewStale": "The rule preview is out of date. Reload and review members before saving.",
+    "moveHint": "Moving this branch updates groups that include subdepartments. Members may gain or lose access to shared materials.",
+    "retire": "Retire department",
+    "retireFor": "Retire {path}?",
+    "retireHint": "This removes the affiliation from {count} direct members and updates group access. Reusing the name will not restore access.",
+    "byName": "Department by name",
+    "legacyHint": "Name-based groups use the separate field below. Update or clear it on transfer to end old matches.",
+    "nameOrTitle": "Match by name or job title",
+    "descendants": "Include subdepartments",
+    "added": "Joining ({count})",
+    "removed": "Leaving ({count})",
     "profile": "Organization profile",
     "profileFor": "Organization profile · {name}",
     "profileHint": "This Team maintains these fields locally. Department and job title determine which rule-based groups the member belongs to.",
@@ -28,6 +76,16 @@
     "cycle": "Choose another manager. This assignment would create a reporting loop.",
     "duplicate": "A group with this name already exists. Choose a different name.",
     "previewFailed": "Could not load matching members. Edit a condition to retry."
+  },
+  "interactive_answer": {
+    "unavailable": "The interactive view could not load. Use the figures in the answer to follow up.",
+    "details": "Calculation details",
+    "invalid": "Enter a number with up to 15 digits and 6 decimal places.",
+    "count": "Enter a whole number of zero or more.",
+    "zero_divisor": "Cannot divide by zero. Adjust the values used in the divisor.",
+    "overflow": "The calculation is too large. Try smaller values.",
+    "dependency": "Correct the related inputs first.",
+    "correct": "Resolve the highlighted values before quoting."
   },
   "break_even": {
     "quote": "Quote current result",
@@ -353,7 +411,18 @@
     },
     "hint_select": "Select",
     "hint_confirm": "Confirm",
-    "hint_close": "Close"
+    "hint_close": "Close",
+    "paste_block": {
+      "label": "Pasted text",
+      "label_numbered": "Pasted text {number}",
+      "meta": "{lines, plural, one {# line} other {# lines}} · {characters, number} characters",
+      "name": "{label}, {lines, plural, one {# line} other {# lines}}, {characters, number} characters. Press Enter to view.",
+      "preview_meta": "{lines, plural, one {# line} other {# lines}} · {characters, number} characters · Sent as is, at this place in the message",
+      "preview_text": "Pasted text content",
+      "remove": "Remove from message",
+      "convert": "Convert to plain text",
+      "done": "Done"
+    }
   },
   "app_boot": {
     "opening": "Opening Bowhead",
@@ -573,6 +642,13 @@
       "oauth_provider_unsupported": "This identity provider is not supported. Choose another sign-in method.",
       "oauth_not_configured": "{provider} sign-in has not been configured. Choose another method or contact your system administrator.",
       "oauth_state_invalid": "This sign-in authorization has expired or was already used. Start again from this page.",
+      "feishu_login_access": "The linked Bowhead account is inactive, needs email verification, or has lost Team access. Ask a Team administrator to check it.",
+      "feishu_login_binding_conflict": "The Feishu identity has a conflicting or revoked account link. Start manual linking with the bot or contact a Team administrator.",
+      "feishu_login_directory": "Feishu could not read your directory email. Ask a Team administrator to check the app permissions and directory visibility.",
+      "feishu_login_email_missing": "Feishu did not provide a usable directory email. Ask a Team administrator to update it or link your account manually with the bot.",
+      "feishu_login_email_unmatched": "Your Feishu email did not match an active member with a verified email in this Team. Ask a Team administrator to check the email and membership.",
+      "feishu_login_provider": "Feishu could not confirm your sign-in identity. Select Sign in with Feishu again or contact a Team administrator if the problem continues.",
+      "feishu_login_unavailable": "Team Feishu sign-in is unavailable at this address. Use the Team HTTPS entry or ask a Team administrator to check the sign-in settings.",
       "oauth_authorization_incomplete": "{provider} authorization was not completed. If you canceled it, you can try again.",
       "oauth_token_exchange_failed": "{provider} could not complete the credential exchange. Try again later.",
       "oauth_userinfo_failed": "We could not read your account information from {provider}. Try again later.",
@@ -808,6 +884,7 @@
     }
   },
   "sidebar": {
+    "my_results": "My Results",
     "chat": "Chat",
     "reports": "My Reports",
     "files": "Files",
@@ -1232,7 +1309,7 @@
           "account_none": "Whose account: no sign-in needed",
           "account_credential": "Whose account: a credential the team shares",
           "account_oauth": "Whose account: an account the team shares",
-          "account_oauth_workspace": "Whose account: an account the team shares (workspace: {workspace})",
+          "account_oauth_workspace": "Whose account: an account the team shares (Notion workspace: {workspace})",
           "from_plugin_copy": "Added by the Plugin “{plugin}”; it uses the same account as the connection.",
           "from_plugin": "Built-in Plugin “{plugin}”",
           "from_other": "A built-in Tool that belongs to no built-in Plugin.",
@@ -1542,7 +1619,18 @@
         "open_team": "Open Team Connections"
       }
     },
-    "answer_language_link": "Answer Language Settings"
+    "answer_language_link": "Answer Language Settings",
+    "home": "Home",
+    "feed": "Feed",
+    "pin": "Open {product} on {page}",
+    "pinned": "{product} opens on this page",
+    "pinFailed": "Your start page wasn't saved.",
+    "landingIntro": {
+      "title": "Choose your start page",
+      "body": "Should {product} open on Home or Feed? Pick one with the pin next to it; you can change it any time.",
+      "dismiss": "Got it",
+      "dismissFailed": "This tip wasn't saved as read, so it will show again next time."
+    }
   },
   "release_notes": {
     "loaded": "Showing {count} of {total} versions",
@@ -1826,6 +1914,7 @@
     "capability_desc_team_write": "Can write to approved team systems; each concrete change may still require confirmation or approval.",
     "capability_desc_visualize": "Turns data into charts designed for comparison and explanation; visuals reflect only queried or supplied data.",
     "capability_desc_web_research": "Researches public web sources with citations; inaccessible pages, freshness, and source limitations are called out in the result.",
+    "capability_desc_web_fetch": "Reads the public web pages it is given and works from their content; pages that cannot be opened are called out in the result.",
     "cap_analysis": "Analyze and handle business work",
     "cap_compute": "Run isolated computations",
     "cap_data_discovery": "Discover data",
@@ -1840,6 +1929,7 @@
     "cap_team_write": "Act in team systems",
     "cap_visualize": "Create charts",
     "cap_web_research": "Research the public web",
+    "cap_web_fetch": "Read given web pages",
     "system_business_analyst_name": "Business Growth Analyst",
     "system_business_analyst_summary": "Find actionable customer, channel, growth, funnel, and retention insights in business data.",
     "system_compliance_analyst_name": "Compliance Analyst",
@@ -4252,7 +4342,13 @@
     "notice_remove_extra": "Remove {count, plural, one {# extra attachment} other {# extra attachments}}",
     "draft_save_retry": "Retry saving",
     "upload_failed_notice": "{name} could not be uploaded: {reason}",
-    "archive_file_only": "ZIP saved as a file. Chat does not unpack it or add its contents to knowledge. Use Knowledge to import its documents."
+    "archive_file_only": "ZIP saved as a file. Chat does not unpack it or add its contents to knowledge. Use Knowledge to import its documents.",
+    "message_counter": "{length, number} / {limit, number}",
+    "message_counter_label": "{length, number} of {limit, number} characters",
+    "message_too_long": "This message is over the {limit, number}-character limit. Remove some text or send it in two parts.",
+    "drop_announcement": "{title}. {hint}",
+    "originChip": "From Feed: {title}",
+    "originChipRemove": "Remove source"
   },
   "capability_repair": {
     "label": "Capability repair context",
@@ -7049,10 +7145,20 @@
       "group_answers": "Allow public answers in groups when the bot is mentioned",
       "save_first": "Save the application credentials first.",
       "webhook_help": "You only need the two URLs below if you use Webhook. In the Feishu Developer Console, open Events & Callbacks. In Event Configuration and Callback Configuration, choose to send to the developer’s server and paste each URL into its matching Request URL field.",
-      "socket_help": "With a long connection, you can skip the Request URL fields. In the Feishu Developer Console, choose long connection for both subscriptions, then publish the app.",
+      "socket_help": "In the Feishu developer console, select long connection for both event and callback subscriptions. These two subscriptions do not need Request URLs. Save and publish the app.",
       "event_url": "Event Configuration → Request URL",
       "card_url": "Callback Configuration → Request URL",
-      "binding_url": "Member authorization redirect URL",
+      "login_section": "Feishu sign-in",
+      "login_entry": "Team HTTPS entry",
+      "login_allow": "Allow Feishu sign-in",
+      "login_setup_help": "In the same Feishu app, register the full OAuth redirect URL below under Security Settings → Redirect URLs. Browser sign-in, account linking, and card sign-in share this URL. The app needs access to members’ directory email addresses for first-time email matching.",
+      "login_help": "Members can sign in with Feishu at the Team entry shown here. An existing link signs them in directly. First-time sign-in links an existing Team member with a verified matching email.",
+      "login_application_required": "Verify and enable the Feishu app under Verify setup before turning on sign-in.",
+      "login_settings_changed": "Feishu sign-in settings changed. Refresh the page and apply your changes again.",
+      "login_save_failed": "Could not save Feishu sign-in settings. Refresh the page and try again or contact your system administrator.",
+      "oauth_section": "Feishu OAuth authorization",
+      "oauth_https_hint": "To enable sign-in from cards, configure an HTTPS address reachable from the Feishu client in Team settings under Public access. Then save the connection settings again.",
+      "binding_url": "Feishu OAuth redirect URL",
       "verified": "Verified",
       "waiting": "Waiting for Feishu verification",
       "starting": "Connecting",
@@ -7068,8 +7174,6 @@
       "enabled": "Enabled",
       "disabled": "Disabled",
       "retry": "Retry connection",
-      "copy": "Copy",
-      "copied": "Copied",
       "bindings_help": "Members bind their account from the Feishu bot.",
       "no_bindings": "No account bindings for this Feishu app.",
       "unbind": "Unlink account",
@@ -7420,7 +7524,6 @@
       },
       "eyebrow": "Team · Models",
       "title": "Models",
-      "subtitle": "Connect your own model providers, pick one default model for the whole product, then choose a vector model for the knowledge base. Everything runs on your own keys.",
       "loading": "Loading…",
       "overview": {
         "external_test_failed_code": "The service returned an unrecognized result ({code}, HTTP {status}). Review the model and call protocol under Edit configuration.",
@@ -7643,7 +7746,6 @@
         "validation": "Configuration check",
         "validating": "Checking the settings and the impact of your changes…",
         "validation_ok": "No blocking issues. This draft can be applied.",
-        "connection_evidence": "Connection test results",
         "reindex_title": "Knowledge-base index impact",
         "reindex_body": "The vector model changed. Applying will build a new index for {count} active file(s); the old index keeps serving until the new one is complete.",
         "reindex_confirm": "I confirm the knowledge-base index rebuild after apply",
@@ -7871,7 +7973,6 @@
         "proto_hint_azure": "For Azure OpenAI and Azure-compatible gateways. Follow the service documentation to enter the endpoint, API Version, credentials, and Deployment.",
         "proto_hint_custom": "For model services that need custom requests. Follow the service documentation to fill in request templates and choose the matching response format.",
         "name": "Name",
-        "name_ph": "e.g. Our OpenAI proxy",
         "base_url_hint": "Enter the root of the compatible endpoint, including any vendor prefix such as /v1 or /openai. Don't append /chat/completions.",
         "custom_base_url_hint": "Required when the URL template references the Endpoint; leave blank when the template contains the complete HTTPS URL.",
         "azure_endpoint_hint": "Enter the root Endpoint only. Do not include /openai/deployments/.../chat/completions; configure Deployment on each model.",
@@ -7915,7 +8016,6 @@
         "messages_path_hint": "Anthropic-compat custom endpoint (e.g. /messages for DeepSeek); leave blank for the default.",
         "catalog": "Model catalog",
         "catalog_hint": "Add models offered by this service and select the capabilities you need.",
-        "auto_fill": "Autofill models",
         "add_row": "Add a model",
         "catalog_empty_title": "Catalog is empty",
         "catalog_empty_body": "Pick a protocol and address, then add the models you want to use.",
@@ -7933,7 +8033,6 @@
         "image_probe_action": "Run test",
         "pure_image_title": "Image-only source can be saved",
         "pure_image_note": ": this source only has an image model and no chat model — saving is still allowed.",
-        "test": "Test connection",
         "protocol_hint_search": "Search APIs differ in how they're called; the wrong one fails at runtime. DashScope (Qwen) uses OpenAI-compatible by default; pick native generation when you need a structured source list.",
         "protocol_hint_rerank": "Use openai_compat for OpenAI-compatible rerank endpoints and dashscope_native for native DashScope rerank endpoints.",
         "pure_search_title": "Search-only source can be saved",
@@ -7949,7 +8048,6 @@
         "blocked_runtime_parameters_invalid": "A request parameter needs attention. Check its type, JSON value or incompatible reasoning rules.",
         "blocked_credit_rates_invalid": "Check the three credit multipliers for each model.",
         "blocked_overrides_invalid": "The raw request parameters are not a valid JSON object.",
-        "blocked_test_required": "Test the connection first — saving needs a passing test.",
         "base_url_scope_local": "A public domain, an on-prem address or a bare IP all work; http is supported too.",
         "base_url_scope_saas": "This deployment accepts public https addresses only; on-prem addresses need your operator to change the deployment mode.",
         "context_window_hint_unknown": "Keep the default if you're unsure; change it to the exact value from the provider's documentation if you know it.",
@@ -8054,7 +8152,8 @@
         "judge_same_warn": "Same as the main model — evaluation loses its meaning",
         "adv_summary_follow_pending": "Light follows the main model · Evaluation is picked automatically",
         "adv_summary_follow_same": "Light follows the main model · Evaluation can only use the main model {model}",
-        "primary_required": "Conversation required"
+        "primary_required": "Conversation required",
+        "primary_effect_separator": " — "
       },
       "kb": {
         "title": "Knowledge base models",
@@ -8085,8 +8184,6 @@
         "dim_label": "Dimension",
         "dim_hint": "Embedding vector dimension for this model (must match the model).",
         "dim_required": "Enter a valid embedding dimension (> 0).",
-        "rebuild_confirm_check": "I confirm the index rebuild",
-        "rebuild_confirm": "Confirm and rebuild",
         "source_description": "Source descriptions",
         "source_description_opt": "Optional; disabled by default. Applies to new publications and explicit generation only. Saving does not backfill existing files."
       },
@@ -8338,7 +8435,8 @@
         "encryption_required": "Bowra import requires credential encryption. Ask your administrator to configure a valid BOWHEAD_FERNET_KEY before connecting.",
         "service_url_invalid": "The Bowra authorization service address is invalid or blocked by deployment policy. Ask your administrator to correct BOWRA_URL.",
         "start_failed": "Bowra authorization could not start. Check your session and team permissions, or ask your administrator to check BOWRA_URL and service availability."
-      }
+      },
+      "model_option": "{model} · {provider}"
     },
     "subagents": {
       "title": "Agents",
@@ -8899,7 +8997,29 @@
       "mk_ai": "AI",
       "mk_warn": "Review",
       "mk_kept": "Edited",
-      "mk_done": "Accepted"
+      "mk_done": "Accepted",
+      "notes": {
+        "name_renamed": "A task with this name already exists, so it was renamed “{name}”.",
+        "workspace_selected": "Chose the Space “{space}” from your description.",
+        "provider_name_normalized": "Normalized to {name}.",
+        "base_url_tail_removed": "Removed the trailing {tail}; base_url ends at /v1.",
+        "workspace_intent_unresolved": "No single Space is named “{space}”, so the current Space is kept.",
+        "team_locked": "Your team’s policy locks this field, so a personal setting has no effect.",
+        "protocol_unknown": "protocol must be one of: {options}.",
+        "name_invalid": "name must start with a letter or digit and use only letters, digits, _ . and -.",
+        "runtime_key_taken": "An existing provider already uses this name. Choose another.",
+        "base_url_required": "Enter a base_url.",
+        "base_url_invalid": "base_url must start with http:// or https://.",
+        "api_version_required": "azure_openai needs an api_version.",
+        "auth_type_unknown": "auth_type must be bearer, api_key, secret_header or none.",
+        "auth_header_required": "This authentication type needs a header name.",
+        "model_required": "custom_http needs at least one model.",
+        "model_id_required": "Model {position} has no id.",
+        "cap_unsupported": "{protocol, select, none {This protocol} other {{protocol}}} does not support these capabilities: {caps}.",
+        "override_key_invalid": "request_body_overrides keys must be capability names. Got: {keys}.",
+        "secret_value_withheld": "Enter this value yourself. The AI cannot see secret values.",
+        "redacted_placeholder": "The AI copied a redaction placeholder. Enter this field yourself."
+      }
     },
     "config_copilot_lite": {
       "membership": {
@@ -9157,6 +9277,7 @@
       "space_instructions_no_undo": "To undo it, restore the previous version from the AI work instructions' version history.",
       "space_instructions_forbidden": "This suggestion can't be applied with your current access: only Space administrators and Team administrators can change the AI work instructions, and only while the Space is not archived. Ask a Space administrator to apply it.",
       "reset_value": "Restore default ({value})",
+      "field_in_space": "{label} ({space})",
       "review_models": "Review in model settings",
       "team_forbidden": "Only a Team owner or administrator can apply this suggestion. Ask a Team administrator to review the current settings.",
       "form_unavailable": "Configuration assistance for this setting is unavailable. Open its original settings page to review or change it with your current permissions."
@@ -9458,7 +9579,14 @@
     "fields_need_fix": "{count, plural, one {# field needs} other {# fields need}} attention: {fields}",
     "list_separator": ", ",
     "saved": "Saved",
-    "clear_selection": "Clear selection"
+    "clear_selection": "Clear selection",
+    "expandable_text": {
+      "expand": "Show all",
+      "count": "· {count, number} characters",
+      "collapse": "Show less"
+    },
+    "clause_separator": "; ",
+    "label_separator": ": "
   },
   "result_pins": {
     "pin": "Pin",
@@ -9692,6 +9820,7 @@
     "pending_count": "{count} pending",
     "refresh": "Refresh",
     "reason": "Reason",
+    "reason_write_needs_admin_approval": "Write actions need administrator approval.",
     "arguments": "Arguments",
     "execution_ok": "Execution ✓ ok",
     "execution_failed": "Execution ✗ failed",
@@ -10207,7 +10336,8 @@
         "unbound": "Removed <b>{n}</b> file(s) from the table",
         "bound": "Added <b>{n}</b> file(s) to {label} and queued extraction",
         "bind_failed": "Extract to table failed: {error}"
-      }
+      },
+      "table_label": "“{name}”"
     },
     "toast": {
       "undo": "Undo",
@@ -10643,7 +10773,7 @@
     "rail_footer": "Bowhead v0.1 · Verified Intelligence",
     "rail_new_chat": "New chat",
     "rail_new_chat_title": "Create new session (Cmd+N)",
-    "rail_pinned_label": "pinned",
+    "rail_pinned_label": "Pinned",
     "rail_group_today": "Today",
     "rail_group_yest": "Yesterday",
     "rail_group_last7": "Past 7 Days",
@@ -10699,6 +10829,7 @@
     "load_failed_gone": "This conversation no longer exists. It may have been deleted. Pick another conversation from the list.",
     "load_failed_network": "Your connection dropped, so the conversation couldn't be opened. Check your network and try again.",
     "rail_empty_hint": "Start your first analysis from New Work.",
+    "rail_empty_hint_home": "Start your first analysis from Home.",
     "rail_load_failed": "Couldn't load sessions",
     "rail_load_stalled_spaces": "Your Spaces are taking too long to load, so sessions can't be listed yet. Check your connection, then retry.",
     "rail_load_stalled_sessions": "Sessions are taking too long to load. Check your connection, then retry.",
@@ -10881,10 +11012,6 @@
     "last_run": "Last run",
     "run_failed": "Run failed",
     "tab_chat": "Chat",
-    "tabs_aria": "Report views",
-    "tab_report": "Report",
-    "tab_data": "Data",
-    "tab_code": "Code",
     "tab_results": "Results",
     "max_exit": "Exit fullscreen",
     "max_enter": "Maximize Results (hide chat)",
@@ -10999,7 +11126,6 @@
     "design_align_right_short": "R",
     "design_align_center_short": "C",
     "hdr_export": "Export",
-    "hdr_close_to_chat_aria": "Close report, back to chat-only",
     "hdr_more_aria": "More actions",
     "report_wide_width": "Use narrower margins and wider text",
     "report_standard_width": "Restore standard margins and text width",
@@ -11428,7 +11554,71 @@
     "select_file": "Select {name}",
     "preview_file": "Preview {name}"
   },
+  "my_results": {
+    "more_loaded": "Loaded {count} more results. Showing {shown}.",
+    "short_deliverables": "Delivered",
+    "short_shared": "Shared",
+    "delivered_at": "Delivered {date}",
+    "created_at": "Saved {date}",
+    "versions_error": "Version history could not load. Retry here or close this window to keep reading.",
+    "more_error": "More results could not load. Retry to continue from this page.",
+    "edit_in_session": "Edit in conversation",
+    "related": "Related report",
+    "search_files": "Search all files",
+    "error_reference": "{message} Request ID {reference}",
+    "title": "My Results",
+    "all": "All",
+    "reports": "Reports",
+    "deliverables": "Delivered files",
+    "shared": "Shared with me",
+    "search_all": "Search my results",
+    "search_reports": "Search reports",
+    "search_deliverables": "Search delivered files",
+    "search_shared": "Search shared reports",
+    "loading": "Loading results",
+    "filters": "Filters",
+    "scope": "Space",
+    "current": "Current Space",
+    "all_spaces": "All Spaces",
+    "order": "Sort",
+    "newest": "Newest first",
+    "oldest": "Oldest first",
+    "state": "Report status",
+    "active": "Not archived",
+    "archived": "Archived",
+    "content": "Report content",
+    "body": "Reports with content",
+    "include": "Include empty reports",
+    "empty_all": "Your reports and delivered files will appear here",
+    "empty_reports": "No reports yet",
+    "empty_deliverables": "No delivered files yet",
+    "empty_shared": "No reports shared with you yet",
+    "empty_report": "This report has no content yet",
+    "no_match": "No matching results",
+    "clear": "Clear search and filters",
+    "new": "New work",
+    "back": "Back to list",
+    "retry": "Retry",
+    "file": "File",
+    "version": "Version {number}",
+    "versions": "Version history",
+    "download": "Download",
+    "export": "Export",
+    "manage": "Manage in Files",
+    "open": "Open in conversation",
+    "source": "Source conversation",
+    "view_all": "View all",
+    "preview_error": "Could not read this result. Retry or return to the list.",
+    "unavailable": "This result was deleted or is no longer accessible.",
+    "configuration": "Results configuration is incomplete. Ask an administrator to check Files, sharing and pagination.",
+    "scope_error": "Space access could not be confirmed. Sign in again or switch Spaces.",
+    "share_error": "Sharing permissions could not be checked. Try again.",
+    "load_error": "Results are temporarily unavailable. Try again.",
+    "partial_reports": "Reports could not load. Only delivered files are shown.",
+    "partial_deliverables": "Delivered files could not load. Only reports are shown."
+  },
   "results_workspace": {
+    "delivery_unavailable": "Delivery history is unavailable. File groups may be incomplete. Refresh to retry.",
     "choose_result_title": "Choose a result",
     "choose_result_hint": "Open a document draft to review it, or select a file from this conversation.",
     "title": "Results",
@@ -12722,7 +12912,14 @@
     "document_meta": "Document draft",
     "document_continue": "Continue generating",
     "document_note": "After you answer, the original request, template and data are kept and checked again.",
-    "draft_save_failed": "Your latest edits couldn’t be saved in this tab. Choose Continue to submit before refreshing."
+    "draft_save_failed": "Your latest edits couldn’t be saved in this tab. Choose Continue to submit before refreshing.",
+    "heading": {
+      "rephrase": "I didn’t understand your question. Could you rephrase it?",
+      "datarc_workspace_select": "Which Datarc workspace should this query use? You have access to {count}.",
+      "datarc_workspace_match": "Confirm which Datarc workspace “{query}” refers to.",
+      "datarc_workspace_plan": "Choose the Datarc workspace this plan should use. You have access to {count}.",
+      "datarc_workspace_plan_running": "The running plan needs a choice: choose the Datarc workspace it should use. You have access to {count}."
+    }
   },
   "admin": {
     "credits": {
@@ -13356,7 +13553,17 @@
     "start_failed_changed": "The report changed just now, so this export didn't start. Once your changes are saved, choose Export again.",
     "start_failed_page_stale": "The report on this page doesn't match the saved version (the report, theme or chart style may have changed elsewhere), so the export didn't start. Once your changes are saved, refresh the page and choose Export again.",
     "start_failed_capacity": "Too many exports are queued right now. Try again in a few minutes.",
-    "start_retry_hint": "You can select Retry to try again."
+    "start_retry_hint": "You can select Retry to try again.",
+    "job_failed_unavailable": "The export service couldn't run this export. Export again; if it keeps failing, ask your team admin to check the export service.",
+    "job_failed_interrupted": "The export stopped before it finished. Export again.",
+    "job_failed_snapshot": "The saved copy of the report for this export is no longer available. Export again.",
+    "job_failed_check": "The exported file didn't pass its completeness check, so it wasn't delivered. Export again; if it keeps failing, choose another format.",
+    "job_failed_environment": "The server couldn't prepare the file for this export. Try again in a few minutes; if it keeps failing, ask your team admin to check the export service.",
+    "job_failed_options": "The export options weren't valid. Choose Export again.",
+    "job_failed_timeout": "The export took too long and was stopped. Export again; if it keeps timing out, remove some sections or choose another format.",
+    "job_failed_report_missing": "The report was deleted before the export finished, so there is nothing to export.",
+    "job_failed_empty": "The report is empty. Add content to it, then export again.",
+    "job_failed_template": "The PowerPoint template for this export is no longer available. Choose the template again, then export."
   },
   "chart_settings": {
     "figure_layout": "Figure layout",
@@ -13452,7 +13659,6 @@
     "generic_title": "Source [{index}]",
     "checking_access": "Rechecking source access…",
     "open_in_results": "Open in results",
-    "open_in_data": "Open in Data",
     "open_in_files": "Open in Files",
     "preview_truncated": "…(truncated)",
     "open_code": "Open code and runs",
@@ -13823,6 +14029,9 @@
     "trust_note_use": "\"uses\"",
     "trust_note_post": " this tool — it never sees the secret.",
     "not_openapi": "This doesn't look like an OpenAPI document.",
+    "route_away_mcp_url": "This looks like an MCP server address. Connecting to it as an MCP server and reading its tools.",
+    "route_away_mcp_config": "This looks like an MCP server configuration or protocol message, not an OpenAPI document. Paste the MCP server’s address instead (for example https://…/mcp) and its tools will be read from it.",
+    "route_away_repo": "This looks like a code repository link. Paste the API’s OpenAPI document address instead (usually …/openapi.json or …/swagger.json), not the repository home page.",
     "re_enter": "Re-enter",
     "tab_url": "API spec (OpenAPI)",
     "tab_mcp": "MCP server",
@@ -13873,6 +14082,16 @@
     "preset_empty_body": "Your team has no authorized preset connectors yet. Paste an OpenAPI / MCP address below to connect one manually.",
     "preset_no_match": "No connectors match “{query}” — try manual entry below.",
     "preset_card_title": "Prefill “{name}” and configure",
+    "preset_blurb": {
+      "github": "Search repos, issues and PRs",
+      "notion": "Search pages and databases",
+      "linear": "Issues and project progress",
+      "stripe": "Payments, customers and invoices",
+      "zapier": "Thousands of apps, via your Zapier account",
+      "composio": "1,000+ apps, via your Composio account",
+      "deepwiki": "Ask about GitHub repository docs",
+      "context7": "Search open-source library API docs"
+    },
     "preset_oauth_cue": "Clicking will redirect to authorize",
     "preset_pill_auth_oauth": "Authorize",
     "preset_pill_auth_key": "Key",
@@ -14041,10 +14260,49 @@
     },
     "proposalNote": "Bowhead will confirm required inputs, permissions, and available tools before execution.",
     "proposalsReadOnly": "You have read-only access here, so you can't start new work from these suggestions.",
-    "startProposal": "Start: {title}",
+    "startProposal": "Fill the composer: {title}",
+    "proposalComposerOccupied": "Your unsent draft was kept. Send or clear it, then select this card again.",
     "footerScope": "To handle collects your notifications from every space. In progress and Recent outputs show only your work in this space.",
     "updated": "Updated {time}",
     "justNow": "just now"
+  },
+  "homeTimeline": {
+    "title": "From your recent work",
+    "fact": {
+      "scheduled_result": "Scheduled task “{job}” finished: {summary}",
+      "agent_new_version": "{publisher} released version {sequence} of @{agent}. You used it {count, plural, one {# time} other {# times}}, last used {date}",
+      "agent_new_version_unnamed": "Version {sequence} of @{agent} is out. You used it {count, plural, one {# time} other {# times}}, last used {date}",
+      "shared_file": "{actor} shared “{name}” with you",
+      "shared_report": "{actor} shared the report “{name}” with you",
+      "space_files": "{actor} added {count, plural, one {# file} other {# files}} to “{space}”",
+      "repeat_task": "You did “{title}” by hand {count} times ({first}–{last})",
+      "continue_output": "You made “{name}”"
+    },
+    "fixed": {
+      "scheduled_result": "Ask about this result",
+      "agent_new_version": "Try the new version",
+      "shared_file": "Open it",
+      "shared_report": "Open report"
+    },
+    "fixedPrompt": {
+      "scheduled_result": "Explain this run of the scheduled task “{job}”: which changes deserve attention, and what might have caused them? Result: {summary}"
+    },
+    "fillAria": "Fill the composer: {label}",
+    "filled": "Filled into the composer",
+    "occupied": "The composer has an unsent message. Send or clear it first.",
+    "dismiss": "Not needed",
+    "dismissAria": "Not needed: {label}",
+    "dismissed": "Won't suggest this again",
+    "undo": "Undo",
+    "dismissFailed": "Couldn't hide this suggestion, so it's back in place. Try again in a moment.",
+    "undoFailed": "Couldn't undo, so this suggestion stays hidden. Try again in a moment.",
+    "titleWithFeed": "From your recent work and Feed",
+    "seeInFeed": "See in Feed",
+    "more": "{count} more in Feed from the last 7 days: <names></names> and others",
+    "moreAll": "{count} more in Feed from the last 7 days: <names></names>",
+    "moreCount": "{count} more in Feed from the last 7 days",
+    "viewFeed": "View Feed",
+    "feedOccupied": "The composer has an unsent message, so the step from Feed wasn’t filled in. Send or clear it, then click the step in Feed again."
   },
   "notifications": {
     "count_failed_notice": "Couldn't refresh notification counts. Retry to check the current counts.",
@@ -14055,6 +14313,7 @@
     "tab_action": "Action",
     "tab_updates": "Updates",
     "tab_all": "All",
+    "row_action_required": "Needs action",
     "mark_read_failed": "Failed to mark as read",
     "archive_failed": "Failed to archive",
     "bell_title": "Notifications",
@@ -14928,7 +15187,8 @@
       "preview_conflict": "The plan changed after this preview was made, so the preview can't be applied. Discard it, refresh the page, and generate a new one.",
       "agent_choice_required": "More than one agent can run this step and none is chosen yet. Choose an agent for the step, then save your changes.",
       "agent_choice_stale": "The agent chosen for this step has changed or is no longer available. Refresh the page, choose an agent for the step again, then save."
-    }
+    },
+    "gap_line": "{text} — {note}"
   },
   "empty_workspace": {
     "title": "Welcome to Bowhead",
@@ -15902,7 +16162,9 @@
     "settled_undone": "<b>Undone</b>: removed from your memory",
     "settled_not_remembered": "<b>Not saved</b>: {reason}",
     "undo_failed_row": "<b>Couldn't undo</b>. This is still in your memory.",
-    "settled_disclosed_plain": "<b>Saved a personal preference</b>"
+    "settled_disclosed_plain": "<b>Saved a personal preference</b>",
+    "reason_nl_intent": "Found in your message",
+    "reason_nl_intent_confidence": "Found in your message (confidence {confidence, number, percent})"
   },
   "inline_edit": {
     "click_to_edit": "Click to edit"
@@ -16424,7 +16686,9 @@
       "memory_write": {
         "name": "Write memory"
       }
-    }
+    },
+    "team_tool": "Team Tool · {operation}",
+    "description_hidden": "Description hidden: it contains wording that tries to steer the AI."
   },
   "workflow_solidify": {
     "shared": {
@@ -16759,6 +17023,11 @@
     "code_outputs_typed": "Ran OK · {count, plural, =1 {{count} output} other {{count} outputs}} ({types})",
     "type_separator": ", ",
     "arguments_retry": "Invalid arguments, retrying",
+    "return_sent_back": "Result sent back",
+    "return_sent_back_reason": {
+      "return_format_invalid": "Returned content had an invalid format, revising",
+      "clarification_incomplete": "Clarifying question incomplete, rewriting"
+    },
     "section": {
       "image": "Image",
       "kpi_row": "KPI row",
@@ -16779,7 +17048,21 @@
       "invalid_artifact_id_format": "bad data ID",
       "not_an_image": "not an image",
       "design_v2a_disabled": "layout disabled"
-    }
+    },
+    "image_attachment": "Image",
+    "image_input": {
+      "model_reads": "Image · read by the model",
+      "model_without_image_input": "Image · sent to a model not marked as reading images",
+      "format_unsupported": "Image · this format isn’t sent to the model"
+    },
+    "query_value": "1 query · 1 ok · {column}: {value}",
+    "value_with_unit": "{value} {unit}",
+    "query_rows": "{count, plural, one {# row} other {# rows}}",
+    "query_batch_counts": "{queries, plural, one {# query} other {# queries}} · {succeeded, number} ok",
+    "query_batch_failed": "{count, number} failed",
+    "query_batch_no_data": "no data",
+    "query_batch_empty_row": "empty row",
+    "part_separator": " · "
   },
   "scheduled_job_card": {
     "eyebrow": "Scheduled task set up",
@@ -19449,6 +19732,553 @@
       "delete_body": "{n, plural, =0 {This knowledge base has no files.} one {Its # file leaves the knowledge base; the original stays in Files.} other {Its # files leave the knowledge base; the originals stay in Files.}}",
       "delete_not_allowed": "Only the owner or an automatic manager can delete this knowledge base.",
       "delete_default": "A default knowledge base can't be deleted."
+    }
+  },
+  "kb_seed": {
+    "template": {
+      "contract_review": {
+        "name": "Contract review",
+        "description": "Review supplier contracts in bulk: supplier, amount, dates, payment terms and non-compete clauses",
+        "fields": {
+          "supplier_name": {
+            "label": "Supplier name",
+            "description": "What is the name of the supplier or contracting party?"
+          },
+          "contract_amount": {
+            "label": "Contract amount",
+            "description": "What is the total contract amount?"
+          },
+          "signing_date": {
+            "label": "Signing date",
+            "description": "On what date was the contract signed?"
+          },
+          "expiry_date": {
+            "label": "Expiry date",
+            "description": "On what date does the contract expire or terminate?"
+          },
+          "payment_terms": {
+            "label": "Payment terms",
+            "description": "What payment terms does the contract set?"
+          },
+          "non_compete_clause": {
+            "label": "Non-compete clause",
+            "description": "Does the contract include a non-compete or exclusivity clause? What exactly does it say?"
+          }
+        }
+      },
+      "bank_statement_reconciliation": {
+        "name": "Bank statement reconciliation",
+        "description": "Check bank statement entries one by one: counterparty, amount, date, memo and anything unusual",
+        "fields": {
+          "counterparty": {
+            "label": "Counterparty",
+            "description": "Who is the counterparty of this transaction?"
+          },
+          "amount": {
+            "label": "Amount",
+            "description": "What is the transaction amount?"
+          },
+          "transaction_date": {
+            "label": "Transaction date",
+            "description": "On what date did the transaction take place?"
+          },
+          "memo": {
+            "label": "Memo",
+            "description": "What is the memo or purpose of this transaction?"
+          },
+          "exception_note": {
+            "label": "Exception notes",
+            "description": "Is there anything unusual about this transaction?"
+          }
+        }
+      },
+      "invoice_register": {
+        "name": "Invoice register",
+        "description": "Keep an invoice register: seller, amount, tax, date and invoice number",
+        "fields": {
+          "seller": {
+            "label": "Seller",
+            "description": "What is the seller's name on the invoice?"
+          },
+          "amount": {
+            "label": "Amount",
+            "description": "What is the invoice amount excluding tax?"
+          },
+          "tax_amount": {
+            "label": "Tax amount",
+            "description": "What is the tax amount on the invoice?"
+          },
+          "invoice_date": {
+            "label": "Invoice date",
+            "description": "On what date was the invoice issued?"
+          },
+          "invoice_number": {
+            "label": "Invoice number",
+            "description": "What is the invoice number?"
+          }
+        }
+      },
+      "competitor_coverage_analysis": {
+        "name": "Competitor coverage analysis",
+        "description": "Analyze coverage and reviews of competitors: competitor, channel, claims, price, sentiment and quotes",
+        "fields": {
+          "competitor_name": {
+            "label": "Competitor",
+            "description": "Which competitor or company is this material about?"
+          },
+          "channel": {
+            "label": "Publication channel",
+            "description": "In which channel or outlet was this material published?"
+          },
+          "core_claim": {
+            "label": "Core claims",
+            "description": "What are the competitor's core claims or selling points?"
+          },
+          "mentioned_price": {
+            "label": "Price mentioned",
+            "description": "What price or pricing information does the material mention?"
+          },
+          "sentiment": {
+            "label": "Sentiment",
+            "description": "What is the material's sentiment toward the competitor (positive, neutral or negative)?"
+          },
+          "representative_quote": {
+            "label": "Representative quote",
+            "description": "What is the most representative direct quote in the material?"
+          }
+        }
+      },
+      "user_interview_synthesis": {
+        "name": "User interview synthesis",
+        "description": "Distill user interview notes: role, pain points, requests, sentiment and quotes",
+        "fields": {
+          "interviewee_role": {
+            "label": "Interviewee role",
+            "description": "What is the interviewee's role or position?"
+          },
+          "core_pain_point": {
+            "label": "Core pain points",
+            "description": "What core pain points did the interviewee describe?"
+          },
+          "feature_requests": {
+            "label": "Feature requests",
+            "description": "Which features did the interviewee ask for?"
+          },
+          "sentiment": {
+            "label": "Sentiment",
+            "description": "What is the interviewee's overall sentiment?"
+          },
+          "representative_quote": {
+            "label": "Representative quote",
+            "description": "What is the most representative thing the interviewee said, quoted directly?"
+          }
+        }
+      }
+    },
+    "doc_type": {
+      "detail_ledger": {
+        "name": "Detail ledger",
+        "description": "Accounting detail ledger ordered by date and voucher number, one voucher per row. Also called a journal.",
+        "fields": {
+          "date": {
+            "label": "Date",
+            "description": "Voucher date"
+          },
+          "voucher_number": {
+            "label": "Voucher number",
+            "description": "Accounting voucher number"
+          },
+          "summary": {
+            "label": "Description",
+            "description": "Voucher description"
+          },
+          "account_code": {
+            "label": "Account code",
+            "description": "Chart-of-accounts code"
+          },
+          "account_name": {
+            "label": "Account name",
+            "description": "Account name in the chart of accounts"
+          },
+          "debit_amount": {
+            "label": "Debit amount",
+            "description": "Amount posted to the debit side"
+          },
+          "credit_amount": {
+            "label": "Credit amount",
+            "description": "Amount posted to the credit side"
+          },
+          "currency": {
+            "label": "Currency",
+            "description": "Currency (RMB, USD, …)"
+          },
+          "direction": {
+            "label": "Debit or credit",
+            "description": "Debit or credit"
+          }
+        }
+      },
+      "general_ledger": {
+        "name": "General ledger",
+        "description": "General ledger summarized by account, with opening and closing balances and the period's movements. One account per row.",
+        "fields": {
+          "account_code": {
+            "label": "Account code",
+            "description": "Chart-of-accounts code"
+          },
+          "account_name": {
+            "label": "Account name",
+            "description": "Account name in the chart of accounts"
+          },
+          "opening_balance": {
+            "label": "Opening balance",
+            "description": "Balance at the start of the period"
+          },
+          "period_debit": {
+            "label": "Period debits",
+            "description": "Debit movements in the period"
+          },
+          "period_credit": {
+            "label": "Period credits",
+            "description": "Credit movements in the period"
+          },
+          "closing_balance": {
+            "label": "Closing balance",
+            "description": "Balance at the end of the period"
+          }
+        }
+      },
+      "trial_balance": {
+        "name": "Trial balance",
+        "description": "Account balances summarized by accounting period",
+        "fields": {
+          "accounting_period": {
+            "label": "Accounting period",
+            "description": "For example, 2024-Q1"
+          },
+          "account_code": {
+            "label": "Account code"
+          },
+          "account_name": {
+            "label": "Account name"
+          },
+          "opening_debit": {
+            "label": "Opening debit"
+          },
+          "opening_credit": {
+            "label": "Opening credit"
+          },
+          "period_debit": {
+            "label": "Period debits"
+          },
+          "period_credit": {
+            "label": "Period credits"
+          },
+          "closing_debit": {
+            "label": "Closing debit"
+          },
+          "closing_credit": {
+            "label": "Closing credit"
+          }
+        }
+      },
+      "income_statement": {
+        "name": "Income statement",
+        "description": "Income statement (profit and loss): revenue, costs and profit for the period in a single table.",
+        "fields": {
+          "reporting_period": {
+            "label": "Reporting period",
+            "description": "For example, 2024-01, 2024-Q1 or FY2024"
+          },
+          "operating_revenue": {
+            "label": "Operating revenue"
+          },
+          "operating_cost": {
+            "label": "Operating costs"
+          },
+          "administrative_expenses": {
+            "label": "Administrative expenses"
+          },
+          "selling_expenses": {
+            "label": "Selling expenses"
+          },
+          "finance_costs": {
+            "label": "Finance costs"
+          },
+          "operating_profit": {
+            "label": "Operating profit"
+          },
+          "total_profit": {
+            "label": "Total profit"
+          },
+          "net_profit": {
+            "label": "Net profit"
+          }
+        }
+      },
+      "asset_valuation_report": {
+        "name": "Asset valuation report",
+        "description": "The statutory report issued for a property or equity valuation",
+        "fields": {
+          "report_number": {
+            "label": "Report number"
+          },
+          "valuation_firm": {
+            "label": "Valuation firm"
+          },
+          "valuation_date": {
+            "label": "Valuation date"
+          },
+          "valuation_subject": {
+            "label": "Subject of valuation"
+          },
+          "valued_entity": {
+            "label": "Valued entity"
+          },
+          "appraised_value": {
+            "label": "Appraised value"
+          },
+          "report_date": {
+            "label": "Report date"
+          }
+        }
+      },
+      "tax_payment_certificate": {
+        "name": "Tax payment certificate",
+        "description": "Tax payment certificate or VAT voucher",
+        "fields": {
+          "tax_payment_number": {
+            "label": "Tax payment number"
+          },
+          "taxpayer": {
+            "label": "Taxpayer"
+          },
+          "taxpayer_id": {
+            "label": "Taxpayer ID"
+          },
+          "tax_period": {
+            "label": "Tax period"
+          },
+          "tax_paid": {
+            "label": "Tax paid"
+          },
+          "payment_date": {
+            "label": "Payment date"
+          },
+          "tax_authority": {
+            "label": "Tax authority"
+          }
+        }
+      },
+      "balance_sheet": {
+        "name": "Balance sheet",
+        "description": "A company's assets, liabilities and owners' equity at a point in time. One period per table; closing and opening figures are often compared.",
+        "fields": {
+          "reporting_period": {
+            "label": "Reporting period",
+            "description": "For example, 2024-12-31"
+          },
+          "total_current_assets": {
+            "label": "Total current assets"
+          },
+          "total_non_current_assets": {
+            "label": "Total non-current assets"
+          },
+          "total_assets": {
+            "label": "Total assets"
+          },
+          "total_current_liabilities": {
+            "label": "Total current liabilities"
+          },
+          "total_non_current_liabilities": {
+            "label": "Total non-current liabilities"
+          },
+          "total_liabilities": {
+            "label": "Total liabilities"
+          },
+          "paid_in_capital": {
+            "label": "Paid-in capital"
+          },
+          "retained_earnings": {
+            "label": "Retained earnings"
+          },
+          "total_equity": {
+            "label": "Total owners' equity"
+          },
+          "total_liabilities_and_equity": {
+            "label": "Total liabilities and owners' equity"
+          }
+        }
+      },
+      "cash_flow_statement": {
+        "name": "Cash flow statement",
+        "description": "A company's cash flows for a period: inflows, outflows and net amounts for operating, investing and financing activities.",
+        "fields": {
+          "reporting_period": {
+            "label": "Reporting period",
+            "description": "For example, 2024-Q3"
+          },
+          "operating_cash_inflows": {
+            "label": "Cash inflows from operating activities"
+          },
+          "operating_cash_outflows": {
+            "label": "Cash outflows from operating activities"
+          },
+          "net_operating_cash_flow": {
+            "label": "Net cash flow from operating activities"
+          },
+          "investing_cash_inflows": {
+            "label": "Cash inflows from investing activities"
+          },
+          "investing_cash_outflows": {
+            "label": "Cash outflows from investing activities"
+          },
+          "net_investing_cash_flow": {
+            "label": "Net cash flow from investing activities"
+          },
+          "financing_cash_inflows": {
+            "label": "Cash inflows from financing activities"
+          },
+          "financing_cash_outflows": {
+            "label": "Cash outflows from financing activities"
+          },
+          "net_financing_cash_flow": {
+            "label": "Net cash flow from financing activities"
+          },
+          "net_increase_in_cash": {
+            "label": "Net increase in cash and cash equivalents"
+          }
+        }
+      },
+      "government_grant_certificate": {
+        "name": "Government grant certificate",
+        "description": "Government grant or qualification certificate (for example, high-tech enterprise recognition)",
+        "fields": {
+          "certificate_number": {
+            "label": "Certificate number"
+          },
+          "company_name": {
+            "label": "Company name"
+          },
+          "approving_authority": {
+            "label": "Approving authority"
+          },
+          "issue_date": {
+            "label": "Issue date"
+          },
+          "validity_period": {
+            "label": "Validity period"
+          }
+        }
+      }
+    }
+  },
+  "feed": {
+    "title": "Feed",
+    "description": "What happened recently in your spaces and team",
+    "newWork": "New work",
+    "loading": "Loading Feed",
+    "someone": "Someone",
+    "listSeparator": ", ",
+    "filter": {
+      "label": "Show",
+      "all": "All",
+      "mine": "About me",
+      "capabilities": "New capabilities",
+      "files": "New files",
+      "people": "Colleagues"
+    },
+    "day": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "earlier": "Earlier this week"
+    },
+    "card": {
+      "scheduled_run": "Scheduled task “{job}” finished: {summary}",
+      "scheduled_alert": "Scheduled task “{job}” flagged something for you",
+      "shared_file": "{actor} shared “{name}” with you",
+      "shared_report": "{actor} shared the report “{name}” with you",
+      "agent_version": "{actor} released version {sequence} of @{agent}",
+      "agent_release": "{actor} released @{agent}",
+      "skill": "{actor} added the Skill “{name}” for the team",
+      "tool": "{actor} connected the tool “{name}” for the team",
+      "plugin": "{actor} added the Plugin “{name}” for the team",
+      "space_files": "{actor} added {count, plural, one {# file} other {# files}} to “{space}”",
+      "kb_shared": "{actor} shared the knowledge base “{name}” with “{space}”",
+      "member_joined": "{actor} joined “{space}”"
+    },
+    "why": {
+      "label": "Why you see this",
+      "separator": ": ",
+      "your_task": "your scheduled task",
+      "shared_with_you": "shared with you",
+      "used_agent": "you used it {count, plural, one {# time} other {# times}}",
+      "in_space": "you are in “{space}”",
+      "shared_to_space": "shared with your space “{space}”",
+      "team_available": "you can use it in your team",
+      "in_team": "connected for your team"
+    },
+    "action": {
+      "scheduled_run": "Ask about this result",
+      "scheduled_alert": "Take a look",
+      "shared_file": "Open",
+      "shared_report": "Open report",
+      "agent_new_version": "Try the new version",
+      "try": "Try it",
+      "space_files": "Ask about these files",
+      "kb_shared_to_space": "Ask this knowledge base"
+    },
+    "prompt": {
+      "scheduled_run": "Explain this run of the scheduled task “{job}”: which changes deserve attention, and what might have caused them? Result: {summary}",
+      "space_files": "Look at the files {actor} just added to “{space}”: {files}. Tell me what they cover and what I can use them for.",
+      "kb_shared": "What does the knowledge base “{name}” cover? Give me an overview, then suggest what I could ask it."
+    },
+    "followed": "Followed up",
+    "openConversation": "Open conversation",
+    "loadMore": "Load earlier items",
+    "loadMoreFailed": "Couldn't load earlier items.",
+    "end": "No earlier items",
+    "empty": {
+      "title": "Nothing here yet",
+      "body": "Results of your scheduled tasks, things shared with you, new files in this space, new team Agents and Skills, and colleagues who join will show up here."
+    },
+    "emptyFilter": {
+      "title": "Nothing under this filter yet",
+      "body": "Other kinds of items may be under All."
+    },
+    "failed": {
+      "title": "Feed didn't load",
+      "body": "Feed didn't load."
+    },
+    "partial": "Some items can't be read right now: {kinds}. Everything else shows as usual.",
+    "kind": {
+      "scheduled_run": "scheduled results",
+      "scheduled_alert": "scheduled alerts",
+      "shared_to_you": "shares",
+      "agent_new_version": "new Agent versions",
+      "space_files": "space files",
+      "kb_shared_to_space": "knowledge base shares",
+      "team_agent_or_skill": "team Agents and Skills",
+      "team_tool": "team tools",
+      "member_joined": "new colleagues"
+    },
+    "unavailable": {
+      "file_deleted": "This item is no longer available: the file was deleted.",
+      "left_space": "This item is no longer available: you are no longer in “{space}”.",
+      "left_space_unnamed": "This item is no longer available: you are no longer in that space.",
+      "share_revoked": "This item is no longer available: the share was revoked.",
+      "not_found": "This item is no longer available: it is more than 14 days old or was removed."
+    },
+    "rail": {
+      "label": "Feed summary",
+      "week": "This week in “{space}”",
+      "popular": "Popular in the team",
+      "people": "{count, plural, one {# person} other {# people}}",
+      "popularEmpty": "An Agent is listed once at least 5 people use it.",
+      "yours": "What you made",
+      "yoursUses": "Others used your Agents {count, plural, one {# time} other {# times}}",
+      "yoursEval": "Eval runs finished: {count}",
+      "yoursCoach": "Coach proposals waiting: {count}"
     }
   }
 }

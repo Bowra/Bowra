@@ -13,7 +13,6 @@ async function showFileLink(page: Page) {
 test("retained files use original names and navigation despite historical labels after replay", async ({ page }) => {
   const apiPort = process.env.PLAYWRIGHT_API_PORT ?? "18080";
   await page.request.post(`http://localhost:${apiPort}/api/v1/_test/reset`);
-  await page.addInitScript(() => window.localStorage.setItem("bowhead.feature.results_workspace", "1"));
   await page.goto("/");
   const composer = page.locator("textarea").first();
   await expect(composer).toBeVisible();

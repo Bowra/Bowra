@@ -234,8 +234,8 @@ async def test_handler_threads_language_override_into_run() -> None:
 
 
 def test_directive_tail_follows_override_not_settings() -> None:
-    """P1-2 的闸本体：_legacy_run 用 dataclasses.replace 改写 output_language 后，
-    末尾「输出语言与术语规范」必须说英语——与 Sub-task 行同向，不再唱反调。"""
+    """P1-2 gate: after _legacy_run rewrites output_language with dataclasses.replace, the closing
+    "Output language and terminology" block must name English, in line with the Sub-task line."""
     from dataclasses import replace
 
     from bowhead_core.language_directive import build_language_directive
@@ -243,9 +243,9 @@ def test_directive_tail_follows_override_not_settings() -> None:
     zh_ctx = LanguageContext(ui_language="zh-CN", output_language="zh-CN")
     effective = replace(zh_ctx, output_language="en-US")
     directive = build_language_directive(effective, "compute", include_tool_constraint=False)
-    assert "英语（美式）" in directive
+    assert "Answer the user in **American English**" in directive
     assert "output_language=en-US" in directive
-    assert "中文（简体）" not in directive.split("数据库内容")[0]  # Output-language line is no longer Chinese.
+    assert "Simplified Chinese" not in directive.split("The database content")[0]  # The output-language line names English.
 
 
 # ─── Batch 6-B: pin Lead's explicit language to the turn ──────────────────────────────

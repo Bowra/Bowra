@@ -34,6 +34,8 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from bowhead_router.request_record import request_purpose
+
 from bowhead_core.agents._generated.tool_renames import canonical_tool_name
 from bowhead_core.env_utils import env_float
 from bowhead_core.tool_category import (
@@ -258,10 +260,11 @@ async def generate_finding(
     sem = _get_inflight_sem()
     try:
         async with sem:
-            resp = await asyncio.wait_for(
-                router.invoke(finding_agent_type(), llm_req),
-                timeout=timeout,
-            )
+            with request_purpose("tool_finding"):
+                resp = await asyncio.wait_for(
+                    router.invoke(finding_agent_type(), llm_req),
+                    timeout=timeout,
+                )
     except TimeoutError:
         emit_finding_error("timeout")
         return None, None, None

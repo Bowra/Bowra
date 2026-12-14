@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { agentDisplayName } from "./agent-meta";
-import { humanLabel } from "./running-band-model";
+import { stepDisplayName } from "./step-name";
 import type { StepView } from "./types";
 
 const origDoc = globalThis.document;
@@ -44,11 +44,11 @@ const step = (over: Record<string, unknown>): StepView => ({
 } as unknown as StepView);
 
 describe("① 步骤抬头跟界面语言走", () => {
-  // Mutation: remove `humanLabel`'s `!getCurrentLocale().startsWith("zh")` branch → both English cases fail.
+  // Mutation: remove `stepDisplayName`'s `!getCurrentLocale().startsWith("zh")` branch → both English cases fail.
   it("en-US：静态工具用目录英文名，**不许**出现 CJK", () => {
     setLocale("en-US");
-    const chart = humanLabel(step({ toolName: "add_chart", headerZh: "加图表" }), false);
-    const code = humanLabel(step({ toolName: "python_sandbox", headerZh: "跑代码" }), true);
+    const chart = stepDisplayName(step({ toolName: "add_chart", headerZh: "加图表" }), false);
+    const code = stepDisplayName(step({ toolName: "python_sandbox", headerZh: "跑代码" }), true);
     expect(CJK.test(chart)).toBe(false);
     expect(CJK.test(code)).toBe(false);
     expect(chart).toBeTruthy();
@@ -57,14 +57,15 @@ describe("① 步骤抬头跟界面语言走", () => {
 
   it("★ 正对照：zh-CN 仍用后端抬头（它更具体，别把中文侧改坏）", () => {
     setLocale("zh-CN");
-    expect(humanLabel(step({ toolName: "bi_schema", headerZh: "查 schema · 27 测度 + 8 维度" }), false))
+    expect(stepDisplayName(step({ toolName: "bi_schema", headerZh: "查 schema · 27 测度 + 8 维度" }), false))
       .toBe("查 schema · 27 测度 + 8 维度");
   });
 
-  it("★ 正对照：团队 MCP 工具**仍**用后端抬头（目录只会合成裸 slug，那才是黑话）", () => {
+  it("★ en-US: a Team MCP tool reads \"Team Tool · <op>\", not the backend's Chinese heading", () => {
+    // Mutation: return the bare operation from getToolMeta's teammcp branch → this fails.
     setLocale("en-US");
-    expect(humanLabel(step({ toolName: "teammcp.github.list_issues", headerZh: "列 issue" }), false))
-      .toBe("列 issue");
+    expect(stepDisplayName(step({ toolName: "teammcp.github.list_issues", headerZh: "团队工具 · list_issues" }), false))
+      .toBe("Team Tool · list_issues");
   });
 });
 

@@ -1102,8 +1102,8 @@ class ReferencePrimaryRuntime:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 primary = await self._read(db, read_output=lead_dispatch)
-                for field, value in {**self.scope.identity(), "turn_id": self.turn_id}.items():
-                    if getattr(parent_ctx, field, None) != value:
+                for identity_field, value in {**self.scope.identity(), "turn_id": self.turn_id}.items():
+                    if getattr(parent_ctx, identity_field, None) != value:
                         raise ValueError("reference_receiver_changed")
                 existing = await _row(
                     db, "SELECT 1 FROM chat_reference_evidence WHERE execution_id=? AND kind='delegate_started'", (primary.binding.execution_id,)

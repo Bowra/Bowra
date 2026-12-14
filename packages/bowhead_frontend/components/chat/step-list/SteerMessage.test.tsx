@@ -36,6 +36,14 @@ describe("SteerMessage acknowledgement pill", () => {
   });
 });
 
+describe("SteerMessage text", () => {
+  it("keeps the line breaks of the instruction", () => {
+    const text = "Only East China\n- by month\n- no forecasts";
+    const { container } = renderIntl(<SteerMessage who="You" time="" text={text} />, { locale: "en-US" });
+    expect(container.querySelector(".ui-expandable-text__body")?.textContent).toBe(text);
+  });
+});
+
 describe("SteerMessage byline", () => {
   it("leaves the time out when the acknowledgement has none: one separator, no blank segment", () => {
     // Mutation: join who · time · suffix unconditionally → "You ·  · interjected".

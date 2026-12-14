@@ -166,7 +166,8 @@ export function TableActionsCell({ className, onClick, ...rest }: TdHTMLAttribut
  * The head row of a group of rows: put it first in the group's own `tbody` (name the `tbody` with the title). One
  * header cell spans the table; it holds the title, then the kind, count and note in small text, then `actions` at
  * the end (全选, a group switch). With `onOpenChange` the title becomes a button with `aria-expanded`; the caller
- * leaves the group's rows out while it is closed. Clicks on `actions` never open or close the group.
+ * leaves the group's rows out while it is closed. Clicks on `actions` never open or close the group. `cells` follow
+ * the header cell for a group value that belongs in a column (a group switch under the switch column).
  */
 export function TableGroupRow({
   colSpan,
@@ -175,11 +176,12 @@ export function TableGroupRow({
   count,
   note,
   actions,
+  cells,
   open,
   onOpenChange,
   className,
 }: {
-  /** The number of columns the row spans. */
+  /** The number of columns the header cell spans: all of them, or those before `cells`. */
   colSpan: number;
   title: ReactNode;
   /** What kind of group this is, after the title ("团队连接"). */
@@ -189,6 +191,8 @@ export function TableGroupRow({
   /** A short note after the count ("团队已关闭 4 个，不能新选"). */
   note?: ReactNode;
   actions?: ReactNode;
+  /** `<td>` cells after the header cell, on the same band, for group values that line up with a column. */
+  cells?: ReactNode;
   /** Whether the group is open; used with `onOpenChange`. */
   open?: boolean;
   /** Makes the group collapsible from its title. */
@@ -222,6 +226,7 @@ export function TableGroupRow({
           ) : null}
         </div>
       </th>
+      {cells}
     </tr>
   );
 }

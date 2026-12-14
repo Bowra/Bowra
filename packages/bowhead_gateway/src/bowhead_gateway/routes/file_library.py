@@ -75,6 +75,7 @@ class Entry:
     stamp: str
     space: str
     sent: bool
+    version_delivered_at: str | None = None
 
 
 def matches_source(query: str, session_id: str | None, title: str | None, *, exact: bool = False) -> bool:
@@ -167,6 +168,12 @@ async def inventory(
                     if not proof.pruned and not any(r.art.id == proof.artifact_id for r in group):
                         continue
                     eligible.append(proof)
+            # The chain can be displayed through a newer saved edit. Only an
+            # authorized occurrence of this exact version proves it was delivered.
+            delivered_by_id: dict[str, str] = {}
+            for proof in eligible:
+                if not proof.pruned:
+                    delivered_by_id[proof.artifact_id] = max(proof.delivered_at, delivered_by_id.get(proof.artifact_id, ""))
             latest = max(eligible, key=lambda d: (d.delivered_at, d.session_id), default=None)
             sent = False
             for ws in {ws for member in members for ws in member.sent_spaces if ws}:
@@ -205,7 +212,7 @@ async def inventory(
                         source_options[origin["session_id"]] = origin["session_title"]
                     continue
                 stamp = a.deleted_at or (delivery.delivered_at if view == "deliverables" and delivery else a.created_at)
-                out.append(Entry(r, members, delivery, views, origin, stamp, scopes[a.id].workspace_id, sent))
+                out.append(Entry(r, members, delivery, views, origin, stamp, scopes[a.id].workspace_id, sent, delivered_by_id.get(a.id)))
     if exact and not out:
         raise files._file_not_found()
     return out
@@ -253,6 +260,7 @@ async def serialize(request, entries):
             kb_artifact_id=indexed,
             uncertain_upload=a.kind == "user_upload" and not e.sent and not e.source.get("session_id") and a.source not in UPLOAD_SOURCES,
             delivered_at=e.delivery.delivered_at if e.delivery else None,
+            version_delivered_at=e.version_delivered_at,
             recover_until=library.recover_until(a.deleted_at),
             views=sorted(e.views),
             kb_known=in_kb or not any(aid in unknown for aid in member_ids),

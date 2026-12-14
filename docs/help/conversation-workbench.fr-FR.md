@@ -5,6 +5,7 @@ Cet article décrit les zones de la page de conversation qui affichent la progre
 ## Accueil
 
 - L’accueil forme une colonne centrée : titre et résumé sur une ligne, champ de saisie, suggestions « Commencer à partir d’un travail », travaux nécessitant votre intervention, travaux en cours, puis résultats récents.
+- Sélectionner une suggestion remplit le champ de saisie avec sa demande, sans l’envoyer : vous pouvez la modifier avant l’envoi. Si le champ contient déjà un brouillon non envoyé, il est conservé et une ligne sous les suggestions vous invite à l’envoyer ou à l’effacer d’abord.
 - Tab suit l’ordre visible : champ de saisie, suggestions, puis liste des travaux.
 - Avec un accès en lecture seule à l’espace, les suggestions sont indisponibles et une ligne explique pourquoi.
 

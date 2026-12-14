@@ -48,7 +48,7 @@ const CRITICAL_LOCALIZED_KEYS = [
   "personalMcp.settingsTitle",
   "settings.members.active_members_title",
   "memory_page.title",
-  "canvas.tab_report",
+  "canvas.max_enter",
   "admin.credits.page_title",
 ] as const;
 

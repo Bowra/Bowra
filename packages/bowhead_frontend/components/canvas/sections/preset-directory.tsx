@@ -110,9 +110,19 @@ function AuthPill({ auth }: { auth: PresetAuth }) {
   );
 }
 
+/** A preset's one-line description in the interface language; the catalog's own text when this build has no copy for its id. */
+function useBlurb(): (p: ConnectorPreset) => string {
+  const t = useTranslations("create_tool");
+  return (p) => {
+    const key = `preset_blurb.${p.id}`;
+    return t.has(key) ? t(key) : (p.blurb ?? "");
+  };
+}
+
 // ── connector card ─────────────────────────────────────────────────────────────
 function ConnectorCard({ p, onPick }: { p: ConnectorPreset; onPick: (p: ConnectorPreset) => void }) {
   const t = useTranslations("create_tool");
+  const blurb = useBlurb()(p);
   const [hover, setHover] = useState(false);
   const oauth = p.auth === "oauth";
   return (
@@ -156,9 +166,9 @@ function ConnectorCard({ p, onPick }: { p: ConnectorPreset; onPick: (p: Connecto
           {p.name}
         </span>
       </div>
-      {p.blurb ? (
+      {blurb ? (
         <span style={{ fontSize: "0.6875rem", lineHeight: 1.4, color: "var(--c-ink-4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {p.blurb}
+          {blurb}
         </span>
       ) : null}
       <span style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 1 }}>
@@ -208,13 +218,14 @@ export default function PresetDirectory({
   state?: DirectoryState;
 }) {
   const t = useTranslations("create_tool");
+  const blurbOf = useBlurb();
   const [query, setQuery] = useState("");
   if (state !== "loading" && state !== "empty" && presets.length === 0) return null;
 
   const showSearch = presets.length > 6;
   const q = query.trim().toLowerCase();
   const filtered = q
-    ? presets.filter((p) => `${p.name}${p.kind}${p.auth}${p.blurb ?? ""}`.toLowerCase().includes(q))
+    ? presets.filter((p) => `${p.name}${p.kind}${p.auth}${blurbOf(p)}`.toLowerCase().includes(q))
     : presets;
 
   let body: React.ReactNode;

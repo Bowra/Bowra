@@ -80,7 +80,7 @@ import {
   type VerificationCandidate,
 } from "@/components/settings/models/verification-selector";
 import {
-  discoverDraftProviderModels, discoverProviderModels, fetchAdminLlmConfig, reconcileVerifiedAssignments, llmMaxRetriesFromConfig, saveAdminLlmConfig, validateAdminLlmConfig, verifyDraftProviderCapability, verifyProviderCapability,
+  fetchAdminLlmConfig, reconcileVerifiedAssignments, llmMaxRetriesFromConfig, saveAdminLlmConfig, validateAdminLlmConfig, verifyDraftProviderCapability, verifyProviderCapability,
   type AdminLlmConfigResp, type VerifyDraftProviderBody, type LlmConfigValidationIssue, type LlmReadinessRow, type LlmConfigValidationResp, type LlmVerificationEntry, type VerifyProviderCode, type VerifyProviderStep,
 } from "@/lib/llm-config-api";
 import {
@@ -121,7 +121,6 @@ import { Button } from "@/components/ui/button";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { randomUuid } from "@/lib/random-id";
 
-const LLM_SETTINGS_V4_ENABLED = true;
 const TERMINAL_VERIFICATION_BATCH_STATES = new Set([
   "completed",
   "cancelled",
@@ -335,14 +334,6 @@ interface ConnectDraft {
   testing: boolean;
   test?: { ok: boolean; code: VerifyProviderCode; model_count?: number | null; steps?: VerifyProviderStep[]; signature: string };
 }
-interface ProviderTestEvidence {
-  ok: boolean;
-  code: VerifyProviderCode;
-  status: "passed" | "degraded" | "failed";
-  signature: string;
-  testedAt: string;
-}
-
 const VERIFIABLE_CAPABILITIES = new Set<ModelCapability>([
   "chat",
   "tool",
@@ -790,33 +781,6 @@ export function uniqueFallbackPairs(
   });
 }
 
-export function modelCapabilityTestSummary(result: {
-  ok: boolean;
-  code: VerifyProviderCode;
-  steps?: VerifyProviderStep[];
-} | undefined): {
-  state: "connection_failed" | "connection_only" | "capability_complete" | "capability_degraded" | "capability_failed";
-  failed: number;
-  degraded: number;
-  total: number;
-} | null {
-  if (!result) return null;
-  const capabilities = uniqueCapabilitySteps(result.steps);
-  const connection = result.steps?.find((step) => step.step === "connection");
-  if ((connection && !connection.ok) || (!connection && !result.ok && !capabilities.length)) {
-    return { state: "connection_failed", failed: 0, degraded: 0, total: 0 };
-  }
-  if (!capabilities.length) return { state: "connection_only", failed: 0, degraded: 0, total: 0 };
-  const failed = capabilities.filter(capabilityStepFailed).length;
-  const degraded = capabilities.filter((step) => step.status === "degraded").length;
-  return {
-    state: failed ? "capability_failed" : degraded ? "capability_degraded" : "capability_complete",
-    failed,
-    degraded,
-    total: capabilities.length,
-  };
-}
-
 /** Persisted shape of a model row (extracted from saveConnect — batch 1-d WP-3 needs it testable).
  *
  * ★`request_body_overrides` **no longer lives inside the custom_http branch**: the editor rendering gate and this persistence gate
@@ -908,8 +872,7 @@ export type SaveBlockReason =
   | "outbound_value_missing"
   | "overrides_invalid"
   | "runtime_parameters_invalid"
-  | "credit_rates_invalid"
-  | "test_required";
+  | "credit_rates_invalid";
 
 export interface SaveGateInput {
   name: string;
@@ -953,27 +916,23 @@ export function shouldReleaseSingleRowBatch(
 export function saveBlockReason(
   draft: SaveGateInput | null,
   opts: {
-    v2Enabled: boolean;
     modelsOptional?: boolean;
     /** Protocols differ (custom_http uses a template URL); callers calculate and supply it. */
     addressValid: boolean;
     protocolFieldsValid: boolean;
-    /** v1 only: add mode must first pass connectivity testing, except drafts with only special capabilities. */
-    v1TestSatisfied: boolean;
   },
 ): SaveBlockReason | null {
   if (!draft) return "name_missing";
   const name = draft.name.trim();
   if (!name) return "name_missing";
-  if (opts.v2Enabled && !V2_RUNTIME_KEY.test(name)) return "name_format";
+  if (!V2_RUNTIME_KEY.test(name)) return "name_format";
   if (!opts.addressValid) return "address_missing";
   // custom_http's protocol fields are its request templates, not an API version: name the right one.
   if (!opts.protocolFieldsValid) return draft.protocol === "custom_http" ? "custom_request_invalid" : "api_version_missing";
   if (!opts.modelsOptional && !connectDraftHasModel(draft.models)) return "no_model";
   if (!connectDraftModelIdsUnique(draft.models)) return "duplicate_ids";
   if (
-    opts.v2Enabled
-    && !draft.models.every((model) =>
+    !draft.models.every((model) =>
       !model.id.trim()
       || isPureSpecialCap(model.caps)
       || model.caps.some((capability) =>
@@ -992,7 +951,6 @@ export function saveBlockReason(
   ) {
     return "overrides_invalid";
   }
-  if (!opts.v2Enabled && !opts.v1TestSatisfied) return "test_required";
   return null;
 }
 
@@ -1042,11 +1000,10 @@ export function buildProviderModelSpec(
  * a repairable `runtime_key_taken` issue, and the repair round renames the user's provider (design review P1-4).
  */
 export function shouldOfferProviderCopilot(
-  enabled: boolean,
   hasConfiguredModel: boolean,
   draft: { mode: "add" | "edit" } | null,
 ): boolean {
-  return Boolean(enabled && hasConfiguredModel && draft && draft.mode === "add");
+  return Boolean(hasConfiguredModel && draft && draft.mode === "add");
 }
 
 export function connectDraftHasModel(models: Array<{ id: string }>): boolean {
@@ -1124,12 +1081,6 @@ export function hasBillableImageProbe(
   models: Array<{ id: string; caps: string[] }>,
 ): boolean {
   return models.some((model) => Boolean(model.id.trim()) && model.caps.includes(IMAGE_CAP));
-}
-
-export function providerTestAllowsAdd(
-  test: { ok: boolean; code: VerifyProviderCode } | undefined,
-): boolean {
-  return Boolean(test?.ok || test?.code === "capability_degraded");
 }
 
 function capsFromSupports(supports: Record<string, boolean> | undefined): string[] {
@@ -1524,84 +1475,6 @@ function validateDraftLocally(
   return issues;
 }
 
-// Legacy flag-off path only: preserve its immediate-save behavior by repairing a complete
-// v2 config before PUT. v4 deliberately never calls this helper; it surfaces dangling
-// references in Review instead of silently changing the draft:
-//   - tiers.primary does not resolve → seed from a real model (fresh team: empty tiers → seed; deletion/edit: discard dangling references);
-//   - filter out unresolved primary_fallback entries;
-//   - broken pinned fast/judge pair → restore follow/auto sentinel (preserve intent);
-//   - drop kb.models on deleted providers + kb.active pointing to a vanished model;
-//   - strip redacted `fingerprint` from GET config (never write it back).
-function sanitizeConfig(cfg: TeamConfig): TeamConfig {
-  const providers = cfg.providers || {};
-  const providerKeys = new Set(Object.keys(providers));
-  const modelsByProvider: Record<string, Set<string>> = {};
-  const flat: Array<{ provider: string; id: string; caps: string[] }> = [];
-  for (const [k, spec] of Object.entries(providers)) {
-    const ms = normModels(spec);
-    modelsByProvider[k] = new Set(ms.map((m) => m.id));
-    for (const m of ms) flat.push({ provider: k, id: m.id, caps: m.caps });
-  }
-  const pairOk = (p?: Pair): boolean =>
-    Boolean(p?.provider && p?.model && providerKeys.has(p.provider) && modelsByProvider[p.provider]?.has(p.model));
-  const pick = flat.find((m) => m.caps.includes("tool")) ?? flat.find((m) => m.caps.includes("chat")) ?? flat[0];
-  const fallbackDefault: Pair | null = pick ? { provider: pick.provider, model: pick.id } : null;
-
-  // strip fingerprint from provider specs
-  const cleanProviders: Record<string, ProviderSpec> = {};
-  for (const [k, spec] of Object.entries(providers)) {
-    const { fingerprint: _fp, ...rest } = spec;
-    void _fp;
-    cleanProviders[k] = rest;
-  }
-
-  // ── Tier repair ──
-  const srcTiers = cfg.tiers || {};
-  const nextTiers: TiersConfig = {};
-  const primary: Pair | null = pairOk(srcTiers.primary) ? (srcTiers.primary as Pair) : fallbackDefault;
-  if (primary) nextTiers.primary = primary;
-  const fb = (srcTiers.primary_fallback || []).filter((f) => pairOk(f));
-  if (fb.length) nextTiers.primary_fallback = fb;
-  // fast: follow sentinel or pinned pair; broken pair → follow
-  if (srcTiers.fast) nextTiers.fast = isFollow(srcTiers.fast) ? srcTiers.fast : (pairOk(refPair(srcTiers.fast) ?? undefined) ? srcTiers.fast : { follow: "primary" });
-  // judge: auto sentinel or pinned pair; broken pair → auto
-  if (srcTiers.judge) nextTiers.judge = isAuto(srcTiers.judge) ? srcTiers.judge : (pairOk(refPair(srcTiers.judge) ?? undefined) ? srcTiers.judge : { auto: true });
-
-  const kbModels: Record<string, KbModel> = {};
-  for (const [name, km] of Object.entries(cfg.kb.models)) {
-    if (km.provider && providerKeys.has(km.provider)) kbModels[name] = km;
-  }
-  const kbActive: Record<string, string> = {};
-  for (const [cap, name] of Object.entries(cfg.kb.active)) {
-    if (kbModels[name]) kbActive[cap] = name;
-  }
-
-  // media (image_gen): like kb — drop models on deleted providers + active pointing to a vanished model.
-  const srcMedia = cfg.media || { models: {}, active: {} };
-  const mediaModels: Record<string, MediaModel> = {};
-  for (const [name, mm] of Object.entries(srcMedia.models || {})) {
-    if (mm.provider && providerKeys.has(mm.provider)) mediaModels[name] = mm;
-  }
-  const mediaActive: Record<string, string> = {};
-  for (const [cap, name] of Object.entries(srcMedia.active || {})) {
-    if (mediaModels[name]) mediaActive[cap] = name;
-  }
-  const media: MediaConfig = { ...srcMedia, models: mediaModels, active: mediaActive };
-
-  // search (web_search): like media — drop models on deleted providers + active pointing to a vanished model.
-  const srcSearch = cfg.search || { models: {}, active: {} };
-  const searchModels: Record<string, SearchModel> = {};
-  for (const [name, sm] of Object.entries(srcSearch.models || {})) {
-    if (sm.provider && providerKeys.has(sm.provider)) searchModels[name] = sm;
-  }
-  const searchActive: Record<string, string> = {};
-  for (const [cap, name] of Object.entries(srcSearch.active || {})) {
-    if (searchModels[name]) searchActive[cap] = name;
-  }
-  const search: SearchConfig = { ...srcSearch, models: searchModels, active: searchActive };
-
-  return { ...cfg, providers: cleanProviders, tiers: nextTiers, kb: { ...cfg.kb, models: kbModels, active: kbActive }, media, search };
-}
 
 export type ModelSettingsSection = "overview" | "connection" | "assignments" | "index" | "external" | "image" | "search";
 
@@ -1668,6 +1541,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   const connectionInitializedRef = useRef(false);
   const connectionBaselineRef = useRef<string | null>(null);
   const t = useTranslations("settings.models");
+  const tCommon = useTranslations("common");
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const leavingConnection = section === "connection" || bowraImported;
   const confirmLeave = useCallback(() => confirm({
@@ -1690,7 +1564,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   );
   const [data, setData] = useState<AdminLlmConfigResp | null>(null);
   const [pageMode, setPageMode] = useState<"overview" | "edit">(
-    section !== "overview" ? "edit" : LLM_SETTINGS_V4_ENABLED ? "overview" : "edit",
+    section !== "overview" ? "edit" : "overview",
   );
   const [overviewTab, setOverviewTab] = useState<"connections" | "assignments">("connections");
   const overviewReturnPath = section === "index"
@@ -1743,7 +1617,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   const delReturnFocusRef = useRef<HTMLElement | null>(null);
   const [rebuild, setRebuild] = useState<{ provider: string; id: string } | null>(null);
   const [rebuildDim, setRebuildDim] = useState<string>("");
-  const [rebuildOk, setRebuildOk] = useState(false);
   const [retryIndexRequested, setRetryIndexRequested] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   /** The last connection save hit a version conflict; the bar offers to load the latest config and keep the draft. */
@@ -1756,7 +1629,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   const [overviewValidation, setOverviewValidation] = useState<LlmConfigValidationResp | null>(null);
   const [overviewReadinessLoading, setOverviewReadinessLoading] = useState(false);
   const [overviewReadinessError, setOverviewReadinessError] = useState<string | null>(null);
-  const [providerTests, setProviderTests] = useState<Record<string, ProviderTestEvidence>>({});
   const [draftProviderIds, setDraftProviderIds] = useState<Record<string, string>>({});
   const overviewReadinessRequestRef = useRef(0);
   const evidenceRefreshBatchRef = useRef<string | null>(null);
@@ -1765,12 +1637,10 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   const verificationPollingFailuresRef = useRef(0);
   const recoveredPollingStartedRef = useRef<{ batchId: string; at: number } | null>(null);
   const recoveredPollingFailuresRef = useRef(0);
-  const sectionsEnabled = true;
   const connectionEditor = section === "connection" || bowraImported;
   const scoped = section !== "overview" || bowraImported;
   const assignmentMaintenance = Boolean(data?.features?.model_assignment_reconciliation);
 
-  const v2Enabled = Boolean(data?.features?.model_discovery_v2);
   const recoveredBatchFinished = recoveredBatch?.state === "completed";
   const recoveredBatchStopped = Boolean(
     recoveredBatch && ["cancelled", "interrupted"].includes(recoveredBatch.state),
@@ -1799,16 +1669,9 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   const refreshOverviewReadiness = useCallback(async (
     nextConfig: TeamConfig,
     version: number,
-    enabled: boolean,
   ) => {
     const requestId = overviewReadinessRequestRef.current + 1;
     overviewReadinessRequestRef.current = requestId;
-    if (!enabled) {
-      setOverviewValidation(null);
-      setOverviewReadinessError(null);
-      setOverviewReadinessLoading(false);
-      return;
-    }
     setOverviewReadinessLoading(true);
     setOverviewReadinessError(null);
     try {
@@ -1850,12 +1713,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
           setBaseConfig(normalized);
           setConfig(normalized);
           setDraftProviderIds(resp.provider_identities || {});
-          if (!resp.features?.model_discovery_v2) setPageMode("edit");
-          void refreshOverviewReadiness(
-            normalized,
-            resp.version,
-            Boolean(resp.features?.model_discovery_v2),
-          );
+          void refreshOverviewReadiness(normalized, resp.version);
         }
       })
       .catch((e) => { if (!cancelled) setError(userFacingError(e)); })
@@ -1872,7 +1730,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   }, [loadAttempt]);
 
   useEffect(() => {
-    if (!v2Enabled || recoveredBatch || verificationBatch || (scoped && (newConnection || !["connection", "assignments"].includes(section)))) return;
+    if (!data || recoveredBatch || verificationBatch || (scoped && (newConnection || !["connection", "assignments"].includes(section)))) return;
     let cancelled = false;
     void fetchActiveVerificationBatches()
       .then(async ({ batches }) => {
@@ -1893,7 +1751,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     return () => {
       cancelled = true;
     };
-  }, [scoped, section, newConnection, overviewValidation?.readiness?.rows, recoveredBatch, v2Enabled, verificationBatch]);
+  }, [scoped, section, newConnection, overviewValidation?.readiness?.rows, recoveredBatch, data, verificationBatch]);
 
   useEffect(() => {
     const batch = verificationBatch;
@@ -1963,7 +1821,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       .then((response) => {
         if (pageMode !== "overview" && draftDirtyRef.current) {
           setData((current) => current ? { ...current, verification: response.verification, assignment_changes: response.assignment_changes } : current);
-          void refreshOverviewReadiness(config, response.version, Boolean(response.features?.model_discovery_v2));
+          void refreshOverviewReadiness(config, response.version);
           return;
         }
         const normalized = normConfig(response.config);
@@ -1971,11 +1829,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         setBaseConfig(normalized);
         setConfig(normalized);
         setDraftProviderIds(response.provider_identities || {});
-        void refreshOverviewReadiness(
-          normalized,
-          response.version,
-          Boolean(response.features?.model_discovery_v2),
-        );
+        void refreshOverviewReadiness(normalized, response.version);
       })
       .catch((cause) => {
         if (assignmentMaintenance) setError(userFacingError(cause));
@@ -2038,38 +1892,20 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         setBaseConfig(normalized);
         setConfig(normalized);
         setDraftProviderIds(response.provider_identities || {});
-        void refreshOverviewReadiness(
-          normalized,
-          response.version,
-          Boolean(response.features?.model_discovery_v2),
-        );
+        void refreshOverviewReadiness(normalized, response.version);
       })
       .catch((cause) => {
         if (assignmentMaintenance) setError(userFacingError(cause));
       });
   }, [pageMode, recoveredBatch, assignmentMaintenance, refreshOverviewReadiness, userFacingError]);
 
-  const persist = useCallback(async (next: TeamConfig, confirmReindex = false): Promise<boolean> => {
-    if (LLM_SETTINGS_V4_ENABLED) {
-      setConfig(next);
-      setValidation(null);
-      setError(null);
-      void confirmReindex;
-      return true;
-    }
-    setBusy(true); setError(null);
-    try {
-      const resp = await saveAdminLlmConfig(sanitizeConfig(next), confirmReindex, data?.version);
-      setData(resp);
-      setConfig(normConfig(resp.config));
-      return true;
-    } catch (e) {
-      setError(userFacingError(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, [data?.version, userFacingError]);
+  /** Section edits change the local draft; Review checks and applies it. */
+  const persist = useCallback(async (next: TeamConfig): Promise<boolean> => {
+    setConfig(next);
+    setValidation(null);
+    setError(null);
+    return true;
+  }, []);
 
   const isDirty = useMemo(
     () => retryIndexRequested || stableJson(configForWrite(config)) !== stableJson(configForWrite(baseConfig)),
@@ -2119,9 +1955,9 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     if (!scoped || section !== "assignments" || loading || !data) return;
     overviewReadinessRequestRef.current += 1;
     setOverviewReadinessLoading(true);
-    const timer = window.setTimeout(() => void refreshOverviewReadiness(config, data.version, v2Enabled), 250);
+    const timer = window.setTimeout(() => void refreshOverviewReadiness(config, data.version), 250);
     return () => window.clearTimeout(timer);
-  }, [scoped, section, loading, config, data?.version, v2Enabled, refreshOverviewReadiness]);
+  }, [scoped, section, loading, config, data?.version, refreshOverviewReadiness]);
 
   useEffect(() => {
     if (section !== "overview" || loading || !data || bowraImportLoaded.current) return;
@@ -2203,7 +2039,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   const deletingServingEmbed = Boolean(servingEmbedProvider && !config.providers[servingEmbedProvider]);
 
   useEffect(() => {
-    if (!LLM_SETTINGS_V4_ENABLED || loading) return;
+    if (loading) return;
     const page = pageRef.current;
     if (!page) return;
     const syncDockGeometry = () => {
@@ -2224,7 +2060,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   }, [loading]);
 
   useEffect(() => {
-    if (!LLM_SETTINGS_V4_ENABLED || (!isDirty && !connectionDirty)) return;
+    if (!isDirty && !connectionDirty) return;
     const guard = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
@@ -2313,13 +2149,9 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     const outgoing = configForWrite(config);
     const proposalId = configurationSource?.fingerprint === stableJson(outgoing) ? configurationSource.id : undefined;
     try {
-      let checked = validation;
-      if (!v2Enabled) {
-        checked = await validateAdminLlmConfig(outgoing, data?.version);
-        setValidation(checked);
-      }
+      const checked = validation;
       if (!checked?.valid || checked.issues.some((issue) => issue.severity === "error")) return;
-      const readiness = v2Enabled && checked.readiness
+      const readiness = checked.readiness
         ? {
             draft_semantic_hash: checked.readiness.draft_semantic_hash,
             acceptance_tokens: [...acceptedRiskTokens],
@@ -2348,7 +2180,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       setRetryIndexRequested(false);
       setAcceptedRiskTokens(new Set());
       setMigrationAccepted(false);
-      setProviderTests({});
       if (scoped && connectionEditor) {
         toast({ kind: "success", text: t("sections.saved_toast", { name: connect?.origKey || connect?.name.trim() || "" }) });
         connectionBaselineRef.current = null;
@@ -2359,11 +2190,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       setDraftProviderIds(resp.provider_identities || {});
       if (section === "assignments") setAssignmentsSaved(true);
       setPageMode(scoped && !connectionEditor ? "edit" : "overview");
-      void refreshOverviewReadiness(
-        normalized,
-        resp.version,
-        Boolean(resp.features?.model_discovery_v2),
-      );
+      void refreshOverviewReadiness(normalized, resp.version);
     } catch (e) {
       // A timeout after PUT is result-unknown. Re-read once and accept only an
       // authoritative state that semantically matches this draft.
@@ -2386,7 +2213,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
           setRetryIndexRequested(false);
           setAcceptedRiskTokens(new Set());
           setMigrationAccepted(false);
-          setProviderTests({});
           setDraftProviderIds(latest.provider_identities || {});
           if (section === "assignments") setAssignmentsSaved(true);
           setPageMode(scoped ? "edit" : "overview");
@@ -2396,11 +2222,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
             setConnect(null);
             setNavigateAfterConnectionSave(true);
           }
-          void refreshOverviewReadiness(
-            latestConfig,
-            latest.version,
-            Boolean(latest.features?.model_discovery_v2),
-          );
+          void refreshOverviewReadiness(latestConfig, latest.version);
           return;
         }
       } catch {
@@ -2432,7 +2254,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     acceptedRiskTokens,
     migrationAccepted,
     validation,
-    v2Enabled,
     userFacingError,
     refreshOverviewReadiness,
     connect,
@@ -2600,7 +2421,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   );
 
   useEffect(() => {
-    if (!sectionsEnabled || !reindexing || section !== "index") return;
+    if (!reindexing || section !== "index") return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void fetchAdminLlmConfig().then((response) => {
@@ -2609,11 +2430,11 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         setData(response);
         setBaseConfig(normalized);
         setConfig(normalized);
-        void refreshOverviewReadiness(normalized, response.version, Boolean(response.features?.model_discovery_v2));
+        void refreshOverviewReadiness(normalized, response.version);
       }).catch((cause) => { if (!cancelled) setError(userFacingError(cause)); });
     }, 3_000);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [sectionsEnabled, section, reindexing, data, refreshOverviewReadiness, userFacingError]);
+  }, [section, reindexing, data, refreshOverviewReadiness, userFacingError]);
 
   // ─── ④ Derived media (image_gen) ───────────────────────────────────
   const mediaModelList = useMemo<Array<{ name: string; provider: string; real_id: string; protocol: string }>>(() => {
@@ -2734,8 +2555,8 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   }, [baseConfig, data?.verification?.entries, draftProviderIds, overviewValidation?.readiness?.rows]);
   /** "Verify current assignments" covers the capabilities the assignments use. */
   const verificationCandidates = useMemo(
-    () => allVerificationCandidates.filter((candidate) => !sectionsEnabled || candidate.referenced),
-    [allVerificationCandidates, sectionsEnabled],
+    () => allVerificationCandidates.filter((candidate) => candidate.referenced),
+    [allVerificationCandidates],
   );
 
   const capLabel = useCallback((c: string) => t(`caps.${c}`), [t]);
@@ -2835,7 +2656,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     const existing = config.kb.models[existingName];
     setRebuild({ provider, id });
     setRebuildDim(existing?.dim ? String(existing.dim) : "");
-    setRebuildOk(false);
   }, [config.kb.models]);
 
   const confirmRebuild = useCallback(() => {
@@ -2846,7 +2666,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     const kb: KbConfig = { ...config.kb, models: { ...config.kb.models }, active: { ...config.kb.active } };
     kb.models[name] = { provider: rebuild.provider, real_id: rebuild.id, capability: "embed", dim };
     kb.active = { ...kb.active, embed: name };
-    void persist({ ...config, kb }, true).then((ok) => { if (ok) { setRebuild(null); setRebuildOk(false); } });
+    void persist({ ...config, kb }).then((ok) => { if (ok) setRebuild(null); });
   }, [rebuild, rebuildDim, config, persist, t]);
 
   const onPickRerank = useCallback((value: string) => {
@@ -2997,8 +2817,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       id: m.real_id, caps: [SEARCH_CAP], source: "manual", protocol: m.protocol,
     }));
     const providerId = draftProviderIds[key];
-    const projectedSteps = v2Enabled
-      && providerDraftMatchesApplied(config, baseConfig, key)
+    const projectedSteps = providerDraftMatchesApplied(config, baseConfig, key)
       ? projectedVerificationSteps(
           data?.verification?.entries || [],
           providerId,
@@ -3105,7 +2924,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     imageModelsByProvider,
     searchModelsByProvider,
     verificationWorkflowOpen,
-    v2Enabled,
   ]);
 
   useEffect(() => {
@@ -3185,46 +3003,45 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   const runTest = useCallback(async () => {
     if (!connect) return;
     setError(null);
-    if (v2Enabled) {
-      const draft = v2ProviderDraftFromConnect(connect);
-      const items = draft.models.flatMap((model) =>
-        model.capabilities.map((capability) => ({
-          provider_id: "",
-          model_id: model.id,
-          capability,
-        })));
-      if (items.length) {
-        setVerificationBusy(true);
-        setError(null);
-        setVerificationPlan(null);
-        setVerificationBatch(null);
-        try {
-          const precheck = await precheckV2Provider(draft);
-          rememberDraftProviderId(draft.runtime_key, precheck.provider_id);
-          const resolvedDraft = { ...draft, provider_id: precheck.provider_id };
-          setConnect((current) => current
-            ? { ...current, providerId: precheck.provider_id }
-            : current);
-          const plan = await createVerificationPlan({
-            base_config_version: data?.version ?? 0,
-            provider_drafts: [resolvedDraft],
-            items: items.map((item) => ({
-              ...item,
-              provider_id: precheck.provider_id,
-            })),
-          });
-          setConnect((current) => current
-            ? { ...current, providerId: precheck.provider_id, testing: false }
-            : current);
-          setVerificationDrafts([resolvedDraft]);
-          setVerificationPlan(plan);
-        } catch (cause) {
-          setError(userFacingError(cause));
-        } finally {
-          setVerificationBusy(false);
-        }
-        return;
+    // Drafts with a verifiable capability run a verification plan; the rest fall through to the capability probes below.
+    const draft = v2ProviderDraftFromConnect(connect);
+    const items = draft.models.flatMap((model) =>
+      model.capabilities.map((capability) => ({
+        provider_id: "",
+        model_id: model.id,
+        capability,
+      })));
+    if (items.length) {
+      setVerificationBusy(true);
+      setError(null);
+      setVerificationPlan(null);
+      setVerificationBatch(null);
+      try {
+        const precheck = await precheckV2Provider(draft);
+        rememberDraftProviderId(draft.runtime_key, precheck.provider_id);
+        const resolvedDraft = { ...draft, provider_id: precheck.provider_id };
+        setConnect((current) => current
+          ? { ...current, providerId: precheck.provider_id }
+          : current);
+        const plan = await createVerificationPlan({
+          base_config_version: data?.version ?? 0,
+          provider_drafts: [resolvedDraft],
+          items: items.map((item) => ({
+            ...item,
+            provider_id: precheck.provider_id,
+          })),
+        });
+        setConnect((current) => current
+          ? { ...current, providerId: precheck.provider_id, testing: false }
+          : current);
+        setVerificationDrafts([resolvedDraft]);
+        setVerificationPlan(plan);
+      } catch (cause) {
+        setError(userFacingError(cause));
+      } finally {
+        setVerificationBusy(false);
       }
+      return;
     }
     if (
       hasBillableImageProbe(connect.models)
@@ -3318,19 +3135,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       const degraded = steps.some((step) => step.status === "degraded");
       const testCode = failed ? "capability_failed" : degraded ? "capability_degraded" : "ok";
       patchConnect({ testing: false, test: { ok: !failed && !degraded, code: testCode, steps, signature } });
-      const evidenceKey = connect.origKey || connect.name.trim();
-      if (evidenceKey) {
-        setProviderTests((current) => ({
-          ...current,
-          [evidenceKey]: {
-            ok: !failed && !degraded,
-            code: testCode,
-            status: failed ? "failed" : degraded ? "degraded" : "passed",
-            signature,
-            testedAt: new Date().toISOString(),
-          },
-        }));
-      }
     } catch (e) {
       setError(userFacingError(e));
       patchConnect({ testing: false });
@@ -3344,7 +3148,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     rememberDraftProviderId,
     t,
     userFacingError,
-    v2Enabled,
   ]);
 
   useEffect(() => {
@@ -3361,38 +3164,22 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     setDiscoveringModels(true);
     setError(null);
     try {
-      if (v2Enabled) {
-        const draft = v2ProviderDraftFromConnect(connect);
-        const precheck = await precheckV2Provider(draft);
-        rememberDraftProviderId(draft.runtime_key, precheck.provider_id);
-        if (!precheck.discovery.supported) {
-          setError(t("v2.discovery_not_supported"));
-          return;
-        }
-        const resolvedDraft = { ...draft, provider_id: precheck.provider_id };
-        const result = await discoverV2Models(precheck.provider_id, resolvedDraft);
-        setConnect((current) => current
-          ? { ...current, providerId: precheck.provider_id, test: undefined }
-          : current);
-        setDiscovery(result);
+      const draft = v2ProviderDraftFromConnect(connect);
+      const precheck = await precheckV2Provider(draft);
+      rememberDraftProviderId(draft.runtime_key, precheck.provider_id);
+      if (!precheck.discovery.supported) {
+        setError(t("v2.discovery_not_supported"));
         return;
       }
-      const body = { provider_type: connect.protocol, base_url: connect.baseUrl.trim(), model: null, models: [], anthropic_version: connect.protocol === "anthropic_compatible" ? DEFAULT_ANTHROPIC_VERSION : null, messages_path: connect.messagesPath.trim() || null };
-      const result = connect.mode === "edit" && connect.origKey
-        ? await discoverDraftProviderModels(connect.origKey, { ...body, ...(connect.apiKey.trim() ? { api_key: connect.apiKey.trim() } : {}) })
-        : await discoverProviderModels({ ...body, api_key: connect.apiKey.trim() });
-      if (!result.ok) { setError(result.message || userFacingError(result.code)); return; }
-      setConnect((current) => current ? {
-        ...current,
-        models: [
-          ...current.models.map((model) => result.models.includes(model.id) ? { ...model, source: "preset" as const } : model),
-          ...result.models.filter((id) => !current.models.some((model) => model.id === id)).map((id) => ({ id, caps: ["chat"], source: "preset" as const })),
-        ],
-        test: undefined,
-      } : current);
+      const resolvedDraft = { ...draft, provider_id: precheck.provider_id };
+      const result = await discoverV2Models(precheck.provider_id, resolvedDraft);
+      setConnect((current) => current
+        ? { ...current, providerId: precheck.provider_id, test: undefined }
+        : current);
+      setDiscovery(result);
     } catch (error) { setError(userFacingError(error)); }
     finally { setDiscoveringModels(false); }
-  }, [connect, rememberDraftProviderId, t, userFacingError, v2Enabled]);
+  }, [connect, rememberDraftProviderId, t, userFacingError]);
 
   const addDiscoveredModels = useCallback((modelIds: string[]) => {
     touchProviderFieldRef.current?.("models");  // Likewise: selections in the discovery picker are the user's choices.
@@ -3604,7 +3391,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       });
       setVerificationDrafts(drafts);
       setVerificationPlan(plan);
-      if (!sectionsEnabled) setVerificationSelectionOpen(false);
     } catch (cause) {
       setError(userFacingError(cause));
     } finally {
@@ -3614,7 +3400,6 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     baseConfig.providers,
     data?.version,
     draftProviderIds,
-    sectionsEnabled,
     t,
     userFacingError,
   ]);
@@ -3663,16 +3448,11 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   // ── Batch 1-d: configuration copilot on the provider surface (tech-design-batch1d §7) ──────────────
   // Add mode only: an existing provider's runtime_key necessarily collides with itself during editing; the repair round renames the user's
   // provider (design review P1-4).
-  // 2026-08-18: FEATURE_CONFIG_COPILOT gate removed (Allen's decision; always enabled for every customer).
-  // Keep the constant instead of inlining true: 5 downstream references; a name reads better than scattered true literals.
-  // Also fix flicker — the original hook started false, only turning true after /health returned.
-  const copilotEnabled = true;
   type ProviderCopilotField = "protocol" | "name" | "baseUrl" | "apiVersion" | "messagesPath" | "auth" | "models";
   const PROVIDER_COPILOT_FIELDS: ProviderCopilotField[] = ["protocol", "name", "baseUrl", "apiVersion", "messagesPath", "auth", "models"];
   const connectRef = useRef<ConnectDraft | null>(connect);
   connectRef.current = connect;
   const providerCopilot = useCopilotFields<ProviderCopilotField, Partial<ConnectDraft>>({
-    enabled: copilotEnabled,
     fields: PROVIDER_COPILOT_FIELDS,
     snapshotOf: (field) => {
       const draft = connectRef.current;
@@ -3725,7 +3505,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   }, [providerCopilot]);
   touchProviderFieldRef.current = touchProviderField;
 
-  const providerAiFill = shouldOfferProviderCopilot(copilotEnabled, flatModels.length > 0, connect)
+  const providerAiFill = shouldOfferProviderCopilot(flatModels.length > 0, connect)
     ? (
         <AiFillPanel
           formId="llm_provider"
@@ -3753,7 +3533,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     : null;
 
   const [draftEvidence, setDraftEvidence] = useState<DraftEvidenceItem[] | null>(null);
-  const draftEvidenceKey = v2Enabled && connect ? stableJson(v2ProviderDraftFromConnect(connect)) : null;
+  const draftEvidenceKey = connect ? stableJson(v2ProviderDraftFromConnect(connect)) : null;
   useEffect(() => {
     if (!draftEvidenceKey || !connect) return;
     const draft = v2ProviderDraftFromConnect(connect);
@@ -3780,7 +3560,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   }, [connect]);
 
   const capabilityStates = useMemo(() => {
-    if (!v2Enabled || !connect) return undefined;
+    if (!connect) return undefined;
     const states: Record<string, CapabilityTestState> = {};
     const fromFact = (fact: string): CapabilityTestState =>
       fact === "verified" || fact === "aged" ? "verified"
@@ -3801,7 +3581,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       else if (item.state === "failed" || item.state === "errored") states[key] = "failed";
     }
     return states;
-  }, [v2Enabled, connect, draftEvidence, data?.verification?.entries, verificationBatch?.items]);
+  }, [connect, draftEvidence, data?.verification?.entries, verificationBatch?.items]);
 
   const verificationRowFailures = useMemo(() => {
     const rows: Record<string, React.ReactNode[]> = {};
@@ -4037,7 +3817,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         return;
       }
       const referenceIssues = validateDraftLocally(nextCfg, t).filter((issue) => issue.path !== "tiers.primary" && !issue.path.startsWith("providers"));
-      if (referenceIssues.length) { setError(referenceIssues.map((issue) => issue.message).join("；")); return; }
+      if (referenceIssues.length) { setError(referenceIssues.map((issue) => issue.message).join(tCommon("clause_separator"))); return; }
     }
     void (async () => {
       setBusy(true);
@@ -4045,7 +3825,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       setConnectionSaveConflict(false);
       try {
         let providerId = connect.providerId;
-        if (v2Enabled && !providerId) {
+        if (!providerId) {
           const precheck = await precheckV2Provider(
             v2ProviderDraftFromConnect(connect),
           );
@@ -4082,10 +3862,10 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
           const readiness = checked.readiness;
           const needsReview = !checked.valid
             || checked.issues.length > 0
-            || (v2Enabled && (!readiness?.may_apply
-              || readiness.blocking.length > 0
-              || readiness.required_acceptances.length > 0
-              || Boolean(readiness.migration_acceptance)))
+            || !readiness?.may_apply
+            || readiness.blocking.length > 0
+            || readiness.required_acceptances.length > 0
+            || Boolean(readiness.migration_acceptance)
             || reindexRequested;
           if (needsReview) {
             setConfig(nextCfg);
@@ -4101,7 +3881,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
               outgoing,
               false,
               data?.version,
-              v2Enabled && readiness ? {
+              readiness ? {
                 draft_semantic_hash: readiness.draft_semantic_hash,
                 acceptance_tokens: [],
               } : undefined,
@@ -4149,15 +3929,8 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     reindexRequested,
     rememberDraftProviderId,
     userFacingError,
-    v2Enabled,
   ]);
 
-  // Sources with only special capabilities (image_gen / web_search rows, no chat model) may explicitly skip probes on save;
-  // image probes create real tasks and charges; backend save still applies SSRF guard validation to base_url.
-  const pureSpecialDraft = Boolean(
-    connect && connect.models.some((m) => m.id.trim() && isPureSpecialCap(m.caps))
-    && !connect.models.some((m) => m.id.trim() && !isPureSpecialCap(m.caps)),
-  );
   const customChatRequired = Boolean(
     connect?.protocol === "custom_http"
     && connect.models.some((model) =>
@@ -4234,43 +4007,36 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   const modelsOptional = scoped && connect?.protocol !== "custom_http";
   const saveBlocked = saveBlockReason(connect, {
     modelsOptional,
-    v2Enabled,
     addressValid: providerAddressValid,
     protocolFieldsValid,
-    v1TestSatisfied: Boolean(
-      connect
-      && (connect.mode === "add"
-        ? (providerTestAllowsAdd(connect.test) || pureSpecialDraft)
-        : true),
-    ),
   });
   const saveEnabled = saveBlocked === null;
   const testEnabled = Boolean(
     connect && providerAddressValid && connectDraftHasModel(connect.models)
     && protocolFieldsValid && modelIdsUnique
-    && (!v2Enabled || V2_RUNTIME_KEY.test(connect.name.trim()))
+    && V2_RUNTIME_KEY.test(connect.name.trim())
     && (
       connect.authType === "none"
       || connect.mode === "edit"
       || connect.apiKey.trim()
     ),
-  ) && (!v2Enabled || Boolean(connect?.models.some((model) =>
+  ) && Boolean(connect?.models.some((model) =>
     model.id.trim()
     && model.caps.some((capability) =>
-      VERIFIABLE_CAPABILITIES.has(capability as ModelCapability)))));
+      VERIFIABLE_CAPABILITIES.has(capability as ModelCapability))));
 
   /** Why 验证 is off while Save is not (walk W5); other gaps already show as the save-blocked reason. */
   const verifyBlocked: "api_key_missing" | "no_verifiable_capability" | null = !connect || testEnabled || saveBlocked
     ? null
     : connect.authType !== "none" && connect.mode !== "edit" && !connect.apiKey.trim()
       ? "api_key_missing"
-      : v2Enabled && !connect.models.some((model) => model.id.trim()
+      : !connect.models.some((model) => model.id.trim()
         && model.caps.some((capability) => VERIFIABLE_CAPABILITIES.has(capability as ModelCapability)))
         ? "no_verifiable_capability"
         : null;
 
   // ─── render helpers ──────────────────────────────────────────────
-  const modelLabel = (m: { providerKey: string; id: string }) => `${m.id}　·　${m.providerKey}`;
+  const modelLabel = (m: { providerKey: string; id: string }) => t("model_option", { model: m.id, provider: m.providerKey });
   const protoLabel = (ptype: ProviderType) => (
     ptype === "anthropic_compatible"
       ? t("proto.anthropic")
@@ -4310,8 +4076,8 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     !readiness?.migration_acceptance || migrationAccepted,
   );
   /** Saving a connection shows only the decisions this save needs, not the Team-wide review (design §3.2). */
-  const connectionConfirmation = Boolean(connectionEditor && connect && v2Enabled);
-  const reviewAcceptancesPending = Boolean(v2Enabled && readiness && (!riskAcceptancesComplete || !migrationAcceptanceComplete));
+  const connectionConfirmation = Boolean(connectionEditor && connect);
+  const reviewAcceptancesPending = Boolean(readiness && (!riskAcceptancesComplete || !migrationAcceptanceComplete));
 
   const assignmentRows = assignmentSummaryRows(config, assignmentMaintenance);
   const previousAssignmentRows = assignmentSummaryRows(baseConfig, assignmentMaintenance);
@@ -4323,8 +4089,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   for (const previous of previousAssignmentRows) {
     if (previous.role !== "tier.primary_fallback" && !assignmentRows.some((row) => row.role === previous.role)) assignmentEdits.push({ ...previous, target: "", mode: "off" });
   }
-  const showOverview = LLM_SETTINGS_V4_ENABLED
-    && ((!scoped && pageMode === "overview") || (scoped && (section === "index" || section === "external")));
+  const showOverview = (!scoped && pageMode === "overview") || (scoped && (section === "index" || section === "external"));
   const modelRole = teamRoleForUser(currentUser);
   const bowraGuideEligible = showOverview && !scoped && overviewTab === "connections"
     && !loading && !busy && !verificationWorkflowOpen && !isDirty && !connectionDirty
@@ -4463,7 +4228,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         external: { href: externalEntry, open: () => router.push(externalEntry) },
       }}
       onEditProvider={(key) => router.push(`/team/settings/models/connections/edit/?id=${encodeURIComponent(draftProviderIds[key] || "")}`)}
-      onRetryReadiness={() => void refreshOverviewReadiness(baseConfig, data?.version ?? 0, v2Enabled)}
+      onRetryReadiness={() => void refreshOverviewReadiness(baseConfig, data?.version ?? 0)}
       onVerify={() => setVerificationSelectionOpen(true)}
       verificationBusy={verificationBusy}
       verificationAvailable={verificationCandidates.length > 0 && !verificationWorkflowOpen && !overviewReadinessLoading}
@@ -4472,13 +4237,13 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   ) : null;
 
   if (loading) {
-    return <div className="mset"><PageHead t={t} v4={LLM_SETTINGS_V4_ENABLED} mode="overview" titleKey={section !== "overview" ? `sections.title_${section}` : undefined} eyebrowKey={section === "index" ? "sections.index_eyebrow" : undefined} /><LoadingSkeleton rows={3} label={t("loading")} /></div>;
+    return <div className="mset"><PageHead t={t} mode="overview" titleKey={section !== "overview" ? `sections.title_${section}` : undefined} eyebrowKey={section === "index" ? "sections.index_eyebrow" : undefined} /><LoadingSkeleton rows={3} label={t("loading")} /></div>;
   }
 
   if (!data) {
     return (
-      <div className={`mset${LLM_SETTINGS_V4_ENABLED ? " v4" : ""}`}>
-        <PageHead t={t} v4={LLM_SETTINGS_V4_ENABLED} mode="overview" titleKey={section !== "overview" ? `sections.title_${section}` : undefined} eyebrowKey={section === "index" ? "sections.index_eyebrow" : undefined} />
+      <div className="mset v4">
+        <PageHead t={t} mode="overview" titleKey={section !== "overview" ? `sections.title_${section}` : undefined} eyebrowKey={section === "index" ? "sections.index_eyebrow" : undefined} />
         <div className="overview-load-failure" role="alert">
           <AlertTriangle size={18} />
           <div>
@@ -4494,13 +4259,12 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   }
 
   return (
-    <ConfigurationFieldProvider contracts={data?.field_contracts}><div ref={pageRef} className={`mset${LLM_SETTINGS_V4_ENABLED ? " v4" : ""}`}>
+    <ConfigurationFieldProvider contracts={data?.field_contracts}><div ref={pageRef} className="mset v4">
       <PageHead
         t={t}
-        v4={LLM_SETTINGS_V4_ENABLED}
         mode={scoped ? "edit" : pageMode}
         isDirty={isDirty || connectionDirty}
-        titleKey={sectionsEnabled ? `sections.title_${connectionEditor ? "connection" : section}` : undefined}
+        titleKey={`sections.title_${connectionEditor ? "connection" : section}`}
         subtitleKey={scoped ? `sections.body_${connectionEditor ? "connection" : section}` : undefined}
         // A section page opened from the overview has no draft until something changes; after Apply or a reload
         // it must not keep saying "Editing draft".
@@ -4583,14 +4347,14 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
                   config: { ...current.config, retry: response.retry },
                 } : current);
                 // Readiness facts are tied to a configuration version; re-read them for the new one.
-                void refreshOverviewReadiness(baseConfig, response.version, v2Enabled);
+                void refreshOverviewReadiness(baseConfig, response.version);
               }}
             />
           </TabPanel>
         </Tabs>
       ) : section === "assignments" ? null : modelOverview}
 
-      {v2Enabled && verificationPlan && !verificationSelectionOpen && (pageMode === "overview" || !connect) ? (
+      {verificationPlan && !verificationSelectionOpen && (pageMode === "overview" || !connect) ? (
         <VerificationPanel
           plan={verificationPlan}
           batch={verificationBatch}
@@ -4602,7 +4366,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         />
       ) : null}
 
-      {v2Enabled && recoveredBatch ? (
+      {recoveredBatch ? (
         <section className="verification-recovery" aria-live="polite">
           <span className="verification-recovery-icon">
             {recoveredBatchFinished ? (
@@ -4690,48 +4454,16 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
           const unionCaps = Array.from(capSet).filter((c) => UI_CAPS.includes(c as never));
           const open = expanded === key;
           const fp = fingerprints[key] || spec.fingerprint;
-          const evidence = providerTests[key];
           const providerId = draftProviderIds[key];
           const projectedEvidence = (data?.verification?.entries || []).filter(
             (entry) => entry.provider_id === providerId,
           );
-          const signature = providerSignature(
-            ptype,
-            spec.endpoint || spec.base_url || "",
-            String(spec.messages_path || ""),
-            [
-              ...models,
-              ...imgModels.map((model) => ({
-                id: model.real_id,
-                caps: [IMAGE_CAP],
-                protocol: model.protocol,
-              })),
-              ...srchModels.map((model) => ({
-                id: model.real_id,
-                caps: [SEARCH_CAP],
-                protocol: model.protocol,
-              })),
-            ],
-            String(spec.api_key || fp || "saved-secret"),
-            {
-              endpoint: spec.endpoint,
-              apiVersion: spec.api_version,
-              auth: spec.auth,
-              transports: spec.transports,
-            },
-          );
-          const testState = v2Enabled
-            ? projectedEvidence.length === 0
-              ? "untested"
-              : projectedEvidence.some((entry) => entry.fact_state === "failed")
-                ? "failed"
-                : projectedEvidence.every((entry) => entry.fact_state === "verified")
-                  ? "passed"
-                  : "stale"
-            : !evidence
-              ? "untested"
-              : evidence.signature === signature
-                ? evidence.status
+          const testState = projectedEvidence.length === 0
+            ? "untested"
+            : projectedEvidence.some((entry) => entry.fact_state === "failed")
+              ? "failed"
+              : projectedEvidence.every((entry) => entry.fact_state === "verified")
+                ? "passed"
                 : "stale";
           return (
             <div key={key} className={`pcard own${open ? " open" : ""}`}>
@@ -4743,12 +4475,10 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
                       <span className="pcard-name" translate="no">{key}</span>
                       <span className="proto-chip"><Server size={11} aria-hidden /> {protoLabel(ptype)}</span>
                       <span className="model-count">{t("sources.model_count", { count: totalCount })}</span>
-                      {LLM_SETTINGS_V4_ENABLED ? (
-                        <span className={`connection-state ${testState}`}>
-                          {testState === "passed" ? <Check size={11} aria-hidden /> : testState === "failed" ? <AlertTriangle size={11} aria-hidden /> : <Info size={11} aria-hidden />}
-                          {t(`v4.test_${testState}`)}
-                        </span>
-                      ) : null}
+                      <span className={`connection-state ${testState}`}>
+                        {testState === "passed" ? <Check size={11} aria-hidden /> : testState === "failed" ? <AlertTriangle size={11} aria-hidden /> : <Info size={11} aria-hidden />}
+                        {t(`v4.test_${testState}`)}
+                      </span>
                     </div>
                     <div className="pcard-caps">{unionCaps.map((c) => <span key={c} className="cap-chip">{capLabel(c)}</span>)}</div>
                   </div>
@@ -4853,7 +4583,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
               capLabel={capLabel}
               // The cost plan opens in view; once confirmed, progress and the count sit in the save bar and
               // each failure under its model row (design §3.3).
-              verification={sectionsEnabled && verificationPlan && !verificationBatch && planDialogOpen ? <DialogShell
+              verification={verificationPlan && !verificationBatch && planDialogOpen ? <DialogShell
                 presentation="center"
                 onClose={dismissVerification}
                 busy={verificationBusy}
@@ -4867,7 +4597,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
                 onDismiss={dismissVerification}
               /></DialogShell> : undefined}
               capabilityStates={capabilityStates}
-              verifyStatus={!sectionsEnabled ? undefined : verificationBatch ? <VerificationStatus
+              verifyStatus={verificationBatch ? <VerificationStatus
                 batch={verificationBatch}
                 busy={verificationBusy}
                 onCancel={() => void cancelCurrentVerification()}
@@ -4879,21 +4609,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
               </span> : undefined}
               rowFailures={verificationRowFailures}
               aiFill={providerAiFill}
-              v2={v2Enabled}
-              azureEnabled={Boolean(data?.features?.azure_openai)}
-              customHttpEnabled={Boolean(data?.features?.custom_http)}
             />
-            {!sectionsEnabled && v2Enabled && verificationPlan ? (
-              <VerificationPanel
-                plan={verificationPlan}
-                batch={verificationBatch}
-                busy={verificationBusy}
-                onConfirm={() => void confirmVerification()}
-                onCancel={() => void cancelCurrentVerification()}
-                onDismiss={dismissVerification}
-                onRetry={() => void retryUnfinishedVerification()}
-              />
-            ) : null}
           </>
         ) : !scoped && providerEntries.length > 0 ? (
           <button
@@ -4952,7 +4668,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
               <span className="chev"><ChevronDown size={16} /></span>
             </div>
             {primaryModel ? (
-              <div className="sel-effect pinned">{t("tier.primary_effect_prefix")} <span className="mchip"><span className="prov">{primaryModel.provider} ·</span>{primaryModel.model}</span> ｜ {t("tier.primary_effect_suffix")}</div>
+              <div className="sel-effect pinned">{t("tier.primary_effect_prefix")} <span className="mchip"><span className="prov">{primaryModel.provider} ·</span>{primaryModel.model}</span>{t("tier.primary_effect_separator")}{t("tier.primary_effect_suffix")}</div>
             ) : null}
             {/* Fallback chain (primary model only) */}
             <div className="fallback">
@@ -5273,7 +4989,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
                   disabled={busy}
                 >
                   <option value="">{t("media.none")}</option>
-                  {mediaModelList.map((m) => <option key={m.name} value={m.name}>{`${m.real_id}　·　${m.provider}`}</option>)}
+                  {mediaModelList.map((m) => <option key={m.name} value={m.name}>{t("model_option", { model: m.real_id, provider: m.provider })}</option>)}
                 </select>
                 <span className="chev"><ChevronDown size={15} /></span>
               </div>
@@ -5314,7 +5030,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
                   disabled={busy}
                 >
                   <option value="">{t("search.none")}</option>
-                  {searchModelList.map((m) => <option key={m.name} value={m.name}>{`${m.real_id}　·　${m.provider}`}</option>)}
+                  {searchModelList.map((m) => <option key={m.name} value={m.name}>{t("model_option", { model: m.real_id, provider: m.provider })}</option>)}
                 </select>
                 <span className="chev"><ChevronDown size={15} /></span>
               </div>
@@ -5333,23 +5049,23 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       {section === "assignments" && assignmentsSaved && !isDirty ? <p role="status">{t("overview.assignments_saved")}</p> : null}
       {section === "assignments" && isDirty ? <section className="overview-section">
         <p className="overview-quiet" role="status">{t("overview.draft_evidence_boundary")}</p>
-        {v2Enabled ? <>
+        <>
           <p id="assignment-draft-verification-hint" className="overview-quiet">{t("overview.verification_boundary")}</p>
           {overviewReadinessError ? <p className="overview-quiet is-error" role="alert">
             {overviewReadinessError}
             <button type="button" className="btn sec sm" disabled={busy || verificationWorkflowOpen || overviewReadinessLoading}
-              onClick={() => void refreshOverviewReadiness(config, data.version, v2Enabled)}>{t("overview.retry")}</button>
+              onClick={() => void refreshOverviewReadiness(config, data.version)}>{t("overview.retry")}</button>
           </p> : null}
           <button type="button" className="btn sec sm" aria-describedby="assignment-draft-verification-hint"
             disabled={busy || verificationWorkflowOpen || overviewReadinessLoading || verificationCandidates.length === 0}
             onClick={() => setVerificationSelectionOpen(true)}>{t("overview.verify_draft_assignments")}</button>
-        </> : null}
+        </>
       </section> : null}
 
       {/* Unified save bar for dirty drafts (tradeoff 17); "检查并应用" retains the original review flow, with this page's leave confirmation. */}
-      {LLM_SETTINGS_V4_ENABLED ? <SaveBar dirty={pageMode === "edit" && isDirty && !connect && !reviewOpen} guard={false}
+      <SaveBar dirty={pageMode === "edit" && isDirty && !connect && !reviewOpen} guard={false}
         message={<>{t("v4.draft_title")}<span className="ui-savebar-meta"> · {t("v4.draft_sections", { count: changedSections.length })}</span></>}
-        saveLabel={t("v4.review")} onDiscard={discardDraft} onSave={() => void reviewDraft()} /> : null}
+        saveLabel={t("v4.review")} onDiscard={discardDraft} onSave={() => void reviewDraft()} />
 
       {discovery ? (
         <DiscoveryPicker
@@ -5370,9 +5086,9 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
           error={error}
           busy={verificationBusy}
           onPlan={(selected) => void planSelectedVerification(selected)}
-          onClose={sectionsEnabled ? dismissVerification : () => setVerificationSelectionOpen(false)}
-          onBack={sectionsEnabled && verificationPlan && !verificationBatch ? () => { setVerificationPlan(null); setVerificationDrafts(null); } : undefined}
-          workflow={sectionsEnabled && verificationPlan ? <VerificationPanel
+          onClose={dismissVerification}
+          onBack={verificationPlan && !verificationBatch ? () => { setVerificationPlan(null); setVerificationDrafts(null); } : undefined}
+          workflow={verificationPlan ? <VerificationPanel
             plan={verificationPlan} batch={verificationBatch} busy={verificationBusy}
             onConfirm={() => void confirmVerification()} onCancel={() => void cancelCurrentVerification()}
             onDismiss={dismissVerification} onRetry={() => void retryUnfinishedVerification()}
@@ -5399,7 +5115,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
           <p id="mset-del-body" className="modal-body">{delInfo.refs.length > 0 ? t("del.soft_body", { count: delInfo.refs.length }) : t("del.clean_body")}</p>
           {delInfo.refs.length > 0 ? <div className="modal-warn"><AlertTriangle size={15} /><div>{delInfo.refs.join(" · ")}</div></div> : null}
           {delInfo.embedding ? <p className="modal-body">{t("del.embedding_body")}</p> : null}
-          {LLM_SETTINGS_V4_ENABLED ? <p className="modal-body">{t("del.draft_body")}</p> : null}
+          <p className="modal-body">{t("del.draft_body")}</p>
           {error ? <p role="alert" className="modal-body">{error}</p> : null}
           <div className="modal-foot">
             <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setDel(null)}>{t("common.cancel")}</button>
@@ -5408,7 +5124,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         </DialogShell>
       ) : null}
 
-      {LLM_SETTINGS_V4_ENABLED && reviewOpen ? (
+      {reviewOpen ? (
         <DialogShell
           presentation="center"
           onClose={() => setReviewOpen(false)}
@@ -5483,7 +5199,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
               ) : null}
             </section>}
             {validation?.assignment_changes?.length ? <AssignmentChanges changes={validation.assignment_changes} /> : null}
-            {v2Enabled && readiness ? (
+            {readiness ? (
               <ReadinessReview
                 decisionsOnly={connectionConfirmation}
                 readiness={readiness}
@@ -5501,52 +5217,20 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
                 disabled={Boolean(reviewStale)}
               />
             ) : null}
-            {(!scoped || (connectionEditor && !v2Enabled)) ? <section className="review-section">
-              <h3>{v2Enabled ? t("v2.evidence_title") : t("v4.connection_evidence")}</h3>
+            {!scoped ? <section className="review-section">
+              <h3>{t("v2.evidence_title")}</h3>
               <div className="evidence-list">
-                {providerEntries.filter(([key]) => !scoped || connectionEditor && key === (connect?.origKey || connect?.name.trim())).map(([key, spec]) => {
-                  const evidence = providerTests[key];
+                {providerEntries.map(([key]) => {
                   const providerId = draftProviderIds[key];
                   const projectedEvidence = (data?.verification?.entries || []).filter(
                     (entry) => entry.provider_id === providerId,
                   );
-                  const signature = providerSignature(
-                    (spec.type || "openai_compatible") as ProviderType,
-                    spec.endpoint || spec.base_url || "",
-                    String(spec.messages_path || ""),
-                    [
-                      ...normModels(spec),
-                      ...imageModelsByProvider(key).map((model) => ({
-                        id: model.real_id,
-                        caps: [IMAGE_CAP],
-                        protocol: model.protocol,
-                      })),
-                      ...searchModelsByProvider(key).map((model) => ({
-                        id: model.real_id,
-                        caps: [SEARCH_CAP],
-                        protocol: model.protocol,
-                      })),
-                    ],
-                    String(spec.api_key || fingerprints[key] || "saved-secret"),
-                    {
-                      endpoint: spec.endpoint,
-                      apiVersion: spec.api_version,
-                      auth: spec.auth,
-                      transports: spec.transports,
-                    },
-                  );
-                  const state = v2Enabled
-                    ? projectedEvidence.length === 0
-                      ? "untested"
-                      : projectedEvidence.some((entry) => entry.fact_state === "failed")
-                        ? "failed"
-                        : projectedEvidence.every((entry) => entry.fact_state === "verified")
-                          ? "passed"
-                          : "stale"
-                    : !evidence
-                      ? "untested"
-                      : evidence.signature === signature
-                        ? evidence.status
+                  const state = projectedEvidence.length === 0
+                    ? "untested"
+                    : projectedEvidence.some((entry) => entry.fact_state === "failed")
+                      ? "failed"
+                      : projectedEvidence.every((entry) => entry.fact_state === "verified")
+                        ? "passed"
                         : "stale";
                   return <div key={key}><span>{key}</span><b className={state}>{t(`v4.test_${state}`)}</b></div>;
                 })}
@@ -5589,12 +5273,10 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
                     || !validation?.valid
                     || reviewIssues.length > 0
                     || (reindexRequested && !applyReindexConfirmed)
-                    || (v2Enabled && (
-                      !readiness
-                      || readiness.blocking.length > 0
-                      || !riskAcceptancesComplete
-                      || !migrationAcceptanceComplete
-                    ))
+                    || !readiness
+                    || readiness.blocking.length > 0
+                    || !riskAcceptancesComplete
+                    || !migrationAcceptanceComplete
                   }
                   onClick={() => void applyDraft()}
                 >
@@ -5609,7 +5291,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       {/* ─── rebuild-index modal ─── */}
       {rebuild ? (
         <DialogShell
-          onClose={() => { setRebuild(null); setRebuildOk(false); }}
+          onClose={() => setRebuild(null)}
           busy={busy}
           mount="inline"
           labelledBy="mset-rebuild-title"
@@ -5628,21 +5310,15 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
               onChange={(e) => setRebuildDim(e.target.value.replace(/[^0-9]/g, ""))} />
             <span className="hint">{t("kb.dim_hint")}</span>
           </div>
-          {!LLM_SETTINGS_V4_ENABLED ? (
-            <div className={`mcheck${rebuildOk ? " on" : ""}`} role="checkbox" aria-checked={rebuildOk} tabIndex={0}
-              onClick={() => setRebuildOk((v) => !v)} onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") setRebuildOk((v) => !v); }}>
-              <span className="box"><Check size={12} /></span> {t("kb.rebuild_confirm_check")}
-            </div>
-          ) : null}
           <div className="modal-foot">
-            <button type="button" className="btn ghost sm" disabled={busy} onClick={() => { setRebuild(null); setRebuildOk(false); }}>{t("common.cancel")}</button>
+            <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setRebuild(null)}>{t("common.cancel")}</button>
             <button
               type="button"
-              className={`btn ${LLM_SETTINGS_V4_ENABLED ? "pri" : "danger"} sm${(LLM_SETTINGS_V4_ENABLED || rebuildOk) && rebuildDim ? "" : " dis"}`}
-              disabled={(!LLM_SETTINGS_V4_ENABLED && !rebuildOk) || !rebuildDim || busy}
+              className={`btn pri sm${rebuildDim ? "" : " dis"}`}
+              disabled={!rebuildDim || busy}
               onClick={confirmRebuild}
             >
-              <RefreshCw size={13} /> {LLM_SETTINGS_V4_ENABLED ? t("v4.stage_embedding") : t("kb.rebuild_confirm")}
+              <RefreshCw size={13} /> {t("v4.stage_embedding")}
             </button>
           </div>
         </DialogShell>
@@ -5678,7 +5354,6 @@ function PageHead({
   backLabelKey,
   eyebrowKey,
   showDraftNote = true,
-  v4,
   mode,
   isDirty = false,
   onEdit,
@@ -5692,7 +5367,6 @@ function PageHead({
   backLabelKey?: string;
   eyebrowKey?: string;
   showDraftNote?: boolean;
-  v4: boolean;
   mode: "overview" | "edit";
   isDirty?: boolean;
   onEdit?: () => void;
@@ -5706,45 +5380,39 @@ function PageHead({
         <div className="ph-eyebrow"><Users size={12} /> {t(eyebrowKey || "eyebrow")}</div>
         <h1 className="ph-title ui-page-title">{t(titleKey || "title")}</h1>
         <p className="ph-sub ui-page-desc">
-          {t(subtitleKey || (!v4
-            ? "subtitle"
-            : mode === "overview"
-              ? "overview.page_subtitle"
-              : "v4.editing_note"))}
+          {t(subtitleKey || (mode === "overview" ? "overview.page_subtitle" : "v4.editing_note"))}
         </p>
       </div>
-      {v4 ? (
-        <div className="ph-actions">
-          {mode === "overview" ? (
-            onEdit ? (
+      <div className="ph-actions">
+        {mode === "overview" ? (
+          onEdit ? (
+            <button
+              type="button"
+              className="btn pri sm"
+              disabled={actionsDisabled}
+              onClick={onEdit}
+            >
+              <Edit size={13} /> {t("overview.edit_configuration")}
+            </button>
+          ) : null
+        ) : (
+          <>
+            {showDraftNote ? <span className={`draft-model-note${isDirty ? " is-dirty" : ""}`}>
+              {t(isDirty ? "overview.draft_changed" : "overview.draft_clean")}
+            </span> : null}
+            {onBack ? (
               <button
                 type="button"
-                className="btn pri sm"
-                disabled={actionsDisabled}
-                onClick={onEdit}
+                className="btn sec sm"
+                disabled={backDisabled}
+                onClick={onBack}
               >
-                <Edit size={13} /> {t("overview.edit_configuration")}
+                {t(backLabelKey || "overview.back_to_overview")}
               </button>
-            ) : null
-          ) : (
-            <>
-              {showDraftNote ? <span className={`draft-model-note${isDirty ? " is-dirty" : ""}`}>
-                {t(isDirty ? "overview.draft_changed" : "overview.draft_clean")}
-              </span> : null}
-              {onBack ? (
-                <button
-                  type="button"
-                  className="btn sec sm"
-                  disabled={backDisabled}
-                  onClick={onBack}
-                >
-                  {t(backLabelKey || "overview.back_to_overview")}
-                </button>
-              ) : null}
-            </>
-          )}
-        </div>
-      ) : null}
+            ) : null}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -5884,9 +5552,6 @@ export function ConnectPanel(props: {
   discoveringModels: boolean;
   onSave: () => void;
   onCancel: () => void;
-  v2: boolean;
-  azureEnabled: boolean;
-  customHttpEnabled: boolean;
   /** Batch 1-d: the user **manually edited** a copilot field (protect it from subsequent generation overwrites).
    *  ★Actual user-input callbacks must invoke this explicitly; **do not** infer from patch keys — protocol-button patches
    *  include internally calculated `models`/`apiVersion`; key-based markers permanently and silently prevent copilot from filling those
@@ -5934,9 +5599,6 @@ export function ConnectPanel(props: {
     discoveringModels,
     onSave,
     onCancel,
-    v2,
-    azureEnabled,
-    customHttpEnabled,
     verification,
     aiFill,
     onTouch,
@@ -5944,7 +5606,7 @@ export function ConnectPanel(props: {
   } = props;
   const touch = onTouch ?? (() => {});
   // The runtime key is fixed once saved (v4): shown as text with the reason, not as a disabled input.
-  const nameLocked = LLM_SETTINGS_V4_ENABLED && draft.mode === "edit";
+  const nameLocked = draft.mode === "edit";
   const keyLabel = draft.protocol === "custom_http" && draft.authType === "secret_header" ? t("connect.secret_value") : t("connect.api_key");
   // A saved key is never sent back; an empty key keeps it. 更换 opens a new input, and Save then needs a value.
   const [replacingKey, setReplacingKey] = useState(false);
@@ -5973,7 +5635,7 @@ export function ConnectPanel(props: {
   const [openRow, setOpenRow] = useState<string | null>(null);
   const addRow = () => {
     setOpenRow(String(draft.models.length));
-    patchModelRows([...draft.models, { id: "", caps: v2 ? [] : ["chat"], source: "manual" }]);
+    patchModelRows([...draft.models, { id: "", caps: [], source: "manual" }]);
   };
   const setRowId = (idx: number, id: string) =>
     patchModelRows(
@@ -6019,7 +5681,7 @@ export function ConnectPanel(props: {
     });
     patchModelRows(draft.models.filter((_, i) => i !== idx));
   };
-  const capabilityState = (m: DraftModel, c: string): CapabilityTestState => (v2 && capabilityStates
+  const capabilityState = (m: DraftModel, c: string): CapabilityTestState => (capabilityStates
     ? m.caps.includes(c) ? capabilityStates[`${m.id.trim()}:${c}`] ?? "unverified" : "off"
     : modelCapabilityTestState(m.id, m.caps, c, draft.testing, testResult?.steps));
   const capabilityStatus = (state: CapabilityTestState) => (state === "verified" ? t("connect.verified")
@@ -6071,19 +5733,6 @@ export function ConnectPanel(props: {
 
   const testResult = draft.test;
   const capabilitySteps = uniqueCapabilitySteps(testResult?.steps);
-  const testSummary = modelCapabilityTestSummary(testResult);
-  const summary = () => {
-    if (!testResult || !testSummary) return null;
-    if (testSummary.state === "connection_failed") return t(`verify.${testResult.code}`);
-    if (testSummary.state === "connection_only") return t("verify.connection_only");
-    if (testSummary.state === "capability_failed") {
-      return `${t("verify.connection_verified")}；${testSummary.failed}/${testSummary.total} ${t("verify.capability_failed_suffix")}`;
-    }
-    if (testSummary.state === "capability_degraded") {
-      return t("verify.capability_degraded", { degraded: testSummary.degraded, total: testSummary.total });
-    }
-    return t(`verify.${testSummary.state}`, { failed: testSummary.failed, total: testSummary.total });
-  };
   return (
     <div className="connect connect--grouped">
       {/* Batch 1-d completion: patchConnect is entirely a no-op while a verification batch runs, but inputs were not disabled —
@@ -6098,7 +5747,7 @@ export function ConnectPanel(props: {
             {nameLocked ? (
               <Field
                 id="mset-provider-name"
-                label={v2 ? t("v2.runtime_key") : t("connect.name")}
+                label={t("v2.runtime_key")}
                 help={<ConfigurationFieldHelp field="team_model_config.providers.*.display_name" label={t("connect.name")} />}
                 readOnly={{ reason: t("v4.provider_id_immutable") }}
               >
@@ -6107,16 +5756,16 @@ export function ConnectPanel(props: {
             ) : (
               <Field
                 id="mset-provider-name"
-                label={v2 ? t("v2.runtime_key") : t("connect.name")}
+                label={t("v2.runtime_key")}
                 help={<ConfigurationFieldHelp field="team_model_config.providers.*.display_name" label={t("connect.name")} />}
-                hint={v2 ? t("v2.runtime_key_hint") : undefined}
+                hint={t("v2.runtime_key_hint")}
               >
                 <Input
                   name="provider_name"
                   aria-required="true"
-                  mono={v2}
+                  mono
                   value={draft.name}
-                  placeholder={v2 ? "corp-openai" : t("connect.name_ph")}
+                  placeholder="corp-openai"
                   onValueChange={(name) => { touch("name"); onPatch({ name, test: undefined }); }}
                 />
               </Field>
@@ -6153,18 +5802,14 @@ export function ConnectPanel(props: {
                   <span className="pn">{t("proto.openai")}</span><span className="ps">openai-compat · {t("connect.default")}</span></Radio>
                 <Radio value="anthropic_compatible" className={`proto-opt${draft.protocol === "anthropic_compatible" ? " on" : ""}`}>
                   <span className="pn">{t("proto.anthropic")}</span><span className="ps">anthropic-compat</span></Radio>
-                {v2 && azureEnabled ? (
-                  <Radio value="azure_openai" className={`proto-opt${draft.protocol === "azure_openai" ? " on" : ""}`}>
-                    <span className="pn">{t("proto.azure")}</span>
-                    <span className="ps">azure-openai</span>
-                  </Radio>
-                ) : null}
-                {v2 && customHttpEnabled ? (
-                  <Radio value="custom_http" className={`proto-opt${draft.protocol === "custom_http" ? " on" : ""}`}>
-                    <span className="pn">{t("proto.custom_http")}</span>
-                    <span className="ps">{t("connect.advanced")}</span>
-                  </Radio>
-                ) : null}
+                <Radio value="azure_openai" className={`proto-opt${draft.protocol === "azure_openai" ? " on" : ""}`}>
+                  <span className="pn">{t("proto.azure")}</span>
+                  <span className="ps">azure-openai</span>
+                </Radio>
+                <Radio value="custom_http" className={`proto-opt${draft.protocol === "custom_http" ? " on" : ""}`}>
+                  <span className="pn">{t("proto.custom_http")}</span>
+                  <span className="ps">{t("connect.advanced")}</span>
+                </Radio>
               </RadioGroup>
             </Field>
             <Field
@@ -6431,15 +6076,15 @@ export function ConnectPanel(props: {
               disabled={
                 busy
                 || discoveringModels
-                || (v2 && draft.protocol !== "openai_compatible")
+                || draft.protocol !== "openai_compatible"
                 || !draft.name.trim()
-                || (v2 && !V2_RUNTIME_KEY.test(draft.name.trim()))
+                || !V2_RUNTIME_KEY.test(draft.name.trim())
                 || !draft.baseUrl.trim()
                 || (draft.mode === "add" && !draft.apiKey.trim())
               }
               onClick={onAutoFill}
             >
-              <RefreshCw size={12} /> {v2 ? t("v2.discover_models") : t("connect.auto_fill")}
+              <RefreshCw size={12} /> {t("v2.discover_models")}
             </button>
             <button type="button" className="mini-btn" onClick={addRow}><Plus size={12} /> {t("connect.add_row")}</button>
           </div>
@@ -6456,7 +6101,7 @@ export function ConnectPanel(props: {
               const missingCaps = Boolean(m.id.trim()) && !isPureSpecialCap(m.caps)
                 && !m.caps.some((capability) => VERIFIABLE_CAPABILITIES.has(capability as ModelCapability));
               const duplicate = Boolean(m.id.trim()) && draft.models.some((other, otherIdx) => otherIdx !== idx && other.id.trim() === m.id.trim());
-              const needsFix = rowAdvancedInvalid(m) || (v2 && missingCaps) || duplicate;
+              const needsFix = rowAdvancedInvalid(m) || missingCaps || duplicate;
               return {
                 id: String(idx),
                 name: m.id.trim() || t("connect.model_id_missing_row", { n: idx + 1 }),
@@ -6750,7 +6395,7 @@ export function ConnectPanel(props: {
           />
           {modelsOptional && draft.models.length === 0 ? <p className="hint">{t("sections.models_optional")}</p> : null}
           {hasManualCaps && !capabilitySteps.length && !draft.testing ? <div className="unver-note"><AlertTriangle size={12} /> <span><b>{t("connect.unverified")}</b>{t("connect.unverified_note")}</span></div> : null}
-          {v2 && hasUnknownCapabilities ? (
+          {hasUnknownCapabilities ? (
             <div className="unver-note">
               <AlertTriangle size={12} />
               <span><b>{t("v2.capability_required_title")}</b>{t("v2.capability_required_body")}</span>
@@ -6805,20 +6450,6 @@ export function ConnectPanel(props: {
               </div>
             </section>
           ) : null}
-        {/* v2 results live on the capability chips and in the verification panel; this v1 summary would
-            repeat them, and during a run it claimed capability checks were not performed. */}
-        {!v2 && testResult ? (
-          <div className={`test-result ${testResult.code === "capability_degraded" ? "warn" : testResult.ok ? "ok" : "err"}`} role="status">
-            <span className="ti">{testResult.ok && testResult.code !== "capability_degraded" ? <Check size={15} /> : <AlertTriangle size={15} />}</span>
-            <div>{summary()}</div>
-          </div>
-        ) : null}
-        {!v2 && capabilitySteps.map((step) => (
-          <div key={`${step.model}:${step.capability}`} className={`test-result ${step.status === "degraded" ? "warn" : step.ok ? "ok" : "err"}`} role="status">
-            <span className="ti">{step.ok && step.status !== "degraded" ? <Check size={15} /> : <AlertTriangle size={15} />}</span>
-            <div>{step.model} · {capLabel(step.capability || "")} · {step.status === "degraded" ? t("verify.stream_degraded") : step.ok ? t("connect.verified") : t(`verify.${step.code}`)}</div>
-          </div>
-        ))}
       </fieldset>
       {verification}
       <SaveBar
@@ -6830,11 +6461,8 @@ export function ConnectPanel(props: {
         ) : saveBlocked ? (
           <span className="save-blocked" id="connect-save-blocked" role="status">
             {saveBlocked === "name_missing"
-              // The field is "来源标识" in v2, "名称" in v1 — reasons must use the same name as the field,
-              // or users will look for a box that does not exist on the page.
-              ? t("connect.blocked_name_missing", {
-                  field: v2 ? t("v2.runtime_key") : t("connect.name"),
-                })
+              // The reason names the field by its on-page label, so users find the box it means.
+              ? t("connect.blocked_name_missing", { field: t("v2.runtime_key") })
               : t(`connect.blocked_${saveBlocked}`)}
           </span>
         ) : null}
@@ -6843,7 +6471,7 @@ export function ConnectPanel(props: {
         saveLabel={t("common.save")} discardLabel={t("common.cancel")}
         onSave={requestSave} onDiscard={onCancel}
         actions={<Button type="button" disabled={busy || !testEnabled || draft.testing} title={verifyBlocked ? t(`connect.verify_blocked_${verifyBlocked}`) : undefined} onClick={onTest}>
-          <Bolt size={13} /> {v2 ? t("connect.verify_capabilities") : t("connect.test")}
+          <Bolt size={13} /> {t("connect.verify_capabilities")}
         </Button>}
       />
     </div>
@@ -6852,6 +6480,7 @@ export function ConnectPanel(props: {
 
 function AssignmentChanges({ changes }: { changes: NonNullable<AdminLlmConfigResp["assignment_changes"]> }) {
   const t = useTranslations("settings.models");
+  const tCommon = useTranslations("common");
   const roleKeys: Record<string, string> = {
     "tiers.primary": "tier.primary_label", "tiers.fast": "tier.fast_label", "tiers.judge": "tier.judge_label",
     "tiers.primary_fallback": "tier.fallback_ref", "kb.active.embed": "kb.embedding", "kb.active.rerank": "kb.rerank",
@@ -6861,7 +6490,7 @@ function AssignmentChanges({ changes }: { changes: NonNullable<AdminLlmConfigRes
   return <section className="assignment-changes" role="status">
     <b>{t("sections.assignment_changes")}</b>
     <ul>{changes.map((change, index) => <li key={`${change.path}:${index}`}>
-      {t(roleKeys[change.path] || "overview.role_other")}：{Array.isArray(change.selected)
+      {t(roleKeys[change.path] || "overview.role_other")}{tCommon("label_separator")}{Array.isArray(change.selected)
         ? t("sections.fallback_updated")
         : change.selected?.follow ? t("tier.fast_follow_option")
         : change.selected?.auto ? t("tier.judge_auto_option")

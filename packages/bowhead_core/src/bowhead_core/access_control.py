@@ -20,15 +20,17 @@ from uuid import uuid4
 import aiosqlite
 
 from bowhead_core._db import open_pooled_read_ctx, open_shared_ctx, repeat_when_authority_busy, run_sqlite_authority_write
-from bowhead_core.local_directory import GroupRule
+from bowhead_core.local_directory import GroupRule, check_preview
 from bowhead_core.space_governance import SpaceGovernanceError
 from bowhead_core.sqlite_domain_runtime import connect as diagnostic_connect
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active, require_domain_schema
 from bowhead_core.subagent_write_boundary import (
     TEAM_SUBAGENT_RESOURCE_KIND,
     SubagentTransactionToken,
+    reject_obsolete_team_subagent_write,
     require_team_subagent_transaction_token,
 )
+from bowhead_core.team_departments import departments_enabled
 
 _RESOURCE_GRANTS_ENFORCE_ENV = "BOWHEAD_RESOURCE_GRANTS_ENFORCE"
 
@@ -391,6 +393,10 @@ def _decision_without_matches(*, has_allowlist: bool) -> dict[str, Any]:
     }
 
 
+class InactiveGroupError(ValueError):
+    """The selected group disappeared between audience selection and the write."""
+
+
 class AccessControlStore:
     def __init__(
         self,
@@ -500,6 +506,7 @@ class AccessControlStore:
         description: str = "",
         created_by: str | None = None,
         membership_rule: GroupRule | None = None,
+        preview_token: str | None = None,
     ) -> GroupRecord:
         if membership_rule and workspace_id:
             raise ValueError("rule_requires_team_scope")
@@ -536,6 +543,8 @@ class AccessControlStore:
                 ),
             )
             if membership_rule:
+                if membership_rule.department_id or preview_token is not None:
+                    await check_preview(db, team_id, membership_rule, preview_token)
                 await db.execute("UPDATE groups SET membership_rule=? WHERE team_id=? AND id=?", (membership_rule.encode(), team_id, group.id))
             await self._bump_policy_epoch_conn(db, team_id)
             await db.commit()
@@ -545,13 +554,56 @@ class AccessControlStore:
             return result
         return group
 
+    @_repeat_when_authority_busy
+    async def delete_rule_group(self, team_id: str, group_id: str, *, revision: int) -> int:
+        """Retire one local rule and withdraw only grants made to that group."""
+        async with diagnostic_connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN IMMEDIATE")
+            group = await self._get_group_conn(db, team_id, group_id)
+            if not group or group.status != "active":
+                raise KeyError("group_not_found")
+            if not group.membership_rule or group.directory_managed or group.workspace_id:
+                raise ValueError("not_rule_group")
+            if group.membership_rule.department_id and not departments_enabled():
+                raise KeyError("departments_disabled")
+            if group.membership_rule.revision != revision:
+                raise ValueError("stale_revision")
+
+            # Subagent grants must be changed by the aggregate that owns them.
+            async with db.execute(
+                """SELECT DISTINCT resource_kind FROM resource_grants
+                   WHERE team_id=? AND principal_type='group' AND principal_id=? AND revoked_at IS NULL""",
+                (team_id, group_id),
+            ) as cur:
+                for row in await cur.fetchall():
+                    reject_obsolete_team_subagent_write(row[0])
+
+            stamp = _now()
+            # The status trigger retires the computed memberships. Keep their IDs
+            # for audit. Active names are trimmed, so a space prefix reserves this
+            # internal name without clashing with a user-supplied group name.
+            await db.execute(
+                """UPDATE groups SET status='removed',updated_at=?,name=' [removed ' || id || '] ' || name
+                   WHERE team_id=? AND id=?""",
+                (stamp, team_id, group_id),
+            )
+            grants = await db.execute(
+                """UPDATE resource_grants SET revoked_at=?,updated_at=?
+                   WHERE team_id=? AND principal_type='group' AND principal_id=? AND revoked_at IS NULL""",
+                (stamp, stamp, team_id, group_id),
+            )
+            await self._bump_policy_epoch_conn(db, team_id)
+            await db.commit()
+            return grants.rowcount
+
     async def list_groups(
         self,
         team_id: str,
         *,
         workspace_id: str | None = None,
     ) -> list[GroupRecord]:
-        where = ["g.team_id=?"]
+        where = ["g.team_id=?", "g.status='active'"]
         params: list[Any] = [team_id]
         if workspace_id is not None:
             where.append("g.workspace_id=?")
@@ -770,6 +822,8 @@ class AccessControlStore:
         async with diagnostic_connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
+            if principal_type == "group":
+                await self._require_active_group(db, team_id, principal_id)
             if require_active_space:
                 if principal_type == "workspace":
                     await self._assert_workspace_in_team_conn(db, principal_id, team_id)
@@ -995,6 +1049,8 @@ class AccessControlStore:
             now = _now()
             grant_id = None
             if action in {"add", "team_wide"} and principal is not None:
+                if principal[0] == "group":
+                    await self._require_active_group(db, team_id, principal[1])
                 async with db.execute(
                     f"SELECT id FROM resource_grants WHERE {match} AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at, id LIMIT 1",  # noqa: S608
                     (*params, now),
@@ -1733,6 +1789,12 @@ class AccessControlStore:
             refs.append(("team", team_id))
         return refs
 
+    @staticmethod
+    async def _require_active_group(db: aiosqlite.Connection, team_id: str, group_id: str) -> None:
+        async with db.execute("SELECT 1 FROM groups WHERE team_id=? AND id=? AND status='active'", (team_id, group_id)) as cur:
+            if not await cur.fetchone():
+                raise InactiveGroupError("group_not_found")
+
     async def _get_group_conn(
         self,
         db: aiosqlite.Connection,
@@ -1830,6 +1892,7 @@ class EvalAccessControlStore:
             "initialize",
             "bump_policy_epoch",
             "create_group",
+            "delete_rule_group",
             "add_group_member",
             "remove_group_member",
             "create_or_update_resource_grant",

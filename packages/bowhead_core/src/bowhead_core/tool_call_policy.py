@@ -403,13 +403,19 @@ class ConnectorBindingPolicy:
             # caller's accessible roster or refuses it without reading. A picker would ask again.
             return None
         if len(_accessible) > 1:
+            from bowhead_core.agents.clarification_tool import clarification_heading
+
+            # The model reads the English prompt; display surfaces word the code in their own language.
+            _heading = clarification_heading(f"{_ctx_binding.connector}_workspace_select", count=len(_accessible))
             sentinel = {
                 "ok": False,
                 "error_kind": "needs_clarification",
                 "clarification": {
                     "kind": "tool_context_select",
                     "tool": _ctx_binding.connector,
-                    "prompt": (f"你在{_ctx_binding.zh_display_name}有 {len(_accessible)} 个可访问的工作区，这次查询用哪个？"),
+                    "prompt": _heading["text"],
+                    "prompt_kind": _heading["fallback_kind"],
+                    "prompt_params": _heading["fallback_params"],
                     "options": [
                         {"value": str(w.get("id") or ""), "label": str(w.get("name") or w.get("id") or "")}
                         for w in _accessible

@@ -18,7 +18,6 @@ import type { AuthErrorDiagnostics } from "@/components/auth-shell";
 import { AuthVerifyNotice } from "@/components/auth-verify-notice";
 import {
   BusyLabel,
-  FeishuMark,
   usePublicEmailDraft,
   useBrandedTranslations,
 } from "@/components/public-shell";
@@ -30,10 +29,12 @@ import {
   localActivationRequired,
   loginUser,
   oauthLoginRedirect,
+  teamFeishuLoginRedirect,
   wecomLoginRedirect,
   wecomLoginResult,
 } from "@/lib/auth-api";
 import { appPath } from "@/lib/base-path";
+import { BUILD_EDITION } from "@/lib/product-identity";
 import { emailFieldError } from "@/lib/public-form";
 import { getAuthCapabilities, type AuthCapabilities } from "@/lib/invite-api";
 import {
@@ -67,6 +68,10 @@ function isWeComBrowser(): boolean {
   return typeof navigator !== "undefined" && /\bwxwork\b/i.test(navigator.userAgent);
 }
 
+function isFeishuBrowser(): boolean {
+  return typeof navigator !== "undefined" && /\b(?:Lark|Feishu)\//i.test(navigator.userAgent);
+}
+
 type OAuthProvider = "feishu";
 
 // No-account footer copy is determined solely by /api/v1/auth/capabilities:
@@ -97,6 +102,7 @@ export default function LoginPage() {
   const [registerHref, setRegisterHref] = useState("/register/");
   const [registration, setRegistration] = useState<RegistrationFooter>("none");
   const [oauthProviders, setOauthProviders] = useState<OAuthProvider[]>([]);
+  const [teamFeishuAvailable, setTeamFeishuAvailable] = useState(false);
   const [oidcAvailable, setOidcAvailable] = useState(false);
   const [wecomAvailable, setWecomAvailable] = useState(false);
   const [wecomWaiting, setWecomWaiting] = useState(false);
@@ -105,6 +111,7 @@ export default function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [ssoPending, setSsoPending] = useState<"feishu" | "oidc" | "wecom" | null>(null);
   const wecomAutoAttempted = useRef(false);
+  const feishuAutoAttempted = useRef(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   // Callback errors store only the error code and identity provider; the sentence is built at render time with the current t.
@@ -128,10 +135,12 @@ export default function LoginPage() {
     });
     void getLoginCapabilities().then((capabilities) => {
       setOauthProviders(capabilities.oauth_providers);
+      setTeamFeishuAvailable(capabilities.team_feishu === true);
       setOidcAvailable(editionLoginAvailable(capabilities));
       setWecomAvailable(capabilities.enterprise_wecom === true);
     }).catch(() => {
       setOauthProviders([]);
+      setTeamFeishuAvailable(false);
       setOidcAvailable(false);
       setWecomAvailable(false);
     });
@@ -186,7 +195,9 @@ export default function LoginPage() {
     }
   };
 
-  const oauth = async (provider: OAuthProvider) => {
+  const useTeamFeishu = teamFeishuAvailable && !isInviteFlow() && !inviteRegisterHref(postLoginDest());
+
+  const oauth = useCallback(async (provider: OAuthProvider) => {
     setErr(null);
     setCallbackError(null);
     setErrDiagnostics(null);
@@ -194,9 +205,12 @@ export default function LoginPage() {
     setSsoPending(provider);
     try {
       const inviteFlow = isInviteFlow();
+      const next = postLoginDest();
       const { redirect_url } = inviteFlow
-        ? await oauthLoginRedirect(provider, postLoginDest(), "invite")
-        : await oauthLoginRedirect(provider, postLoginDest());
+        ? await oauthLoginRedirect(provider, next, "invite")
+        : useTeamFeishu
+          ? await teamFeishuLoginRedirect(next)
+          : await oauthLoginRedirect(provider, next);
       window.location.href = redirect_url;
     } catch (ex) {
       const code = (ex as { reasonCode?: string } | null)?.reasonCode;
@@ -214,7 +228,7 @@ export default function LoginPage() {
       setErrFocus((n) => n + 1);
       setSsoPending(null);
     }
-  };
+  }, [t, useTeamFeishu]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -304,7 +318,20 @@ export default function LoginPage() {
     void startWeCom(true);
   }, [busy, callbackError, err, ssoPending, startWeCom, wecomAvailable]);
 
-  const ssoAvailable = oauthProviders.includes("feishu") || oidcAvailable || wecomAvailable;
+  useEffect(() => {
+    if (
+      !useTeamFeishu || feishuAutoAttempted.current || busy || ssoPending || err || callbackError || !isFeishuBrowser()
+    ) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("feishu_auto") === "off") return;
+    feishuAutoAttempted.current = true;
+    url.searchParams.set("feishu_auto", "off");
+    window.history.replaceState(window.history.state, "", url);
+    void oauth("feishu");
+  }, [busy, callbackError, err, oauth, ssoPending, useTeamFeishu]);
+
+  const feishuAvailable = oauthProviders.includes("feishu") || useTeamFeishu;
+  const ssoAvailable = feishuAvailable || oidcAvailable || wecomAvailable;
 
   return (
     <AuthShell
@@ -326,7 +353,7 @@ export default function LoginPage() {
       {ssoAvailable ? (
         <div className="pub-sso">
           <EditionLoginButton available={oidcAvailable} pending={ssoPending === "oidc"} disabled={ssoPending !== null} next={postLoginDest()} onPending={() => setSsoPending("oidc")} onError={(error) => { setSsoPending(null); setErr(passwordLoginErrorMessage(t, error)); }} />
-          {oauthProviders.includes("feishu") ? (
+          {feishuAvailable ? (
             <button
               type="button"
               className="pub-button"
@@ -334,7 +361,9 @@ export default function LoginPage() {
               aria-busy={ssoPending === "feishu" || undefined}
               onClick={() => oauth("feishu")}
             >
-              {ssoPending === "feishu" ? null : <FeishuMark />}
+              {BUILD_EDITION === "business" && ssoPending !== "feishu" ? (
+                <img className="pub-sso-mark" src={appPath("/login-providers/feishu.png")} alt="" width={16} height={16} />
+              ) : null}
               <BusyLabel busy={ssoPending === "feishu"} idle={t("login.oauth_feishu")} pending={t("login.sso_redirecting")} />
             </button>
           ) : null}
@@ -346,6 +375,9 @@ export default function LoginPage() {
               aria-busy={ssoPending === "wecom" || undefined}
               onClick={() => void startWeCom()}
             >
+              {BUILD_EDITION === "business" && ssoPending !== "wecom" ? (
+                <img className="pub-sso-mark" src={appPath("/login-providers/wecom.png")} alt="" width={16} height={16} />
+              ) : null}
               <BusyLabel busy={ssoPending === "wecom"} idle={t("login.oauth_wecom")} pending={t("login.sso_redirecting")} />
             </button>
           ) : null}
@@ -592,6 +624,14 @@ function oauthErrorKey(code: string) {
       return "error.generic" as const;
     case "oauth_authorization_incomplete":
       return "error.oauth_authorization_incomplete" as const;
+    case "feishu_login_access":
+    case "feishu_login_binding_conflict":
+    case "feishu_login_directory":
+    case "feishu_login_email_missing":
+    case "feishu_login_email_unmatched":
+    case "feishu_login_provider":
+    case "feishu_login_unavailable":
+      return `error.${code}` as const;
     case "oauth_token_exchange_failed":
       return "error.oauth_token_exchange_failed" as const;
     case "oauth_userinfo_failed":

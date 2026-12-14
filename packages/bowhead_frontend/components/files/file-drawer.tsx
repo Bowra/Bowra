@@ -46,6 +46,38 @@ function fmtTime(iso: string | null): string {
   return formatDateTime(iso, getCurrentLocale()) || iso;
 }
 
+export function useFilePreview(file: FileDTO, libraryFile: boolean) {
+  const t = useTranslations("files_page");
+  const [preview, setPreview] = useState<FilePreview | null>(null);
+  const profile = deriveArtifactViewerProfile(file.mime, file.filename);
+  const rendererLoadsContent = libraryFile ? !previewUsesTextDto(profile) : profile === "pptx";
+
+  useEffect(() => {
+    setPreview(null);
+    if (rendererLoadsContent || file.deleted_at) return;
+    const controller = new AbortController();
+    // Start only for a committed selection, including React's development effect replay.
+    queueMicrotask(async () => {
+      if (controller.signal.aborted) return;
+      try {
+        const next = await fetchFilePreview(file.file_id, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setPreview({
+          ...next,
+          error: next.error_code || next.error ? t(fileErrorFromCode(next.error_code, "preview")) : null,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const message = fileErrorMessage(error, "preview");
+        setPreview({ family: file.mime_family, text: null, error: t(message.key, message.values) });
+      }
+    });
+    return () => controller.abort();
+  }, [file.file_id, file.mime_family, file.deleted_at, rendererLoadsContent, t]);
+
+  return { preview, rendererLoadsContent };
+}
+
 export function FileDrawer({
   file,
   tab,
@@ -79,36 +111,11 @@ export function FileDrawer({
   const [details, setDetails] = useState(!libraryFile);
   const [versions,setVersions] = useState<LibraryFile[]>([]);
   const td = useTranslations("files_page.drawer");
-  const [preview, setPreview] = useState<FilePreview | null>(null);
   const [usages, setUsages] = useState<FileUsage[] | null>(null);
   const [usagesError, setUsagesError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [savingCat, setSavingCat] = useState(false);
-  const profile = deriveArtifactViewerProfile(file.mime, file.filename);
-  const rendererLoadsContent = libraryFile ? !previewUsesTextDto(profile) : profile === "pptx";
-
-  useEffect(() => {
-    setPreview(null);
-    if (rendererLoadsContent || file.deleted_at) return;
-    const controller = new AbortController();
-    // Start only for a committed selection, including React's development effect replay.
-    queueMicrotask(async () => {
-      if (controller.signal.aborted) return;
-      try {
-        const next = await fetchFilePreview(file.file_id, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        setPreview({
-          ...next,
-          error: next.error_code || next.error ? t(fileErrorFromCode(next.error_code, "preview")) : null,
-        });
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        const message = fileErrorMessage(error, "preview");
-        setPreview({ family: file.mime_family, text: null, error: t(message.key, message.values) });
-      }
-    });
-    return () => controller.abort();
-  }, [file.file_id, file.mime_family, file.deleted_at, rendererLoadsContent, t]);
+  const { preview, rendererLoadsContent } = useFilePreview(file, Boolean(libraryFile));
 
   useEffect(() => {
     if (!details || file.deleted_at) return;

@@ -20,6 +20,7 @@ tools:
   default_enabled: false
   allow:
     - show_break_even
+    - show_interactive_answer
     - present_artifacts
     - read_report
     - bi_schema

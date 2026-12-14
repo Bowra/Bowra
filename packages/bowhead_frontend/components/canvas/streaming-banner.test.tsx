@@ -43,11 +43,12 @@ function copyText(): string {
   ).trim();
 }
 
-function startStep(headerZh: string, label?: string, stepId = "s1") {
+function startStep(headerZh: string, label?: string, stepId = "s1", toolName: string | null = null) {
   applyStepStarted({
     turnId: TURN,
     stepId,
     stepType: "tool_run",
+    toolName: toolName as never,
     headerZh,
     label: label ?? null,
   });
@@ -117,7 +118,8 @@ describe("StreamingBanner — 工作阶段（compose 未起）", () => {
     // 116 production: about 8% of steps have bare tool names in headerZh (add_image 146 times,
     // web_search 79, skill_list 55…). Report panel serves business users; internal identifiers must not appear.
     onSectionAdded({ section: chart("c1") });
-    startStep("add_image");
+    // An unmapped backend heading is the tool's wire name; the shared step name never shows it.
+    startStep("add_image", undefined, "s1", "add_image");
 
     renderIntl(<StreamingBanner turnId={TURN} />, { locale: "zh-CN" });
 
@@ -126,13 +128,15 @@ describe("StreamingBanner — 工作阶段（compose 未起）", () => {
     expect(copy).toContain("进行中");
   });
 
-  it("带括号英文的中文名仍然显示（判据是有没有中文，不是黑名单）", () => {
+  it("a Chinese heading with a parenthesized tool slug shows without the slug (shared step-name rule)", () => {
     onSectionAdded({ section: chart("c1") });
     startStep("查询数据 (bi_query)");
 
     renderIntl(<StreamingBanner turnId={TURN} />, { locale: "zh-CN" });
 
-    expect(screen.getByRole("status").textContent).toContain("查询数据 (bi_query)");
+    const copy = screen.getByRole("status").textContent ?? "";
+    expect(copy).toContain("进行中 — 查询数据");
+    expect(copy).not.toContain("bi_query");
   });
 
   it("上一轮的报告头还在 store 里时，本轮仍判为工作阶段（不被追问轮误判）", () => {

@@ -1,4 +1,4 @@
-"""The native break-even answer card shared by ordinary Lead and its finalizer."""
+"""Native answer card tools shared by ordinary Lead and its finalizer."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from bowhead_core.tool_registry import ToolExecutionContext
 
 TOOL = "show_break_even"
+INTERACTIVE_TOOL = "show_interactive_answer"
 FIELDS = ("unit_price", "unit_variable_cost", "fixed_costs")
 _DECIMAL = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 # Restrict prose evidence to explicit currency codes next to amounts or unambiguous currency names.
@@ -112,16 +113,29 @@ class BreakEvenReceipt(dict):
         self.ignored = ignored
 
 
-def native_receipt(inv: Any, ctx: ToolExecutionContext) -> BreakEvenReceipt | None:
-    if getattr(inv, "tool_name", None) != TOOL or inv.error is not None:
+class InteractiveAnswerReceipt(dict):
+    """Native proof for a compiled surface, scoped to the issuing execution."""
+
+    def __init__(self, ctx: ToolExecutionContext, card: dict, text: str, ignored: list[str]):
+        super().__init__(text=text, answer_card=card)
+        self.turn_id = ctx.turn_id
+        self.generation = ctx.execution_generation
+        self.ignored = ignored
+
+
+def native_receipt(inv: Any, ctx: ToolExecutionContext) -> BreakEvenReceipt | InteractiveAnswerReceipt | None:
+    expected = {TOOL: BreakEvenReceipt, INTERACTIVE_TOOL: InteractiveAnswerReceipt}.get(getattr(inv, "tool_name", None))
+    if expected is None or inv.error is not None:
         return None
     result = invocation_result(inv)
-    if type(result) is BreakEvenReceipt and result.turn_id == ctx.turn_id and result.generation == ctx.execution_generation:
+    if type(result) is expected and result.get("ok") is not False and result.turn_id == ctx.turn_id and result.generation == ctx.execution_generation:
         return result
     return None
 
 
 def completed_card(invocations: Sequence[Any], ctx: ToolExecutionContext) -> dict | None:
+    if _text_only(getattr(ctx, "user_text", "") or getattr(ctx, "_psi_turn_user_text", "")):
+        return None
     receipts = [receipt for inv in invocations if (receipt := native_receipt(inv, ctx)) is not None]
     return receipts[0]["answer_card"] if len(receipts) == 1 else None
 
@@ -200,3 +214,155 @@ def break_even_spec() -> ToolSpec:
         handler=show_break_even,
         allowed_for_roles=frozenset({"lead"}),
     )
+
+
+def _text_only(request: str) -> bool:
+    return bool(
+        re.search(
+            r"(?:只(?:要|需|看|给|用|回|回答|返回|输出)(?:我|一个|最后的|最终|纯|个|结果是)*\s*(?:文字|文本|数字|数值|结果|答案)|(?:不要|无需|不用|别|不需要).{0,6}(?:交互|卡片|滑块|滑动条|试算卡))"
+            r"|\b(?:(?:just|only) (?:give me |show |return )?(?:the |a )?(?:number|answer|text)|(?:text|number|numeric|answer)[ -]only|no (?:interactive |answer )?(?:card|slider|interaction)|without (?:a )?card|nur (?:die zahl|text)|sin tarjeta|solo (?:el número|texto)|sans carte|uniquement (?:le nombre|du texte))\b",
+            request or "",
+            re.IGNORECASE,
+        )
+    )
+
+
+async def show_interactive_answer(args: dict[str, Any], ctx: ToolExecutionContext) -> dict:
+    from bowhead_core.interactive_answers import InvalidAnswer, compile_answer
+
+    if not (ctx.answer_card_entry and ctx.artifact_presentation_entry and getattr(ctx, "interactive_answer_entry", False)):
+        return {"ok": False, "error": "This turn does not offer interactive calculations. Continue with the ordinary answer."}
+    request = getattr(ctx, "user_text", "") or getattr(ctx, "_psi_turn_user_text", "") or ""
+    if _text_only(request):
+        return {"ok": False, "error": "The user requested plain text. Answer directly in the requested format."}
+    try:
+        if not isinstance(args, dict):
+            raise InvalidAnswer("Use an object with inputs and metrics.")
+        card, text, ignored = compile_answer(args, f"{ctx.turn_id}-g{ctx.execution_generation}", chrome_lang(ctx.language_context), request)
+        surface = card["message"]["createSurface"]
+        units = [x["unit"] for x in surface["components"] if "unit" in x]
+        units.extend(fact[2] for fact in surface["dataModel"]["plan"]["facts"])
+        if mixed_currency(request, " ".join(units)):
+            raise InvalidAnswer("Ask for amounts in one currency before calculating.")
+        # A symbol alone cannot establish which dollar, pound or yen the user means.
+        stated = {code for word, code in _CURRENCY_NAMES.items() if word in request}
+        stated.update(re.findall(r"(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])", request))
+        codes = {unit.split("/")[0] for unit in units if unit.split("/")[0].isupper() and currency_identity(unit.split("/")[0])}
+        if codes - stated:
+            raise InvalidAnswer("An unstated currency code was used. Keep the original currency wording across all units or use money if unnamed.")
+        return InteractiveAnswerReceipt(ctx, card, text, ignored)
+    except InvalidAnswer as exc:
+        return {"ok": False, "error_code": exc.code, "error": f"{exc} Keep only requested results. Correct the rows or clarify. No card was created."}
+
+
+def _initial_interactive_schema() -> ToolSchema:
+    """Retain the exact description and input shape for already paused Lead turns."""
+
+    def rows(description: str) -> dict:
+        return {
+            "type": "array",
+            "items": {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "boolean"}, {"type": "number"}]}},
+            "description": description,
+        }
+
+    return ToolSchema(
+        name=INTERACTIVE_TOOL,
+        description=(
+            "For a self-contained calculation the user wants to vary or select, compose one local answer. "
+            "Use show_break_even for a single break-even scenario. Answer one-off or text-only questions directly. "
+            "Never guess missing values, convert currencies or fetch data here. Clarify missing facts first. "
+            "Use short labels in the answer language, unique ASCII identifiers, decimal strings, consistent units "
+            "(person, item, CNY/item for stated CNY, money if currency unknown, 1 for ratios). Name every fixed amount."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "facts": rows("[id,label,unit,value] fixed quantities stated in the question. Label the charging basis."),
+                "inputs": rows(
+                    "Only values to change. ['range',id,label,unit,initial,min,max,step] or ['toggle',id,label,boolean]. "
+                    "Honor given bounds and steps. If only a range is known append 'midpoint' as ninth item."
+                ),
+                "metrics": rows(
+                    "[id,label,unit,formula] in reading order. Reference facts, inputs and earlier metrics. "
+                    "Nest add/sub/mul/div/min/max(a,b), ceil/floor(x), pick(toggle,yes,no). "
+                    "Use explicit 100 for % output. Append 'difference' for a signed gap. No code."
+                ),
+            },
+            "required": ["inputs", "metrics"],
+            "additionalProperties": False,
+        },
+    )
+
+
+def _weight_example_schema() -> ToolSchema:
+    """Reconstruct the weight example for paused runs that saved its exact menu."""
+    schema = _initial_interactive_schema()
+    schema.description = (
+        "Compose an adjustable calculation or choices only with all facts supplied. Otherwise clarify. "
+        "Answer one-off and text-only requests directly. Single break-even: show_break_even.\n"
+        "Example of exact rows and unit cancellation:\n"
+        'facts [["rate","Weight per box","kg/box","2"],["base","Base","kg","5"]]\n'
+        'inputs [["range","qty","Boxes","box","3","1","10","1"],["toggle","useBase","Include base",false]]\n'
+        'metrics [["total","Total","kg","add(mul(rate,qty),pick(useBase,base,0))"]]\n'
+        "Start inputs with range or toggle. Use unique ASCII ids, localized labels and identical unit spelling. "
+        "Unit prices need A/B, two denominators A/B/C (slashes only), per-person result A/person. "
+        "Flat fees and caps are totals A, never A/order or A/month. "
+        "Never invent currency codes. Use ids instead of amounts. Nest calls only: add(a,b) sub(a,b) mul(a,b) div(a,b) "
+        "min(a,b) max(a,b) ceil(x) floor(x) pick(toggle,yes,no). No infix operators."
+    )
+    fields = schema.input_schema["properties"]
+    fields["facts"]["description"] = "[id,label,unit,value] for every fixed quantity. Decimal strings. Use money for unnamed currency, 1 for ratios."
+    fields["inputs"]["description"] = (
+        '["range",id,label,unit,initial,min,max,step] or ["toggle",id,label,boolean]. Honor bounds and step. '
+        "Append 'midpoint' only for a range without a starting value."
+    )
+    fields["metrics"]["description"] = (
+        "[id,label,unit,formula] for requested numbers only. Use earlier ids. Scale % by 100. Append 'difference' for a signed gap."
+    )
+    return schema
+
+
+def interactive_answer_spec() -> ToolSpec:
+    schema = _initial_interactive_schema()
+    schema.description = (
+        "Only for requested adjustments or choices with ALL values known. If missing, ask first. "
+        "Never call for one-off, number-only or no-card requests. Single break-even: show_break_even.\n"
+        'facts [["price","Unit price","money/item","2"],["fee","Packing","money","5"]]\n'
+        'inputs [["range","qty","Quantity","item","3","1","10","1"],["toggle","useFee","Include packing",false]]\n'
+        'metrics [["total","Total","money","add(mul(price,qty),pick(useFee,fee,0))"]]\n'
+        "Unique ASCII ids. Use the answer language for all labels. "
+        "Cancel identical singular units: person/bus, USD/hour, A/B/C times B times C. "
+        "Flat fees A. Per-person A/person. Ratios and multiples use 1. Use ids, not amounts. "
+        "Nest only add(a,b) sub(a,b) mul(a,b) div(a,b) min(a,b) max(a,b) ceil(x) floor(x) pick(toggle,yes,no)."
+    )
+    fields = schema.input_schema["properties"]
+    fields["facts"]["description"] = "[id,label,unit,value] for every constant. Decimal strings. Preserve currency, money if unnamed."
+    fields["inputs"]["description"] = (
+        '["range",id,label,unit,initial,min,max,step] or ["toggle",id,label,boolean]. '
+        "Honor requested inputs, initial, bounds and step. Append 'midpoint' only for unspecified initial."
+    )
+    fields["metrics"]["description"] = (
+        "[id,label,unit,formula] for requested numbers only. Use earlier ids. Scale % by 100. Append 'difference' for a signed gap."
+    )
+    return ToolSpec(
+        schema=schema,
+        handler=show_interactive_answer,
+        allowed_for_roles=frozenset({"lead"}),
+    )
+
+
+def resume_interactive_schema(schemas: list[ToolSchema], saved: dict[str, str] | None) -> list[ToolSchema]:
+    """Restore only known guidance for an admitted tool. The full menu hash is still checked."""
+    from bowhead_core.ordinary_lead_continuation import tool_schema_digests
+
+    if not saved or INTERACTIVE_TOOL not in saved:
+        return schemas
+    current = interactive_answer_spec().schema
+    if current not in schemas or saved[INTERACTIVE_TOOL] == tool_schema_digests([current])[INTERACTIVE_TOOL]:
+        return schemas
+    for build in (_initial_interactive_schema, _weight_example_schema):
+        previous = build()
+        if saved[INTERACTIVE_TOOL] == tool_schema_digests([previous])[INTERACTIVE_TOOL]:
+            return [previous if schema == current else schema for schema in schemas]
+    return schemas

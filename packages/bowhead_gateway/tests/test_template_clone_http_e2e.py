@@ -289,5 +289,6 @@ async def test_template_clone_cross_user_artifact_fails_closed(
         job = polled.json()
 
     assert job["status"] == "failed"
-    assert job["error"] == "template artifact missing_or_forbidden"
+    # English run audit follow-up: a failed legacy job carries a code the page words, never raw text.
+    assert job["error"] is None and job["errorCode"] == "template_unavailable"
     assert job["artifactId"] is None

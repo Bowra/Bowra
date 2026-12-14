@@ -21,6 +21,7 @@ import { IcCheck, IcGrid, IcShare, IcSpin, IcX } from "./matrix-icons";
 /* ─── field preview chips (+N hover/focus tooltip) ─── */
 export function FieldChips({ fields, max = 4 }: { fields: Array<{ name: string; type: string }>; max?: number }) {
   const t = useTranslations("kbMatrix");
+  const tCommon = useTranslations("common");
   const shown = fields.slice(0, max);
   const rest = fields.slice(max);
   return (
@@ -35,7 +36,7 @@ export function FieldChips({ fields, max = 4 }: { fields: Array<{ name: string; 
         <span
           className="chip more kb-otpl-morewrap"
           tabIndex={0}
-          aria-label={t("otpl_more", { n: rest.length, list: rest.map((f) => f.name).join("、") })}
+          aria-label={t("otpl_more", { n: rest.length, list: rest.map((f) => f.name).join(tCommon("list_separator")) })}
         >
           +{rest.length}
           <span className="kb-otpl-tip" role="tooltip">

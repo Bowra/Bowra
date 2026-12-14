@@ -117,7 +117,8 @@ async def test_clarification_ask_empty_candidates_uses_fallback_text() -> None:
     result = await _clarification_ask({"candidates": []}, ctx)
     assert is_clarification_sentinel(result)
     assert result["candidates"] == []
-    assert result["fallback_text"] == "您的问题我没听明白, 能换个问法吗?"
+    assert result["fallback_text"] == "I did not understand the question. Could you rephrase it?"
+    assert (result["fallback_kind"], result["fallback_params"]) == ("rephrase", {})
 
 
 @pytest.mark.asyncio
@@ -409,3 +410,55 @@ async def test_all_question_options_survive_flattened_candidate_projection() -> 
     result = await _clarification_ask({"questions": questions}, _StubCtx(turn_id="t_full_scope"))
     assert result["questions"] == questions
     assert result["candidates"] == [option for question in questions for option in question["options"]]
+
+
+def test_product_headings_travel_as_codes_with_english_text_for_the_model() -> None:
+    """english-run-audit S4: display surfaces word a product heading from its code; the model reads English."""
+    from bowhead_core.agents.clarification_tool import (
+        CLARIFICATION_HEADINGS,
+        clarification_heading,
+        clarification_heading_fields,
+        extract_clarification_event_payload,
+    )
+    from bowhead_core.tool_registry import CONNECTOR_CONTEXT_BINDINGS
+
+    heading = clarification_heading("datarc_workspace_match", query="Retail", count=3)
+    assert heading == {
+        "text": '"Retail" matches 3 Datarc workspaces. Confirm which one to use.',
+        "fallback_kind": "datarc_workspace_match",
+        "fallback_params": {"query": "Retail", "count": 3},
+    }
+    with pytest.raises(ValueError):
+        clarification_heading("datarc_workspace_select")
+    # Every connector picker names a code the display catalogs word.
+    for connector in CONNECTOR_CONTEXT_BINDINGS:
+        assert {f"{connector}_workspace_select", f"{connector}_workspace_match"} <= set(CLARIFICATION_HEADINGS)
+
+    # Readers accept only known codes with exactly their scalar parameters.
+    assert clarification_heading_fields("rephrase", None) == {"fallback_kind": "rephrase", "fallback_params": {}}
+    for kind, params in (("unknown", {}), ("datarc_workspace_select", {}), ("datarc_workspace_select", {"count": [2]}), (None, None)):
+        assert clarification_heading_fields(kind, params) == {}
+
+    # Shape 1 (clarification_ask) and shape 2 (connector pickers) both carry the code to the event.
+    sentinel = make_clarification_sentinel(candidates=[], fallback_text="x", aborted_turn_id="t", fallback_kind="rephrase")
+    assert extract_clarification_event_payload(sentinel)["fallback_kind"] == "rephrase"
+    picker = {
+        "error_kind": "needs_clarification",
+        "clarification": {
+            "kind": "tool_context_select",
+            "prompt": "English text",
+            "prompt_kind": "datarc_workspace_select",
+            "prompt_params": {"count": 2},
+            "options": [{"value": "1", "label": "A"}, {"value": "2", "label": "B"}],
+        },
+    }
+    payload = extract_clarification_event_payload(picker)
+    assert (payload["fallback_text"], payload["fallback_kind"], payload["fallback_params"]) == (
+        "English text",
+        "datarc_workspace_select",
+        {"count": 2},
+    )
+    # Model-written headings carry text only.
+    assert "fallback_kind" not in extract_clarification_event_payload(
+        make_clarification_sentinel(candidates=["A"], fallback_text="Which region?", aborted_turn_id="t")
+    )

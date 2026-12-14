@@ -27,14 +27,17 @@ import {
 import {
   abbrTick,
   formatObservedValue,
-  formatSourceValue,
-  formatSourcePercent,
+  formatHoverValue,
+  formatObservedPercentCell,
+  hoverFractionDigits,
+  observedPercentFractionDigits,
   isUnsafeIntegerCell,
   formatDisplayValue,
   resolveDisplayMagnitude,
   resolveAxisMagnitude,
   formatAxisTick,
   measureDisplayName,
+  withUnitSuffix,
   type DisplayMagnitude,
   formatDateLabel,
   formatPercentCell,
@@ -285,7 +288,7 @@ export function buildChartJSConfig(spec: ChartSpec, theme: ChartTheme, opts: Bui
       const pivotedStack = spec.kind === "stacked_bar" && spec.columns.filter((item) => item.type === "categorical" || item.type === "geo").length >= 2;
       if (!column || !source || source.unit === column.unit || pivotedStack || dataset.data.length !== rows.length
         || dataset.data.some((value, index) => value !== (spec.rows?.[index]?.[column.key] ?? null))) return dataset;
-      return { ...dataset, _observedValues: rows.map((row) => row[source.key]), _observedFmtCtx: columnFormatCtx(source, rows) };
+      return { ...dataset, _observedValues: rows.map((row) => row[source.key]), _observedFmtCtx: hoverFormatCtx(source, rows) };
     }) as ChartData["datasets"];
   }
   formatted.data.datasets = formatted.data.datasets.map((dataset, index) => {
@@ -529,7 +532,7 @@ function withColumnFormatCtx(
     const yCol = (ds as { _yCol?: ChartColumn })._yCol;
     const xCol = (ds as { _xCol?: ChartColumn })._xCol;
     if (!yCol) return ds;
-    return { ...ds, _fmtCtx: columnFormatCtx(yCol, rows), ...(xCol ? { _xFmtCtx: columnFormatCtx(xCol, rows) } : {}) };
+    return { ...ds, _fmtCtx: hoverFormatCtx(yCol, rows), ...(xCol ? { _xFmtCtx: hoverFormatCtx(xCol, rows) } : {}) };
   });
   return { ...config, data: { ...config.data, datasets } as unknown as ChartData };
 }
@@ -688,24 +691,21 @@ function baseOptions(spec: ChartSpec, theme: ChartTheme, opts: BuildOpts = {}): 
             const v = typeof observed === "number" ? observed : typeof raw === "number"
               ? raw
               : (typeof ctx.parsed === "number" ? ctx.parsed : null);
-            // review R0-27: tooltip uses exact formatting, but percentage columns require % and dimensionless units must stay hidden.
+            // review R0-27: percentage columns require % and dimensionless units must stay hidden.
             // R5-1: buildChartJSConfig pre-attaches scaling to the **dataset**; custom keys on data
             // cannot survive react-chartjs-2 cloneData (see that function's comments). Datasets without `_fmtCtx`
             // (those lacking `_yCol`) already have no column-level semantics; fall back to no scaling.
             const fmtCtx = (ctx.dataset as { _observedFmtCtx?: ColumnFormatCtx })._observedFmtCtx
               ?? (ctx.dataset as { _fmtCtx?: ColumnFormatCtx })._fmtCtx
               ?? { percent: null, unit: isDisplayableUnit(yCol?.unit) ? yCol?.unit : undefined };
-            const exact = fmtCtx.percent
-              ? formatSourcePercent(v, fmtCtx.percent)
-              : formatSourceValue(v, fmtCtx.unit);
+            const value = hoverText(v, fmtCtx);
             const xCol = (ctx.dataset as { _xCol?: ChartColumn })._xCol;
             if (xCol) {
               const x = (ctx.parsed as { x?: number }).x;
-              const xFmt = (ctx.dataset as { _xFmtCtx?: ColumnFormatCtx })._xFmtCtx;
-              const xText = xFmt?.percent ? formatSourcePercent(x, xFmt.percent) : formatSourceValue(x, xFmt?.unit);
-              return `${label}: ${measureDisplayName(xCol)} ${xText}; ${yCol ? measureDisplayName(yCol) : ""} ${exact}`;
+              const xFmt = (ctx.dataset as { _xFmtCtx?: ColumnFormatCtx })._xFmtCtx ?? { percent: null };
+              return `${label}: ${measureDisplayName(xCol)} ${hoverText(x, xFmt)}; ${yCol ? measureDisplayName(yCol) : ""} ${value}`;
             }
-            return `${label}: ${exact}`;
+            return `${label}: ${value}`;
           },
         },
       },
@@ -799,6 +799,31 @@ interface ColumnFormatCtx {
   format?: ChartColumn["format"];
   display?: ChartColumn["display"];
   currency_code?: string;
+  /** Decimals the column's hover readouts share, as its Table cells do (only set by `hoverFormatCtx`). */
+  fraction?: number;
+}
+
+/** Hover context: the column's format context plus the decimals its readouts share, so a hover shows 6.10%
+ *  where the column's Table cell does. */
+function hoverFormatCtx(col: ChartColumn | undefined, rows: ReadonlyArray<Record<string, unknown>>): ColumnFormatCtx {
+  const ctx = columnFormatCtx(col, rows);
+  if (!col) return ctx;
+  let fraction = 0;
+  for (const row of rows) {
+    const value = row[col.key] as number | string | null | undefined;
+    const digits = ctx.percent
+      ? observedPercentFractionDigits(value, ctx.percent, ctx.display)
+      : hoverFractionDigits(value, ctx.unit, ctx.format, ctx.display);
+    if (digits !== null && digits > fraction) fraction = digits;
+  }
+  return { ...ctx, fraction };
+}
+
+/** Hover readout: rounded like a Table cell, in the unit the value was supplied in (see `formatHoverValue`). */
+function hoverText(value: number | string | null | undefined, ctx: ColumnFormatCtx): string {
+  return ctx.percent
+    ? formatObservedPercentCell(value, ctx.percent, ctx.display, ctx.fraction)
+    : formatHoverValue(value, ctx.unit, ctx.format, ctx.display, ctx.currency_code, ctx.fraction);
 }
 
 function columnFormatCtx(col: ChartColumn | undefined, rows: ReadonlyArray<Record<string, unknown>>): ColumnFormatCtx {
@@ -1040,7 +1065,7 @@ function axisTitleOf(
   // with month-only column names). Show only the unit, without empty parentheses like "（元）".
   const name = measureDisplayName(col);
   if (!name) return unit ? axisTitleText(unit, theme) : undefined;
-  return axisTitleText(unit ? `${name}（${unit}）` : name, theme);
+  return axisTitleText(unit ? withUnitSuffix(name, unit) : name, theme);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1767,8 +1792,7 @@ function buildPie(
           const total = visibleTotal(ctx.chart);
           const v = ctx.parsed as unknown as number;
           const pct = total > 0 ? formatPercentCell(v / total, "fraction") : "—";
-          const fmt = columnFormatCtx(yCol, rows);
-          const observed = fmt.percent ? formatSourcePercent(v, fmt.percent) : formatSourceValue(v, fmt.unit);
+          const observed = hoverText(v, hoverFormatCtx(yCol, rows));
           return `${ctx.label}: ${observed} (${opts.visibleShareLabel ?? "Share of visible items"}: ${pct})`;
         },
       },
@@ -2943,8 +2967,7 @@ function buildWaterfall(spec: ChartSpec, theme: ChartTheme, buildOpts: BuildOpts
           const [a, b] = ctx.raw as [number, number];
           const i = ctx.dataIndex;
           const delta = i < rows.length ? Number(rows[i][vKey] ?? 0) : b - a;
-          const fmt = columnFormatCtx(numCols[0], rows);
-          const value = fmt.percent ? formatSourcePercent(delta, fmt.percent) : formatSourceValue(delta, fmt.unit);
+          const value = hoverText(delta, hoverFormatCtx(numCols[0], rows));
           return `${delta >= 0 ? "+" : ""}${value}`;
         },
       },
@@ -3027,8 +3050,7 @@ function buildSankey(spec: ChartSpec, theme: ChartTheme, opts: BuildOpts = {}): 
       callbacks: {
         label: (ctx) => {
           const link = links[ctx.dataIndex];
-          const fmt = columnFormatCtx(numCols[0], rows);
-          const value = fmt.percent ? formatSourcePercent(link.flow, fmt.percent) : formatSourceValue(link.flow, fmt.unit);
+          const value = hoverText(link.flow, hoverFormatCtx(numCols[0], rows));
           return `${link.from} → ${link.to}: ${value}`;
         },
       },
@@ -3095,8 +3117,7 @@ function buildHeatmap(spec: ChartSpec, theme: ChartTheme, opts: BuildOpts = {}):
         title: () => "",
         label: (ctx) => {
           const c = (ctx.dataset.data as Array<{ x: string; y: string; v: number }>)[ctx.dataIndex];
-          const fmt = columnFormatCtx(numCols[0], rows);
-          const value = fmt.percent ? formatSourcePercent(c.v, fmt.percent) : formatSourceValue(c.v, fmt.unit);
+          const value = hoverText(c.v, hoverFormatCtx(numCols[0], rows));
           return `${c.y} × ${c.x}: ${value}`;
         },
       },

@@ -828,6 +828,10 @@ async def restore_ordinary_lead(ctx: ToolExecutionContext, bus: TurnEventBus) ->
         await db.commit()
     state.consumed = True
     ctx.knowledge_direct_use = checkpoint.knowledge_read is not None
+    from bowhead_core.answer_cards import INTERACTIVE_TOOL
+
+    # The saved schema hash also pins the exact tool version. Older menus never gain a tool on resume.
+    ctx.interactive_answer_entry = INTERACTIVE_TOOL in (checkpoint.tool_schema_digests or {})
     if checkpoint.answer_card_entry is not None:
         # A resumed generation is otherwise never eligible for answer cards, so
         # it would deny their Tool and advertise a different Tool set.

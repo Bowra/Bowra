@@ -121,7 +121,10 @@ export function ToolDrawer({
 
         <section aria-labelledby="tool-drawer-what" className={styles.drawerSection}>
           <h3 id="tool-drawer-what">{d("section_what")}</h3>
-          {personal ? (
+          {personal?.tool.description_hidden ? (
+            // The filter hid the service's text; the row already words that in the interface language.
+            <p className={styles.hint}>{tool.description}</p>
+          ) : personal ? (
             <>
               <blockquote className={styles.serviceText}>{tool.description}</blockquote>
               <span className={styles.hint}>{d("service_text")}</span>

@@ -44,7 +44,7 @@ def test_facts_name_the_report_each_step_and_the_saved_files() -> None:
     assert "被替换的旧章" not in facts and "print(1)" not in facts
     assert "Summary: 营业额 163.42亿元\n  Caveat: 未扣退款" in facts
     assert "- business-analyst (finished only part of its work): 品类维度\n  Not done: 排名未算出" in facts
-    assert facts.endswith("Files saved in this Turn: 简报.html")
+    assert facts.endswith("Files delivered in this Turn: 简报.html")
 
 
 def test_facts_are_bounded_and_say_when_no_file_was_saved() -> None:
@@ -52,7 +52,7 @@ def test_facts_are_bounded_and_say_when_no_file_was_saved() -> None:
     facts = plan_reply_facts(objective="q", sections=[], steps=steps, files=[])
     assert len(facts) <= 12_001
     assert facts.count("- compute (done)") == 12
-    assert "Files saved in this Turn: none" in plan_reply_facts(objective="q", sections=[], steps=[], files=[])
+    assert "Files delivered in this Turn: none" in plan_reply_facts(objective="q", sections=[], steps=[], files=[])
 
 
 class _Router:
@@ -108,5 +108,7 @@ async def test_plan_chat_text_appends_one_pointer_after_the_reply_or_the_complet
         parent_bus=SimpleNamespace(),
         parent_ctx=SimpleNamespace(canvas_store=None, artifact_store=None, language_context=SimpleNamespace(output_language="zh-CN")),
     )
-    text = await _plan_report_chat_text(runtime, SimpleNamespace(turn_id="t_1"), objective="q", final_steps=[], done=3, partial=partial, usage_out=[])
+    text = await _plan_report_chat_text(
+        runtime, SimpleNamespace(turn_id="t_1"), objective="q", final_steps=[], done=3, partial=partial, files=[], usage_out=[]
+    )
     assert text == expected

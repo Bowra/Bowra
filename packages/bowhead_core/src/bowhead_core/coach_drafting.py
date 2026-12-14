@@ -37,6 +37,8 @@ from typing import Any, Literal
 
 from bowhead_core.agent_change_proposal_store import AgentChangeProposalError, validate_proposal_payload
 from bowhead_core.agent_eval_points import COACH_POINT_DRAFTING_RULES
+from bowhead_core.language_directive import language_name_in_english
+from bowhead_core.presentation_locale import resolve_presentation_locale
 from bowhead_core.prompt_injection_defense import sanitize_for_injection
 from bowhead_core.secret_redaction import extract_secrets
 from bowhead_router import LLMRequest, Message
@@ -208,10 +210,22 @@ _CHARTER_USER_SKILL = """你是 Bowhead 的「教练」。本次目标是**用�
  "rationale": "写给用户的三段说明：\n我改了什么（按 finding 逐条一行）\n我没改什么、为什么（改不了的与不该我改的分开说，不确定的写「需要你确认」）\n你还需要做什么"}"""
 
 
-def _charter(target_kind: str) -> str:
+def _charter(target_kind: str, ui_language: str | None = None) -> str:
     if target_kind == "user_skill":
-        return _CHARTER_USER_SKILL
-    return _CHARTER_TEMPLATE % {"label": _CONTENT_LABEL.get(target_kind, "正文")}
+        charter = _CHARTER_USER_SKILL
+        shown = "rationale (including its three section headings)"
+    else:
+        charter = _CHARTER_TEMPLATE % {"label": _CONTENT_LABEL.get(target_kind, "正文")}
+        shown = "rationale and reroute.where / reroute.reason"
+    if ui_language is None:
+        # No reader is known yet (a background draft): the charter stays as it was.
+        return charter
+    # English run audit: the reader sees these explanations as written; the asset text keeps its own language.
+    language = language_name_in_english(resolve_presentation_locale(ui_language))
+    return (
+        f"{charter}\n\nInterface language: {language}. The reader sees {shown} as written; write them in {language}. "
+        "edited_content keeps the asset's own wording and language."
+    )
 
 
 def _serialize_surface(config_surface: dict[str, Any]) -> str:
@@ -280,6 +294,7 @@ async def draft_config_edit(
     timeout_sec: float | None = None,
     evidence_excerpts: list[str] | None = None,
     mounted_assets: list[dict[str, str]] | None = None,
+    ui_language: str | None = None,
 ) -> CoachDraft | None:
     """起草一份配置改动；任何失败路径都返回 None（调用方降级为无预填）。"""
 
@@ -294,6 +309,7 @@ async def draft_config_edit(
         timeout_sec=timeout_sec,
         evidence_excerpts=evidence_excerpts,
         mounted_assets=mounted_assets,
+        ui_language=ui_language,
     )
     return result.draft
 
@@ -310,11 +326,13 @@ async def draft_config_edit_ex(
     timeout_sec: float | None = None,
     evidence_excerpts: list[str] | None = None,
     mounted_assets: list[dict[str, str]] | None = None,
+    ui_language: str | None = None,
 ) -> CoachResult:
     """同 draft_config_edit，但失败带原因（批 3 worker 要分类落库，不能全吞成 None）。
 
     ``evidence_excerpts``：调用方已按贡献者身份求交并脱敏过的来源对话摘录（不可信文本）。
     ``mounted_assets``：``[{kind, ref}]``，改道目标只允许从这里选；模型编的 ref 一律置空。
+    ``ui_language``: the reader's interface language when a request knows it; None keeps the charter unchanged.
     """
 
     surface_text = _clip_surface(config_surface)
@@ -337,7 +355,7 @@ async def draft_config_edit_ex(
     req = LLMRequest(
         model="",
         messages=[Message(role="user", content=user_prompt)],
-        system=_charter(target_kind),
+        system=_charter(target_kind, ui_language),
         temperature=0.2,
         max_output_tokens=8192,
         trace_id=trace_id or "",

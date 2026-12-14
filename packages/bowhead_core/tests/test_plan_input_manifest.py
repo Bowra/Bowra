@@ -214,7 +214,7 @@ def test_gap_caveats_degraded_and_excluded_buckets() -> None:
         input_manifest_json=json.dumps({"expected": ["ps_up2"], "received": [], "degraded_inputs": [], "excluded_inputs": ["ps_up2"]}),
     )
     dead = S("ps_dead", "compute", "superseded")
-    out = _plan_report_gap_caveats([up_fail, up_skip, done_degraded, done_excluded_only, dead])
+    out = _plan_report_gap_caveats([up_fail, up_skip, done_degraded, done_excluded_only, dead], lang="zh-CN")
     joined = "\n".join(out)
     assert "缺少上游「compute」的输入" in joined  # degraded → caveat
     assert "consultant」这步执行时缺少" not in joined  # excluded-only → no caveat.

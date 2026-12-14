@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING, Any, Literal
 
+from bowhead_core.access_control import InactiveGroupError
 from bowhead_core.audit_actions import AuditAction
 from bowhead_core.resource_access import SHAREABLE_KINDS
 from bowhead_core.session_path import session_path
@@ -535,6 +536,8 @@ async def create_share_grant(
             # skill-team-governance: deny named shares of pending/rejected team skills (gate inside add_grant).
             user_store=store,
         )
+    except InactiveGroupError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "group not found in your team") from exc
     except share_service.SkillApprovalRequiredError:
         raise _skill_approval_422(request) from None
     await _audit(

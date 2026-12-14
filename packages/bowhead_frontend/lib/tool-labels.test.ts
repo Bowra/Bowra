@@ -12,6 +12,7 @@ import {
   redactSqlPii,
   STATIC_TOOL_NAMES,
   toolActionLine,
+  toolDescriptionText,
   toolLabel,
   toolResultLine,
 } from "./tool-labels";
@@ -389,5 +390,22 @@ describe("现役工具：展示名不许回落成工具代号", () => {
   it("图标不回落成兜底 ⚙️", () => {
     setLocaleCookie("zh-CN");
     expect(liveTools.filter((t) => toolLabel(t).emoji === "⚙️")).toEqual([]);
+  });
+});
+
+describe("toolDescriptionText", () => {
+  it("words a description the server hid in English", () => {
+    expect(toolDescriptionText({ description: "", description_hidden: true }, "en-US")).toBe(
+      "Description hidden: it contains wording that tries to steer the AI.",
+    );
+  });
+
+  it("words a description the server hid in Chinese", () => {
+    expect(toolDescriptionText({ description: "", description_hidden: true }, "zh-CN")).toBe("描述已隐藏：其中含有试图左右 AI 的措辞。");
+  });
+
+  it("keeps the service's own text, also from older servers without the flag", () => {
+    expect(toolDescriptionText({ description: "Search the docs", description_hidden: false }, "zh-CN")).toBe("Search the docs");
+    expect(toolDescriptionText({ description: "Search the docs" }, "en-US")).toBe("Search the docs");
   });
 });

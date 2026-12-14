@@ -21,8 +21,7 @@ export function OpenSettingsInCanvas({
 }) {
   const session = useOptionalAuthSession();
   const me = session?.me;
-  if (!me?.id || !me.team_id || !me.capabilities?.settings_pages_canvas)
-    return null;
+  if (!me?.id || !me.team_id) return null;
   return (
     <OpenButton
       disabled={disabled}

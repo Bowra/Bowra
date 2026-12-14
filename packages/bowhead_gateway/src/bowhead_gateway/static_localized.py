@@ -15,13 +15,14 @@ from collections.abc import Awaitable, Callable
 from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from bowhead_core.language_context import _normalize_accept_language
+from bowhead_core.session_path import session_path
 from bowhead_core.theme_surface_registry_generated import (
     CANONICAL_THEME_TOKEN_CSS,
 )
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, QueryParams
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
@@ -84,6 +85,20 @@ def _relative_static_directory_path(path: str) -> str:
 def _without_flight_query(query_string: bytes) -> str:
     """Drop the router's cache-busting parameter and keep the page's own query."""
     return "&".join(part for part in query_string.decode("latin-1").split("&") if part and part.split("=", 1)[0] != _NEXT_FLIGHT_QUERY_PARAMETER)
+
+
+def _legacy_report_redirect(query_string: bytes) -> RedirectResponse | None:
+    """Resolve a previously copied report link before the workbench opens New Work."""
+    params = QueryParams(query_string)
+    ids = params.getlist("session")
+    if len(ids) != 1 or params.getlist("report") != ["1"]:
+        return None
+    path = session_path(ids[0])
+    if not _SESSION_DOCUMENT_PATH.fullmatch(path):
+        return None
+    query = urlencode([(key, value) for key, value in params.multi_items() if key != "session"])
+    # A relative Location keeps the browser's prefix even when the proxy stripped it.
+    return RedirectResponse(f".{path}?{query}", status_code=307, headers={"cache-control": "no-store"})
 
 
 def _rewrite_html_for_base_path(
@@ -340,6 +355,10 @@ class RuntimeBasePathStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope: Scope) -> Response:
         internal_path = _browser_internal_path(scope)
         query_string = scope.get("query_string", b"")
+        if internal_path == "/" and query_string and scope.get("method") in {"GET", "HEAD"}:
+            redirect = _legacy_report_redirect(query_string)
+            if redirect is not None:
+                return redirect
         # All conversations hydrate the exported workbench. Keep the requested
         # path for prefix recovery and relative asset links in the HTML.
         session_document = _SESSION_DOCUMENT_PATH.fullmatch(internal_path)

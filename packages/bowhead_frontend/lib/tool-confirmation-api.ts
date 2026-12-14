@@ -51,6 +51,8 @@ export interface TeamToolConfirmation {
   tool_ref: string;
   tool_name: string;
   description: string;
+  /** The filter hid the service's description; `description` is empty. Older servers omit it. */
+  description_hidden?: boolean;
   /** Effective category of the tool; older servers omit it, which reads as unknown. */
   category?: "external_write" | "destructive" | "unknown";
   arguments: Record<string, unknown>;

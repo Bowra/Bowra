@@ -547,6 +547,8 @@
   "submission_store_unavailable": "暂时无法保存发送状态，请稍后重试。",
   "suspended": "当前团队已被暂停，当前操作暂不可用，请联系系统管理员。",
   "tamper": "部署授权验证失败，请联系系统管理员检查许可证与部署配置。",
+  "already_activated": "系统已激活，请使用管理员账号登录。",
+  "invalid_seat_limit": "该许可证的授权用户数必须至少为 1。请向供应商获取更正后的许可证，再重新激活。",
   "target_user_not_found": "当前团队中找不到该成员，请刷新成员列表后重试。",
   "team_membership_required": "你已不在当前团队中，请刷新页面或切换团队后重试。",
   "team_model_runtime_unavailable": "团队模型服务暂时不可用；你的选择已保存，请稍后刷新重试。",

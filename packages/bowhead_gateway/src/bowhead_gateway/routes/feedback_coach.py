@@ -24,6 +24,7 @@ from bowhead_core.user_store import User
 from bowhead_router.usage import usage_context
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from bowhead_gateway.error_handler import _resolve_ui_language
 from bowhead_gateway.feedback_surfaces import (
     SurfaceError,
     allowed_tools_of,
@@ -106,6 +107,7 @@ async def draft_user_skill(
             evidence_excerpts=user_skill_evidence(us),
             mounted_assets=[],
             timeout_sec=USER_SKILL_DRAFT_TIMEOUT_SEC,
+            ui_language=await _resolve_ui_language(request),
         )
     draft = result.draft
     if draft is None:

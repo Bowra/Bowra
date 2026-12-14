@@ -1,4 +1,6 @@
-import { expect, test, type Route } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+import messages from "../edition/shared-messages/zh-CN.json";
 
 const json = (body: unknown, status = 200) => ({
   status,
@@ -6,7 +8,7 @@ const json = (body: unknown, status = 200) => ({
   body: JSON.stringify(body),
 });
 
-async function mockSharedReport(page: import("@playwright/test").Page) {
+async function mockSharedReport(page: Page, member?: { id: string; canRead: () => boolean }) {
   await page.route("**/health", async (route: Route) => {
     await route.fulfill(json({
       feature_flags: {
@@ -16,11 +18,11 @@ async function mockSharedReport(page: import("@playwright/test").Page) {
   });
   await page.route("**/api/v1/auth/me", async (route: Route) => {
     await route.fulfill(json({
-      id: "viewer",
-      email: "viewer@example.com",
+      id: member?.id ?? "viewer",
+      email: `${member?.id ?? "viewer"}@example.com`,
       name: "Viewer",
       tier: "ultra",
-      capabilities: { access_requests: true },
+      capabilities: { access_requests: !member },
       entitlement: { read_only: false },
     }));
   });
@@ -59,6 +61,10 @@ async function mockSharedReport(page: import("@playwright/test").Page) {
   });
   await page.route("**/api/v1/canvas/by-session/s_shared**", async (route: Route) => {
     const url = new URL(route.request().url());
+    if (member && !member.canRead()) {
+      await route.fulfill(json({ detail: { code: "report_unavailable" } }, 403));
+      return;
+    }
     if (url.pathname.endsWith("/artifacts")) {
       await route.fulfill(json({
         items: [{
@@ -177,11 +183,36 @@ async function mockSharedReport(page: import("@playwright/test").Page) {
   });
 }
 
+test("reopening the same report after a transfer renders the current access decision for each member", async ({ page, browser }) => {
+  const incoming = await browser.newPage();
+  const link = "/s/s_shared/?report=1";
+  let reader = "outgoing";
+  const errors: string[] = [];
+  const check = async (viewer: Page, allowed: boolean) => {
+    await viewer.goto(link);
+    const body = viewer.getByText("Dogfood shared report body is visible.");
+    const unavailable = viewer.getByText(messages.share.unavailable_title_no_access, { exact: true });
+    await expect(allowed ? body : unavailable).toBeVisible();
+    await expect(allowed ? unavailable : body).toHaveCount(0);
+  };
+  try {
+    for (const [viewer, id] of [[page, "outgoing"], [incoming, "incoming"]] as const) {
+      viewer.on("pageerror", (error) => errors.push(error.message));
+      await mockSharedReport(viewer, { id, canRead: () => reader === id });
+    }
+    await check(page, true);
+    await check(incoming, false);
+    reader = "incoming";
+    await check(page, false);
+    await check(incoming, true);
+    expect(errors).toEqual([]);
+  } finally {
+    await incoming.close();
+  }
+});
+
 test("shared report opens from URL when session detail is forbidden", async ({ page }) => {
   await mockSharedReport(page);
-  await page.addInitScript(() => {
-    window.localStorage.setItem("bowhead.feature.results_workspace", "1");
-  });
   await page.goto("/s/s_shared/");
   await expect(page.getByRole("heading", { name: "Shared H1 Report", level: 1 })).toBeVisible();
   await expect(page.getByText("Dogfood shared report body is visible.")).toBeVisible();

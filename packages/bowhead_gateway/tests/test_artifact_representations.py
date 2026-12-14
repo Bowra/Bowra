@@ -419,3 +419,17 @@ async def test_details_metadata_preserves_evaluated_export_trust_without_reading
     # Safe enrichment must work even for a client that merges metadata over its
     # evaluated catalog object. Storage 'trusted' is not export verification.
     assert {**listed, **metadata}["trust"] == listed["trust"]
+
+
+async def test_cut_text_preview_carries_truncated_without_the_model_marker(stored):
+    """The Results preview of a long text file reports the cut through ``truncated``; the frontend words it in the
+    interface language, so the text carries no model-facing marker (live on 116: a build.js preview)."""
+    from bowhead_core.attachments_injector import MAX_INLINE_CHARS, TRUNCATION_MARKER
+
+    store, _ = stored
+    content = "const x = 1;\n" * 1000
+    art = await store.put_bytes(content=content.encode(), filename="build.js", mime="text/javascript", source="sandbox", created_by="owner")
+    preview = await build_representation(store, art, "preview")
+    assert preview.mode == "text" and preview.truncated
+    assert TRUNCATION_MARKER.strip() not in preview.text
+    assert preview.text == content[:MAX_INLINE_CHARS].rstrip()

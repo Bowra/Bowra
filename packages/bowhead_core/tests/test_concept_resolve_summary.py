@@ -69,6 +69,12 @@ class TestSummary:
         out = _s(SYNTHETIC_RESULT, "en-US")
         assert "5 candidates" in out and "ambiguous" in out
 
+    def test_english_single_match_is_singular(self) -> None:
+        """2026-12-11 English run: "周大福 1 candidates · resolved"."""
+        payload = {"results": [{"token": "LINE_A", "verdict": "unique", "matches": [{}]}]}
+        assert "LINE_A 1 candidate ·" in _s(payload, "en-US")
+        assert "LINE_A 1 候选" in _s(payload, "zh-CN")
+
     def test_all_tokens_are_summarised_not_just_the_first(self) -> None:
         """旧代码只看 `results[0]`。批量解析是常态（后端合批），只报第一个等于骗人。"""
         payload = {

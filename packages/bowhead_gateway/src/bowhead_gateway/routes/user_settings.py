@@ -8,6 +8,7 @@ DELETE /api/v1/user-settings/{key}     → 删单个 key
 - pptx_template_artifact_id (V2.1)
 - appearance_theme_config (theme config M1)
 - running_view_style (how the chat running view draws its work: list | chips | lanes | timeline)
+- home_landing_page (the page a browser tab opens first: home | feed) and home_landing_intro (dismissed)
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
+from bowhead_core.home_feed.feed import LANDING_INTRO_KEY, LANDING_INTRO_VALUES, LANDING_PAGE_KEY, LANDING_PAGES
 from bowhead_core.language_context import LanguageContext, german_ai_output_enabled
 from bowhead_core.personal_theme_models import RESERVED_USER_SETTING_KEYS
 from bowhead_core.theme_config import (
@@ -67,6 +69,9 @@ _ALLOWED_KEYS = {
     KEY_NOTIFICATION_EMAIL_REMINDERS,
     # How the chat running view draws its work (unset = list).
     KEY_RUNNING_VIEW_STYLE,
+    # The pinned start page (unset = home) and its explanation card (unset = not yet seen).
+    LANDING_PAGE_KEY,
+    LANDING_INTRO_KEY,
 }
 
 
@@ -119,6 +124,10 @@ def _validate_setting_value(key: str, value: str, request: Request | None = None
         raise HTTPException(400, f"invalid {KEY_NOTIFICATION_EMAIL_REMINDERS} (allowed: {sorted(NOTIFICATION_EMAIL_REMINDER_VALUES)})")
     if key == KEY_RUNNING_VIEW_STYLE and value not in RUNNING_VIEW_STYLE_VALUES:
         raise HTTPException(400, f"invalid {KEY_RUNNING_VIEW_STYLE} (allowed: {sorted(RUNNING_VIEW_STYLE_VALUES)})")
+    if key == LANDING_PAGE_KEY and value not in LANDING_PAGES:
+        raise HTTPException(400, f"invalid {LANDING_PAGE_KEY} (allowed: {sorted(LANDING_PAGES)})")
+    if key == LANDING_INTRO_KEY and value not in LANDING_INTRO_VALUES:
+        raise HTTPException(400, f"invalid {LANDING_INTRO_KEY} (allowed: {sorted(LANDING_INTRO_VALUES)})")
     return value
 
 

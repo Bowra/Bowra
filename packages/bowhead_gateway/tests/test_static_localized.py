@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import pathlib
 from typing import TYPE_CHECKING
+from urllib.parse import urljoin
 
 import httpx2
 import pytest
@@ -1021,6 +1022,46 @@ async def test_runtime_static_serves_page_payload_to_the_router(tmp_path: Path) 
     assert browser_open.status_code == 200
     assert browser_open.url.path == "/settings/profile/"
     assert "page" in browser_open.text
+
+
+@pytest.mark.asyncio
+async def test_old_shared_report_links_resolve_under_the_current_browser_entry(tmp_path: Path) -> None:
+    _exported_page(tmp_path, "")
+    app = RuntimeBasePathStaticFiles(directory=tmp_path, html=True)
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://internal:8000") as client:
+        # The proxy strips the public prefix before the request reaches the Gateway.
+        link = "/?session=s_abc&report=1"
+        response = await client.get(link, follow_redirects=True)
+        assert [step.status_code for step in response.history] == [307]
+        redirect = response.history[0]
+        assert redirect.headers["cache-control"] == "no-store"
+        for prefix in ("", "/bowhead", "/team/a/bowhead", "/s"):
+            origin = f"https://browser.example:9443{prefix}"
+            assert urljoin(origin + link, redirect.headers["location"]) == origin + "/s/s_abc/?report=1"
+        assert response.status_code == 200
+        assert '<meta name="bowhead-internal-path" content="/s/s_abc/">' in response.text
+        head = await client.head("/?report=1&session=s_abc&result=art_1&mode=view")
+        assert head.status_code == 307
+        assert head.headers["location"] == "./s/s_abc/?report=1&result=art_1&mode=view"
+
+
+@pytest.mark.asyncio
+async def test_only_unambiguous_root_report_links_redirect(tmp_path: Path) -> None:
+    _exported_page(tmp_path, "")
+    _exported_page(tmp_path, "login")
+    app = RuntimeBasePathStaticFiles(directory=tmp_path, html=True)
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://internal:8000") as client:
+        for path in (
+            "/?session=s_abc",
+            "/?session=s_abc&report=0",
+            "/?session=s_abc&report=1&report=0",
+            "/?session=s_abc&report=1&session=s_other",
+            "/?session=&report=1",
+            "/?session=..%2Flogin&report=1",
+            "/login/?session=s_abc&report=1",
+            "/s/s_other/?session=s_abc&report=1",
+        ):
+            assert (await client.get(path)).status_code == 200, path
 
 
 @pytest.mark.asyncio

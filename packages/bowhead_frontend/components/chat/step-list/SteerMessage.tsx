@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { CharIcon } from "@/components/char-icon";
+import { ExpandableText } from "@/components/ui/expandable-text";
 import { formatMessageTime } from "@/lib/locale";
 
 
@@ -107,17 +108,22 @@ export function SteerMessage({
         {/* 2026-11-08 dogfood F10: an empty time used to render "You · · interjected". */}
         {[who, time, tStep("steer_byline_suffix")].filter(Boolean).join(" · ")}
       </div>
-      <div
+      {/* Line breaks are kept, and an instruction over 16 lines folds to 12, like a sent message. */}
+      <ExpandableText
+        text={text}
+        align="end"
+        // Show less from the middle brings the box top back with the text: border, top padding, the 11 px mono
+        // byline (16 px in JetBrains Mono) with the 4 px under it, and the acknowledgement pill 10 px above the box.
+        scrollMarginTop={showAck ? "2.75rem" : "2.125rem"}
         style={{
+          maxWidth: "100%",
           fontFamily: "var(--f-sans)",
           fontSize: compact ? "0.875rem" : "0.90625rem",
           color: "var(--c-ink)",
           fontWeight: 500,
           lineHeight: 1.5,
         }}
-      >
-        {text}
-      </div>
+      />
     </div>
   );
 }

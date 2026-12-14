@@ -5,8 +5,7 @@
  * Imported by components/public-shell.tsx; usable from both the public layout and the authenticated layout (post-invitation profile page).
  *
  * - Public pages use the released appearance directly; they do not load the styles/ui-refresh*.css interface styles.
- * - All colors come from tokens (the team brand injected by the gateway at first paint, or the product default), never literal values;
- *   the only exception is the four colors of the Feishu logo (a third-party mark).
+ * - UI colors come from tokens (the team brand injected by the gateway at first paint, or the product default).
  * - Everything is solid; no translucent materials.
  * - Four rules match the shared controls (controls decision "Public pages"): a 2px --c-focus ring at offset 2 on
  *   everything focusable except text inputs and menu rows (accent halo and row highlight, as in the app), disabled
@@ -656,34 +655,8 @@ textarea.pub-input {
   animation: none;
 }
 
-/* SSO: secondary buttons + provider icon; Feishu keeps its own four-color logo */
 .pub-sso-mark {
-  width: 16px;
-  height: 16px;
   flex: none;
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.5px;
-  padding: 1.5px;
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 0.5px var(--c-control-line);
-}
-.pub-sso-mark > span {
-  display: block;
-  border-radius: 1.5px;
-}
-.pub-sso-mark > span:nth-child(1) {
-  background: #3370ff;
-}
-.pub-sso-mark > span:nth-child(2) {
-  background: #00d6b9;
-}
-.pub-sso-mark > span:nth-child(3) {
-  background: #34c724;
-}
-.pub-sso-mark > span:nth-child(4) {
-  background: #ff4050;
 }
 .pub-sso {
   display: grid;

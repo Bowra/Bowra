@@ -46,6 +46,8 @@ export interface WireSubStep {
   state: "success" | "failure";
   output_preview?: string | null;
   error_kind?: string | null;
+  /** Step facts (`query_rows`), worded by `step-facts.ts`; absent on events stored before they existed. */
+  facts?: unknown;
 }
 
 /** Backend PlanItem wire shape (events.py:208). Phase 3+ only. */

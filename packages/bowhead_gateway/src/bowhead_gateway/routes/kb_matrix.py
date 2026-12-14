@@ -1345,12 +1345,15 @@ async def draft_column(
         'Schema: {"name": str, "type": "string|number|currency|date|question|select|multi_select|boolean", '
         '"extraction_hint": str, "options": [str] | null}\n\n'
         "规则:\n"
-        "1. name = 问题的简短列名 (≤10 字)\n"
+        "1. name = 问题的简短列名 (中文 ≤10 字，其他语言约 4 个词)\n"
         "2. type: 答案恒为金额→currency, 日期→date, 数量→number, 短文本字段→string, 开放性问题→question;\n"
         "   分类/标签且选项可枚举→select (单选) 或 multi_select (可多个), 是非判断→boolean\n"
         "3. select/multi_select 必须给 options (2-10 个短选项); 其他类型 options=null\n"
         "4. extraction_hint 提示从文档哪里找 (没把握留空)\n"
         "5. 仅输出 JSON, 不解释\n"
+        # English run audit: the column header and choices are shown as written, and they label the user's own question.
+        "The user sees name and options as the column header and its choices, exactly as written; "
+        "write them in the language of the user's question.\n"
     )
     # Batch 2-a §3.5: question is free-form user text, previously interpolated directly into the prompt without protection.
     # Wrap + redact; **do not run lint_user_append**: it raises on a hit and targets the manifest's

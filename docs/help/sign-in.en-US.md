@@ -8,6 +8,8 @@ The sign-in, sign-up, password reset, and invitation pages use the Bowra identit
 2. To use email and password, enter them below "or sign in with email" and choose "Sign in".
 3. The eye button at the end of the password box shows or hides the password.
 
+If your Team allows sign-in through its Feishu bot, use the Team’s HTTPS address. If your account is already linked, you can sign in directly. Otherwise, Bowra links your Feishu account and signs you in when a Feishu directory email matches your verified email in the Team. If you’re joining the Team, start with your invitation link. [Set up Feishu sign-in](messaging-channels.en-US.md#feishu-sign-in)
+
 If the email format is wrong or a field is empty, the message appears under that field. When you see "The email or password is incorrect", your email stays filled in and the password is cleared, so just enter the password again; to protect accounts, the page doesn't say which one was wrong. After too many attempts, wait as the message says and try again.
 
 After signing in, you return to the page you were trying to open.

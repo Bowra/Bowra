@@ -286,26 +286,6 @@
   flex: none;
   margin-inline-start: auto;
 }
-
-/* Role preferences (spec 2b): no numbering, one notice for the block, badge + short status on each card */
-:root:root .am-role-preferences-info {
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  border-radius: var(--r-3);
-  background: var(--c-fill-1);
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  line-height: 1.5;
-}
-:root:root .am-role-preferences-info svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--c-accent);
-}
 :root:root .am-role-preference-heading {
   align-items: center;
   flex-wrap: wrap;
@@ -1094,10 +1074,6 @@
   color: var(--c-ink-3);
   font-size: 0.78125rem;
   line-height: 1.6;
-}
-:root:root :is(.am-capability-contract span, .am-capability-contract code) {
-  padding: 2px 6px;
-  font-size: 0.6875rem;
 }
 :root:root .am-activation-panel {
   border: 0;

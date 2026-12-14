@@ -166,6 +166,23 @@ describe("legacy Canvas export honesty", () => {
     });
   });
 
+  it.each([
+    ["en-US", "The export stopped before it finished. Export again."],
+    ["zh-CN", "导出在完成前中断了。请重新导出。"],
+  ] as const)("words a failed job's code in the interface language (%s)", async (locale, message) => {
+    apiMocks.listExportJobs.mockResolvedValue([
+      exportJob({ status: "failed", url: null, artifactId: null, error: null, errorCode: "worker_lost" }),
+    ]);
+    const view = renderIntl(
+      <ExportsDrawer canvasId="cv_1" open onClose={() => {}} />,
+      { locale },
+    );
+
+    await waitFor(() => {
+      expect(view.getByTestId("exports-drawer").textContent).toContain(message);
+    });
+  });
+
   it("closes the export history drawer on Escape", async () => {
     apiMocks.listExportJobs.mockResolvedValue([]);
     const onClose = vi.fn();

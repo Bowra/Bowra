@@ -3,8 +3,8 @@
 /**
  * SegmentedControl (component unification P1 step 6, docs/design/组件统一-技术设计.md).
  *
- * `role="radiogroup"` + `role="radio"` (`aria-checked`). Handles behavior/aria only; supplies no visuals for legacy appearance:
- * callers pass classes, inline styles and children unchanged.
+ * `role="radiogroup"` + `role="radio"` (`aria-checked`). Handles behavior and aria; with `appearance="none"` it supplies no
+ * visuals: callers pass classes, inline styles and children unchanged.
  * Appearance batch two: `appearance="segmented"` (SegmentedControl default) adds `ui-segmented` to the group;
  * `"cards"` (RadioGroup default) adds `ui-radio-cards`; styles/ui-refresh.css unifies them to the specification.
  * Callers supplying all visuals and opting out of unification pass `"none"`.

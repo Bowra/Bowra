@@ -629,7 +629,23 @@ async def test_preflight_no_clar_store_still_blocks_honestly(db_path: str) -> No
     assert res is not None and res.status == TurnStatus.CLARIFICATION_PENDING
     bus = runtime.parent_bus
     assert bus.find_all("clarification_required") == []
-    assert "计划卡" in res.final_answer
+    # No language context: the answer language defaults to English (language policy).
+    assert "retry from the plan card" in res.final_answer
+
+
+@pytest.mark.asyncio
+async def test_preflight_text_follows_the_answer_language(db_path: str) -> None:
+    from bowhead_core.agents.lead_orchestrator import _plan_context_preflight
+    from bowhead_core.language_context import LanguageContext
+
+    store = PlanStore(db_path)
+    await store.initialize()
+    plan, _ = await _setup(store, [("business-analyst", [], False), ("canvas-writer", [0], False)])
+    ctx = _unbound_ctx(clar_store=None)
+    ctx.language_context = LanguageContext(ui_language="zh-CN", output_language="zh-CN")
+    res = await _plan_context_preflight(_preflight_sctx(), _preflight_runtime(ctx), plan_store=store, plan_id=plan.id)
+    assert res is not None
+    assert res.final_answer == "执行前需要先选择北极九章工作区（1 步依赖 BI 数据）。请在对话里选择工作区后，回到计划卡点重试。"
 
 
 @pytest.mark.asyncio

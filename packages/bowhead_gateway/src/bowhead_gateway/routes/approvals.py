@@ -283,7 +283,9 @@ def _to_dto(
         userId=a.user_id,
         toolName=a.tool_name,
         arguments=a.arguments or {},
-        reason=a.reason,
+        reason=a.reason or None,
+        # The gate stores no reason when the call gave none; earlier rows keep their stored sentence.
+        reasonCode=None if a.reason else "write_needs_admin_approval",
         riskLevel=a.risk_level,
         status=a.status,
         decidedBy=a.decided_by,

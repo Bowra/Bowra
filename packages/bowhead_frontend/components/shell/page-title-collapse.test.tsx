@@ -26,9 +26,6 @@ vi.mock("@/lib/use-app-router", () => ({
   appNavigationAllowed: () => true,
   navigateAppDocument: vi.fn(),
 }));
-vi.mock("@/lib/use-session-archive-capability", () => ({
-  useSessionArchiveCapability: () => true,
-}));
 
 type Rect = Pick<DOMRect, "top" | "bottom" | "width" | "height">;
 

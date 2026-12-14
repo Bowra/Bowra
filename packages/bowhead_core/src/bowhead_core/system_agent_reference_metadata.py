@@ -95,6 +95,7 @@ class SystemAgentReferenceMetadataIndex:
 def _build_scope(
     runner: SubagentRunner, team_id: str, workspace_id: str, overrides: dict[str, dict], modes: tuple[bool, bool]
 ) -> tuple[tuple[SystemAgentReferenceMetadata, ...], frozenset[tuple[str, str, str]]]:
+    from bowhead_core.agents.prompts.peer_block import description_for_display
     from bowhead_core.subagent import _system_profile_snapshot
 
     runtime = copy.copy(runner)
@@ -131,6 +132,9 @@ def _build_scope(
             label_overridden = bool(override and override.display_name and override.display_name.strip())
             label = profile.display_name if label_overridden else listing["display_name"]
             summary, _ = effective_description(listing["summary"], override)
+            if description_for_display(summary)[1]:
+                # A legacy override the Lead filter hid keeps the listing's own summary.
+                summary = listing["summary"]
             summary_overridden = summary != listing["summary"]
             if scan_agent_listing(name=name, display_name=label, description=summary).blocked:
                 label, summary, label_overridden, summary_overridden = listing["display_name"], listing["summary"], False, False

@@ -356,6 +356,79 @@ describe("useStickToBottom — after the Turn ends (2026-11-08 dogfood F8)", () 
     expect(scroll.atBottom()).toBe(true);
   });
 
+  /**
+   * A folded message at `regionY()` and its "Show all" toggle after it, at `toggleY()` (both content offsets).
+   * `scrollMargin` is the region's `scroll-margin-top`, the room a byline above the text takes.
+   */
+  function addFoldedText(
+    scroll: ReturnType<typeof makeScrollEl>,
+    content: HTMLElement,
+    regionY: () => number,
+    toggleY: () => number,
+    expanded: boolean,
+    scrollMargin?: string,
+  ) {
+    const region = document.createElement("div");
+    region.id = "folded-text-1";
+    if (scrollMargin) region.style.scrollMarginTop = scrollMargin;
+    region.getBoundingClientRect = () => ({ top: regionY() - scroll.scrollTop } as DOMRect);
+    const toggle = document.createElement("button");
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.setAttribute("aria-controls", region.id);
+    toggle.getBoundingClientRect = () => ({ top: toggleY() - scroll.scrollTop } as DOMRect);
+    content.append(region, toggle);
+    return {
+      regionTop: () => regionY() - scroll.scrollTop,
+      toggle() {
+        act(() => {
+          toggle.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          toggle.setAttribute("aria-expanded", toggle.getAttribute("aria-expanded") === "true" ? "false" : "true");
+        });
+      },
+    };
+  }
+
+  it("★ Show all under a folded message keeps the message where it was: reading continues below", () => {
+    // Mutation: anchor the toggle instead of the region above it → the view jumps 400 px to the message end.
+    const { hook, scroll, content } = mount(true);
+    scroll.setScrollTop(600); // Following at the bottom while the Turn runs.
+    let toggleY = 900;
+    const folded = addFoldedText(scroll, content, () => 650, () => toggleY, false);
+    folded.toggle();
+    act(() => {
+      toggleY += 400; // The toggle moves below the opened text …
+      scroll.grow(400);
+      roCallbacks.forEach((cb) => cb());
+    });
+    expect(folded.regionTop()).toBe(50);
+    expect(scroll.scrollTop).toBe(600);
+    expect(hook.result.current.following).toBe(false);
+  });
+
+  it("Show less with the message top above the view brings the folded message back to the top edge", () => {
+    // Mutation: keep the region's raw offset on close → it stays 700 px above the view, out of sight.
+    const { scroll, content } = mount(false);
+    scroll.grow(1000);
+    scroll.setScrollTop(900); // Reading the middle of an expanded message that starts at 200.
+    const folded = addFoldedText(scroll, content, () => 200, () => 1280, true);
+    expect(folded.regionTop()).toBe(-700);
+    folded.toggle();
+    growAndSettle(scroll, -1000);
+    expect(folded.regionTop()).toBe(0);
+  });
+
+  it("Show less leaves the message's scroll margin free above it, so the byline over the text shows too", () => {
+    // Mutation: bring the region itself to the top edge (`Math.max(0, offset)`) → the byline stays above the view.
+    const { scroll, content } = mount(false);
+    scroll.grow(1000);
+    scroll.setScrollTop(900);
+    const folded = addFoldedText(scroll, content, () => 200, () => 1280, true, "28px");
+    folded.toggle();
+    growAndSettle(scroll, -1000);
+    expect(folded.regionTop()).toBe(28);
+    expect(scroll.scrollTop).toBe(172);
+  });
+
   it("an upward scroll by other means (scrollbar drag, focus move) releases following", () => {
     // Mutation: restore `onScroll` to only re-attach → following stays true and the next growth yanks the reader.
     const { hook, scroll } = mount(true);

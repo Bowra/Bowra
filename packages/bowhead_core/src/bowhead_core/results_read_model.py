@@ -156,6 +156,8 @@ class ProjectedResult:
     lineage: tuple[int, int] | None = None
     # (ordinal, count) among files listed under the same title in the same group, when there is more than one.
     duplicate: tuple[int, int] | None = None
+    # A report with no heading or title carries a placeholder title; pages word it in the interface language.
+    title_is_default: bool = False
 
 
 def normalize_results_query(value: str | None) -> str:
@@ -325,9 +327,12 @@ def derive_artifact_viewer_profile(mime: str | None, filename: str = "") -> Resu
 def _aliases_for_artifact(
     artifact: ArtifactLike,
     relation_roles: Sequence[ResultRelationRole] = (),
+    delivered: bool | None = None,
 ) -> tuple[str, ...]:
     source_role = artifact_source_role(artifact)
-    roles = ("main_deliverable",) if artifact_groups(artifact)[0] == "deliverables" else ()
+    if delivered is None:
+        delivered = artifact_groups(artifact)[0] == "deliverables"
+    roles = ("main_deliverable",) if delivered else ()
     aliases = [*RESULT_SEARCH_ALIASES_V1["type:artifact"]]
     aliases.extend(RESULT_SEARCH_ALIASES_V1[f"source:{source_role}"])
     for role in (*roles, *relation_roles):
@@ -360,11 +365,12 @@ def artifact_search_rank(
     query: str,
     *,
     relation_roles: Sequence[ResultRelationRole] = (),
+    delivered: bool | None = None,
 ) -> int | None:
     return title_search_rank(
         artifact.filename,
         query,
-        aliases=_aliases_for_artifact(artifact, relation_roles),
+        aliases=_aliases_for_artifact(artifact, relation_roles, delivered),
     )
 
 
@@ -435,8 +441,12 @@ def project_artifact_result(
     writable: bool = True,
     report_only: bool = False,
     relation_roles: tuple[ResultRelationRole, ...] = (),
+    delivered: bool | None = None,
 ) -> ProjectedResult:
     primary, secondary = artifact_groups(artifact)
+    if delivered is not None:
+        primary = "deliverables" if delivered else "evidence"
+        secondary = None if delivered else ("input" if secondary == "input" else "data")
     profile = derive_artifact_viewer_profile(artifact.mime, artifact.filename)
     source_role = artifact_source_role(artifact)
     main_deliverable = primary == "deliverables"
@@ -494,6 +504,7 @@ def project_report_result(
     query: str,
     history_available: bool = True,
     export_available: bool = True,
+    title_is_default: bool = False,
 ) -> ProjectedResult | None:
     rank = title_search_rank(title, query, aliases=RESULT_SEARCH_ALIASES_V1["type:report"])
     if rank is None:
@@ -521,6 +532,7 @@ def project_report_result(
         output_role="main_deliverable",
         occurred_at=occurred_at,
         sort_tuple=(rank, 0, 0, 0, 0, occurred_at, f"report:{canvas_id}"),
+        title_is_default=title_is_default,
     )
 
 

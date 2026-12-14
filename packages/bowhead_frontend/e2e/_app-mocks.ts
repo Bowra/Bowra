@@ -13,6 +13,7 @@ type MockAuthedAppOptions = {
   subagentCreator?: boolean;
   kbHealthObservation?: boolean;
   kbUseGuard?: boolean;
+  myResults?: boolean;
   fileLibrary?: boolean;
 };
 
@@ -169,6 +170,7 @@ export async function mockAuthedApp(page: Page, options: MockAuthedAppOptions = 
       team_role: subagentManagement ? "owner" : undefined,
       is_team_admin: subagentManagement,
       capabilities: planning || submissionProtocol || subagentManagement || options.agentReleaseBar || options.kbHealthObservation || options.fileLibrary || options.subagentCreator ? {
+        my_results: options.myResults ?? false,
         file_library: options.fileLibrary ?? false,
         ...(submissionProtocol ? {
           composer: {
@@ -304,30 +306,15 @@ export async function mockAuthedApp(page: Page, options: MockAuthedAppOptions = 
 }
 
 /**
- * Turn on the Results workspace the way a deployment does: `/health` reports
- * `feature_flags.results_workspace` and the capabilities endpoint is absent
- * (the older backend shape), so negotiation falls back to the health flag.
- * The `bowhead.feature.results_workspace` localStorage override is read only
- * by development builds, so on its own it cannot enable the workspace in the
- * production build that the e2e gate runs against.
+ * Answer the Results capabilities the way a gateway without a Results cursor key does: the Workspace without
+ * the complete list, scale navigation or interactive HTML.
  */
 export async function enableResultsWorkspace(page: Page) {
-  await page.route("**/health", async (route) => {
-    const response = await route.fetch().catch(() => null);
-    const body: Record<string, unknown> = response?.ok()
-      ? await response.json().catch(() => ({}))
-      : {};
-    const flags = body.feature_flags && typeof body.feature_flags === "object"
-      ? body.feature_flags as Record<string, unknown>
-      : {};
-    await route.fulfill({
+  await page.route("**/api/v1/results/capabilities", (route) =>
+    route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ ...body, feature_flags: { ...flags, results_workspace: true } }),
-    });
-  });
-  await page.route("**/api/v1/results/capabilities", (route) =>
-    route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "not found" }) }),
+      body: JSON.stringify({ dto_version: 1, workspace: true, complete_list: false, scale_nav: false, max_page_size: 50 }),
+    }),
   );
-  await page.addInitScript(() => window.localStorage.setItem("bowhead.feature.results_workspace", "1"));
 }

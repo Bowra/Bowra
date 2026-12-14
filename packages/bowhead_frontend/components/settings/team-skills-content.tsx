@@ -712,7 +712,7 @@ export function TeamSkillsContent() {
           }}
           meId={me?.id ?? null}
           workflowCreatorEnabled={Boolean(me?.capabilities?.workflow_creator)}
-          coachEnabled={Boolean(me?.capabilities?.feedback_loop)}
+          coachEnabled
           onClose={closeDrawer}
           onTeamStateChanged={() => void refresh()}
           onNavigateAway={(href) => router.push(href)}

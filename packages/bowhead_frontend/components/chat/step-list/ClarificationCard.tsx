@@ -53,6 +53,7 @@ export function ClarificationAnsweredSummary({
   onRefresh,
 }: ClarificationAnsweredSummaryProps) {
   const t = useTranslations("clarification");
+  const tCommon = useTranslations("common");
   const bold = (chunks: ReactNode) => <b>{chunks}</b>;
   // The answered row replaces the card that had focus: take focus so keyboard and screen reader users are not
   // dropped to the page start. Only when focus was lost (never steal it from the composer or elsewhere).
@@ -81,7 +82,7 @@ export function ClarificationAnsweredSummary({
       </div>
     );
   }
-  const answered = skipped || values.length === 0 ? null : values.join("；");
+  const answered = skipped || values.length === 0 ? null : values.join(tCommon("clause_separator"));
   return (
     <div className="ui-card-stack ui-card-turn-slot" ref={slotRef} tabIndex={-1}>
       {resumeFailed ? (

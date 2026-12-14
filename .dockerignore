@@ -15,3 +15,5 @@
 **/playwright-report
 **/*.tsbuildinfo
 .DS_Store
+
+!packages/bowhead_core/tests/fixtures/interactive-answer.json

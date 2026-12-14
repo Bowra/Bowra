@@ -252,10 +252,10 @@ function ApprovalCard({
         </div>
       </div>
 
-      {a.reason ? (
+      {a.reason || a.reasonCode ? (
         <>
           <div className="ap-section-label">{t("reason")}</div>
-          <p className="legacy-approval-reason">{a.reason}</p>
+          <p className="legacy-approval-reason">{a.reason || t("reason_write_needs_admin_approval")}</p>
         </>
       ) : null}
 

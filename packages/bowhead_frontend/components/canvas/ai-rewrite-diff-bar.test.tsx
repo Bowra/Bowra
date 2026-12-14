@@ -4,6 +4,8 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { renderIntl } from "@/__tests__/intl-render";
 import { HttpStatusError } from "@/lib/api-client";
+import { Editor } from "@tiptap/core";
+import StarterKit from "@/lib/canvas-pm-adapter/starter-kit";
 import { AIRewriteDiffBar } from "./ai-rewrite-diff-bar";
 import type { useAIRewrite } from "@/lib/use-ai-rewrite";
 
@@ -48,6 +50,7 @@ describe("AIRewriteDiffBar", () => {
       accept: vi.fn(),
       reject: vi.fn(),
       clearError,
+      returnFocus: vi.fn(),
     } as unknown as RewriteHandle;
 
     renderIntl(<AIRewriteDiffBar rewrite={rewrite} editor={null} />);
@@ -77,6 +80,76 @@ describe("AIRewriteDiffBar", () => {
       fireEvent.click(screen.getByRole("button", { name: "重试" }));
       expect(retry).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("AIRewriteDiffBar: Esc, focus and placement", () => {
+  function handle(state: Partial<RewriteHandle["state"]>) {
+    return {
+      state: { active: false, preset: "concise", reviewing: false, newText: "", unverified: false, error: null, ...state },
+      start: vi.fn(), cancel: vi.fn(), accept: vi.fn(), reject: vi.fn(), clearError: vi.fn(), retry: vi.fn(), returnFocus: vi.fn(),
+    } as unknown as RewriteHandle;
+  }
+
+  it.each([
+    ["stops a running rewrite", { active: true }, "cancel"],
+    ["reverts a result awaiting review", { reviewing: true, newText: "changed" }, "reject"],
+    ["closes an error", { error: "unavailable" }, "clearError"],
+  ] as const)("Esc %s and returns focus to the editor", (_label, state, action) => {
+    const rewrite = handle(state);
+    renderIntl(<AIRewriteDiffBar rewrite={rewrite} editor={null} />);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(rewrite[action]).toHaveBeenCalledTimes(1);
+    expect(rewrite.returnFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves Esc to an input method composition and to other inputs", () => {
+    const rewrite = handle({ reviewing: true, newText: "changed" });
+    renderIntl(<AIRewriteDiffBar rewrite={rewrite} editor={null} />);
+    fireEvent.keyDown(document.body, { key: "Escape", isComposing: true });
+    fireEvent.keyDown(document.body, { key: "Escape", keyCode: 229 });
+    const composer = document.body.appendChild(document.createElement("textarea"));
+    fireEvent.keyDown(composer, { key: "Escape" });
+    composer.remove();
+    expect(rewrite.reject).not.toHaveBeenCalled();
+  });
+
+  it("reverts on Esc typed in the editor, which ProseMirror marks as handled", () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const editor = new Editor({ element: host, extensions: [StarterKit], content: "<p>Alpha omega</p>" });
+    const rewrite = handle({ reviewing: true, newText: "changed" });
+    renderIntl(<AIRewriteDiffBar rewrite={rewrite} editor={editor} />);
+    fireEvent.keyDown(editor.view.dom, { key: "Escape", keyCode: 27 });
+    expect(rewrite.reject).toHaveBeenCalledTimes(1);
+    expect(rewrite.returnFocus).toHaveBeenCalledTimes(1);
+    // Outside the editor, an Esc another surface already handled stays with that surface.
+    const claim = (event: KeyboardEvent) => event.preventDefault();
+    document.addEventListener("keydown", claim, true);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    document.removeEventListener("keydown", claim, true);
+    expect(rewrite.reject).toHaveBeenCalledTimes(1);
+    editor.destroy();
+    host.remove();
+  });
+
+  it("returns focus to the editor after Accept and Revert", () => {
+    const rewrite = handle({ reviewing: true, newText: "changed" });
+    renderIntl(<AIRewriteDiffBar rewrite={rewrite} editor={null} />, { locale: "en-US" });
+    fireEvent.click(screen.getByRole("button", { name: /Accept/ }));
+    expect(rewrite.accept).toHaveBeenCalledTimes(1);
+    expect(rewrite.returnFocus).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: /Undo rewrite/ }));
+    expect(rewrite.reject).toHaveBeenCalledTimes(1);
+    expect(rewrite.returnFocus).toHaveBeenCalledTimes(2);
+  });
+
+  it("docks at the bottom instead of covering the middle of the report", () => {
+    renderIntl(<AIRewriteDiffBar rewrite={handle({ reviewing: true, newText: "changed" })} editor={null} />);
+    const wrapper = (document.querySelector(".rc-result-bar") as HTMLElement).parentElement as HTMLElement;
+    expect(wrapper.style.position).toBe("fixed");
+    expect(wrapper.style.bottom).toBe("12px");
+    expect(wrapper.style.top).toBe("");
+    expect(wrapper.style.transform).toBe("translateX(-50%)");
   });
 });
 

@@ -28,11 +28,11 @@ A revision adds to the report's Sources only data it newly fetched. Changing a c
 
 Choose **Edit this report** to edit text directly. Select a passage or open a prose block’s AI action, then choose a rewrite option or enter an instruction such as “Expand the explanation using only these facts.” On a phone, open the prose block’s **More** menu and choose **Edit with AI**. The input shows the chapter title and a short target excerpt; check it before sending. Pure text blocks can be rewritten whole. If the block contains charts, tables or code, choose one of the eligible prose paragraphs; a single eligible paragraph is selected automatically. Only that passage changes. If the target changes or validation fails, your instruction stays available. Selections are limited to 12,000 characters and instructions to 1,000. This action does not recalculate chart data.
 
-The highlighted candidate is a preview. Choose **Accept** to replace the original, or **Revert** to keep it. **Stop** cancels generation. Accept or revert before finishing editing, exporting, or leaving the report. One Undo restores the accepted passage. If the selected text changes while rewriting, select it again instead of applying the old candidate.
+The highlighted candidate is a preview. Choose **Accept** to replace the original, or **Undo rewrite** (or press Esc) to keep it. **Stop** (or Esc) cancels generation. These buttons sit at the bottom of the report area, so they do not cover the text. Accept or revert before finishing editing, exporting, or leaving the report. One Undo restores the accepted passage. If the selected text changes while rewriting, select it again instead of applying the old candidate.
 
 Select text within one prose block, excluding charts, tables, and code. Interrupted or empty responses preserve your original; retry or close the message and continue editing.
 
-Expansion explains the selected text; it does not fetch new facts or recalculate chart data. If numbers, dates or source references change, a notice asks you to compare the candidate with the original before accepting. Formatting changes can also trigger this notice; its absence does not prove the content is correct. Accepted line breaks remain visible after saving and reopening. To change a chart's data or analysis, ask in Chat or use the chart's **Ask about this chart** action when available.
+The toolbar's **Shorten** and **Formal** only change the wording; they do not remove content. An instruction you write can ask for cuts, such as “Remove the second sentence” or “Cut this to half,” and AI removes that content, but it never adds or changes facts, numbers or source references. Removed numbers or references also trigger the review notice; before accepting, check that only what you meant to remove is gone. Expansion explains the selected text; it does not fetch new facts or recalculate chart data. If numbers, dates or source references change, a notice asks you to compare the candidate with the original before accepting. Formatting changes can also trigger this notice; its absence does not prove the content is correct. Accepted line breaks remain visible after saving and reopening. To change a chart's data or analysis, ask in Chat or use the chart's **Ask about this chart** action when available.
 
 If the report changed while you were editing, saving may show a conflict. **Reload** discards the conflicting local edit and loads the latest saved report. Choose **Keep mine** only if you intend to replace the saved content in the conflicting section with your edit.
 
@@ -44,7 +44,7 @@ When a new chart replaces an old one, or you ask to remove a chart, the old char
 
 - If an AI rewrite reaches the model output limit, the incomplete rewrite is removed and your original passage is kept. Select a shorter passage and try again.
 
-- Hover, pinned details and ordinary Tables show readable unabridged values: money uses up to two decimal places, other decimals up to four, and declared percentages up to two. Unnecessary trailing zeroes are removed, except that every value in a Table column uses the same number of decimals (the most that column needs), so decimal points line up: 3,900,108.30 above 3,315,029.44. Small nonzero values remain visible; an explicitly requested integer display rounds to integers. Known monetary scales are converted to the base unit: 0.0009 hundred-million yuan reads as 90,000 yuan, with the Table unit stated in its header. Source downloads retain the supplied data. If an integer is too large to plot exactly, use Table to retain its exact digits.
+- Hover, pinned details and ordinary Tables show readable unabridged values: money uses up to two decimal places, other decimals up to four, and declared percentages up to two. Unnecessary trailing zeroes are removed, except that every value in a Table column uses the same number of decimals (the most that column needs), so decimal points line up: 3,900,108.30 above 3,315,029.44. Hover uses its column's decimals too. Small nonzero values remain visible; an explicitly requested integer display rounds to integers. Pinned details and Tables convert known monetary scales to the base unit: 0.0009 hundred-million yuan reads as 90,000 yuan, with the Table unit stated in its header. Hover keeps the unit the data was given in (0.0009 hundred-million yuan); in such a unit it rounds to two decimals, keeping up to four for a value under 1. Source downloads retain the supplied data. If an integer is too large to plot exactly, use Table to retain its exact digits.
 - You can request an explicit number of decimal places (up to 12), with fixed trailing zeroes or a maximum precision. This changes how available numbers are read; it does not recompute the analysis or recover digits rounded by the source. A missing percent shape or currency remains unspecified rather than being guessed from a column name. Cards use readable magnitudes; axes preserve the differences in their plotted ranges. Saved views keep known precision and currency through normal settings edits and reload.
 
 - Reported events and partial-period qualifications appear only when the source explicitly supplies their dates and applicable measure. Open the remark to check its original values and cited source. Missing rows alone do not imply incomplete reporting.
@@ -88,6 +88,8 @@ Community document Skills create new basic files. They do not provide the privat
 
 ## Share a report and its files
 
+You can keep using a report link shared before a change of role. Open it again to check your current access. If the report was shared with a group, the next person in the role can use the same link once they join the group. Someone who leaves the group can still read the report if they have separate access.
+
 Open **Share** from the report library or report toolbar to inspect the audience, share with permitted recipients or revoke access. Recipients must sign in and have access within your Team; copying a link alone does not give them permission. Direct file sharing does not yet have an interface.
 
 If sharing is disabled for your deployment, you can still inspect or revoke shares you are allowed to manage, but cannot add recipients or expand the audience. Existing shares are suspended and may resume if the deployment administrator enables sharing again. If availability cannot be verified, reopen the dialog to retry; existing shares remain manageable.
@@ -97,6 +99,12 @@ A report may reference a file shared with its author by someone else. Report rec
 While preparing a document draft, the assistant may calculate or check the complete data you supplied before making the edits. A calculation result is not a ready draft. Review the generated document, its figures and its sources before confirming publication.
 
 ## Find and manage reports
+
+If your sidebar shows **My Results**, select **Reports** to browse reports in the current Space. Search the title, body or source conversation. Use **Filters** to search all Spaces, find archived reports or include empty ones. Reports others shared with you appear under **Shared with me**.
+
+Select a title to read it. On a keyboard, press Enter to move to the reader, then Escape to return to the list. To revise your report, choose **Edit in conversation**. On a phone, look under **More**. Marking a report reviewed keeps it open even when the list reorders. **Export** creates a new file. For an existing delivery, switch to **Delivered files**. On a phone, choose **Back to list** to return to the search. Before deleting a report, check whether the confirmation includes the conversation.
+
+If your sidebar still shows **My Reports**, follow these steps.
 
 Open **My Reports** from the sidebar. Search, filter by Space, or change the sort. Turn on the empty-report filter if you are looking for a report without generated content. Use **Shared with me** to find reports others gave you access to.
 

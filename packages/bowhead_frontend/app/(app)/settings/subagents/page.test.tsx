@@ -57,7 +57,7 @@ describe("legacy subagent settings redirect", () => {
   it("never falls back to the former built-in Agents page (IA P3 decision 5)", async () => {
     useAuthSession.mockReturnValue({
       status: "authenticated",
-      me: { team_role: "owner", is_team_admin: true, capabilities: { subagent_management_v2: false, subagent_creator: true } },
+      me: { team_role: "owner", is_team_admin: true, capabilities: { subagent_management_v2: false } },
     });
 
     render(<LegacyRedirect />);

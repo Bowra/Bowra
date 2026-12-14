@@ -20,7 +20,6 @@ const canvasState = {
 };
 let desktop = true;
 const resultsCapabilities = {
-  workspace: true,
   completeList: false,
   scaleNav: false,
   resolved: true,

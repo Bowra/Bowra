@@ -193,7 +193,7 @@ export function AgentManagement() {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const listDate = useListDate();
   const canDirectUse = useOptionalAuthSession()?.me?.capabilities?.composer?.agent_start_use === true;
-  const canResumeDrafts = useOptionalAuthSession()?.me?.capabilities?.subagent_authoring?.authoring === true;
+  const canResumeDrafts = Boolean(useOptionalAuthSession()?.me);
   const canResumeManualDrafts = useOptionalAuthSession()?.me?.capabilities?.subagent_authoring?.unified_draft === true;
   const teamId = useOptionalAuthSession()?.me?.team_id ?? "";
   const sessionMe = useOptionalAuthSession()?.me;
@@ -213,8 +213,8 @@ export function AgentManagement() {
   const builtinAccess = canManageBuiltinAgents(sessionMe);
   const [items, setItems] = useState<AgentManagementItem[]>([]);
   // The list answers views.team with the same Team-admin check /me reports as is_team_admin, and actions.create
-  // with the authoring capability /me reports as subagent_creator. Start from them so the Team tabs and Create
-  // Agent are there on first paint; every list answer replaces both.
+  // for any signed-in caller. Start from the session so the Team tabs and Create Agent are there on first paint;
+  // every list answer replaces both.
   const [visibleViews, setVisibleViews] = useState<Record<AgentManagementView, boolean>>(() => ({
     hired: true, created: true, shared: true, archived: true, team: sessionMe?.is_team_admin === true,
   }));
@@ -227,7 +227,7 @@ export function AgentManagement() {
   const [bulkProgress, setBulkProgress] = useState<{ kind: BulkKind; done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>(null);
-  const [canCreate, setCanCreate] = useState(() => sessionMe?.capabilities?.subagent_creator === true);
+  const [canCreate, setCanCreate] = useState(() => Boolean(sessionMe));
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [statusMessage, setStatusMessage] = useState("");

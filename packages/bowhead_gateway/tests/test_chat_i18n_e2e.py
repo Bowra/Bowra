@@ -257,12 +257,12 @@ async def test_i18n_directive_in_lead_prompt_when_enabled(gateway_i18n_enabled) 
 
     # ─── Key assertions: directive actually injected ───────────
     # 1. Output-language segment (user profile=en-US).
-    assert "## 输出语言与术语规范" in system, f"missing 输出语言 section: {system[-2000:]}"
+    assert "## Output language and terminology" in system, f"missing output-language section: {system[-2000:]}"
     assert "output_language=en-US" in system, "directive missing output_language=en-US"
     # 2. Data language from workspace_settings.
     assert "data_language=zh-CN" in system, "directive missing data_language=zh-CN"
     # 3. Preserve proper nouns in original language.
-    assert "保留原文不翻译" in system
+    assert "as written, untranslated" in system
     # 4. First day of week (monday).
     assert "monday" in system
     # 5. Glossary subset injection (Lead should see at least canvas / agent / dreaming).
@@ -271,7 +271,7 @@ async def test_i18n_directive_in_lead_prompt_when_enabled(gateway_i18n_enabled) 
     # 6. Tool-call constraints: compute-agent-optimize batch 1-R6 **excludes Lead** (same as production lead.yaml;
     # no bi_ask_question/bi_fetch_rows; previously this segment appeared only in this conftest's stub Lead).
     # Peers with bi_query get it; see test_language_directive.TestToolConstraint.
-    assert "Tool 调用约束" not in system
+    assert "## Tool-call rules" not in system
     assert "search_dimension_value" not in system  # Phantom tool retired.
 
 
@@ -330,7 +330,7 @@ async def test_kill_switch_disables_language_directive(
         await _wait_for_done(client, body["stream_url"], timeout=20.0)
 
     system = _visible(adapter.captured[0])
-    assert "## 输出语言与术语规范" not in system, "kill switch should suppress directive"
+    assert "## Output language and terminology" not in system, "kill switch should suppress directive"
 
 
 # ─────────────────────────────────────────────────────────────

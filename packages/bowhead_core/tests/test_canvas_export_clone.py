@@ -220,7 +220,8 @@ async def test_run_clone_render_missing_template_fails(tmp_path: Path) -> None:
         template_artifact_id="art_missing",
     )
     assert job.status == "failed"
-    assert job.error == "template artifact missing_or_forbidden"
+    # English run audit follow-up: the page words the code; raw text stays in the log.
+    assert job.error is None and job.error_code == "template_unavailable"
 
 
 @pytest.mark.asyncio
@@ -237,7 +238,7 @@ async def test_run_clone_render_no_template_id_fails(tmp_path: Path) -> None:
         template_artifact_id=None,
     )
     assert job.status == "failed"
-    assert "template_artifact_id" in (job.error or "")
+    assert job.error is None and job.error_code == "invalid_options"
 
 
 @pytest.mark.asyncio
@@ -342,7 +343,8 @@ async def test_standard_template_denial_is_terminal(
     )
 
     assert job.status == "failed"
-    assert job.error == "template artifact missing_or_forbidden"
+    # English run audit follow-up: the page words the code; raw text stays in the log.
+    assert job.error is None and job.error_code == "template_unavailable"
     assert runtime.called is False
     assert art_store.get_calls == [
         {

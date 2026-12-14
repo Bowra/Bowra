@@ -28,7 +28,9 @@ from urllib.parse import quote
 
 import jwt
 from bowhead_core.file_library import enabled as file_library_enabled
+from bowhead_core.file_library import results_library_enabled
 from bowhead_core.local_directory import local_directory_enabled
+from bowhead_core.team_departments import departments_enabled
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 
@@ -134,6 +136,7 @@ async def login_capabilities(request: Request, response: Response) -> dict[str, 
     """Public, credential-free projection of sign-in methods usable right now."""
     from bowhead_gateway.auth_policy import configured_oauth_providers
     from bowhead_gateway.edition_identity import identity_adapter
+    from bowhead_gateway.routes.feishu_connections import team_login_available
 
     adapter = identity_adapter(request.app)
     oidc_available = await adapter.login_available(request) if adapter is not None else False
@@ -142,6 +145,8 @@ async def login_capabilities(request: Request, response: Response) -> dict[str, 
         "oauth_providers": list(configured_oauth_providers()),
         "enterprise_oidc": oidc_available,
     }
+    if await team_login_available(request):
+        capabilities["team_feishu"] = True
     if additional := getattr(adapter, "additional_login_capabilities", None):
         capabilities.update(await additional(request))
     return capabilities
@@ -159,6 +164,38 @@ def _agent_eval_alignment_feature_on() -> bool:
 def _agent_release_bar_feature_on() -> bool:
     """FEATURE_AGENT_RELEASE_BAR: the Agent workbench shows the release bar (rollout register: Agent release bar)."""
     return os.environ.get("FEATURE_AGENT_RELEASE_BAR", "0").strip().lower() in {"1", "true", "yes"}
+
+
+def _home_timeline_feature_on() -> bool:
+    from bowhead_core.home_feed.timeline import home_timeline_enabled
+
+    return home_timeline_enabled()
+
+
+def _home_feed_feature_on() -> bool:
+    from bowhead_core.home_feed.feed import home_feed_enabled
+
+    return home_feed_enabled()
+
+
+async def _home_landing(request: Request, user_id: str) -> dict[str, Any] | None:
+    """The pinned start page and whether its explanation card was dismissed (PRD FR1–FR4).
+
+    None when the settings cannot be read: the browser then opens 首页 and shows no card, rather than
+    showing the card again to someone who already dismissed it.
+    """
+    from bowhead_core.home_feed.feed import LANDING_INTRO_KEY, LANDING_PAGE_KEY, LANDING_PAGES
+
+    store = getattr(request.app.state, "user_settings_store", None)
+    if store is None:
+        return None
+    try:
+        page = await store.get(user_id, LANDING_PAGE_KEY)
+        intro = await store.get(user_id, LANDING_INTRO_KEY)
+    except Exception as error:  # The pin is optional; reading it must never break /me.
+        log.warning("home_landing.read_failed user=%s err=%s", user_id, error)
+        return None
+    return {"page": page if page in LANDING_PAGES else "home", "intro_dismissed": intro == "dismissed"}
 
 
 def _agent_draft_trial_feature_on() -> bool:
@@ -2722,9 +2759,13 @@ async def me(
             "team_onboarding": False,
             "space_admin_v2": False,
             "local_directory": False,
+            "local_departments": False,
             "subagent_management_v2": False,
             "agent_release_bar": False,
             "agent_draft_trial": False,
+            "home_timeline": False,
+            "home_feed": False,
+            "my_results": False,
             "file_library": False,
             "subagent_authoring": {
                 "authoring": False,
@@ -2826,10 +2867,11 @@ async def me(
         existing_writer_ready=(durable_chat_readiness.existing_writer_ready),
         fresh_writer_ready=durable_chat_readiness.fresh_writer_ready,
     )
+    from bowhead_gateway.chat_reference_start import agent_start_use_ready as team_agent_handoff_ready
     from bowhead_gateway.chat_reference_start import reference_plan_writer_ready
 
     reference_input_ready = reference_composer_authoring_ready(request)
-    agent_start_use_ready = reference_input_ready and os.environ.get("FEATURE_AGENT_START_USE_V1", "0").strip().lower() in {"1", "true", "yes"}
+    agent_start_use_ready = team_agent_handoff_ready(request)
     from bowhead_core.team_tool_confirmation import team_tool_confirmation_enabled
 
     shopify_enabled = _shopify_plugin_feature_on()
@@ -2847,8 +2889,14 @@ async def me(
         "agent_release_bar": _agent_release_bar_feature_on(),
         # Deployment switch for the Owner draft trial: try the saved draft in a chat (trial-tech-design §8).
         "agent_draft_trial": _agent_draft_trial_feature_on(),
+        # Deployment switch for the Home timeline (home-feed tech design §7).
+        "home_timeline": _home_timeline_feature_on(),
+        # Deployment switch for 动态 (/feed/) and, from S3, the 首页/动态 sidebar pair (home-feed tech design §7).
+        "home_feed": _home_feed_feature_on(),
         "local_directory": local_directory_enabled(),
+        "local_departments": departments_enabled(),
         "file_library": file_library_enabled(),
+        "my_results": results_library_enabled(),
         # The notification center is on (BOWHEAD_NOTIFICATION_CENTER): the three keys gate the
         # Notifications help, the task form's "only when flagged" and the reminder-email switch.
         "notification_reach": _notification_center_on(),
@@ -2937,6 +2985,8 @@ async def me(
         "credit_period_resets_at": next_monthly_credit_reset().isoformat(),
         "locale": user.locale,
         "timezone": user.timezone,
+        # The pinned start page, only while 动态 exists (FEATURE_HOME_FEED); null otherwise.
+        "home_landing": await _home_landing(request, user.id) if capabilities.get("home_feed") else None,
         # tools sprint WP1d: deployment auth_mode so the FE can gate dev-only surfaces (e.g. the
         # local stdio-MCP block on /settings/tools is dev-only — RCE red line, hidden in prod).
         "auth_mode": getattr(getattr(request.app.state, "settings", None), "auth_mode", "prod"),

@@ -112,3 +112,18 @@ def test_data_table_empty_rows_skipped() -> None:
 def test_data_table_no_invocations_returns_empty() -> None:
     assert _build_bi_fallback_sections(None) == []
     assert _build_bi_fallback_sections([]) == []
+
+
+def test_untitled_query_caption_and_fallback_heading_follow_the_report_language() -> None:
+    """A query result without a query text and the heading added above BI-only tables are report chrome."""
+    from bowhead_core.canvas_composer import _build_sections_from_payload
+
+    inv = _Inv(
+        tool_name="bi_query",
+        result={"results": [{"ok": True, "query_text": "", "sample_rows": [{"Revenue": 1.0}, {"Revenue": 2.0}]}]},
+    )
+    for lang, caption, heading in (("en-US", "Query", "Data query results"), ("zh-CN", "查询", "数据查询结果")):
+        (table,) = _build_bi_fallback_sections([inv], lang)
+        assert table["caption"] == caption
+        sections = _build_sections_from_payload({}, None, tool_invocations=[inv], lang=lang)
+        assert sections[0] == {"kind": "h1", "text": heading}

@@ -111,11 +111,13 @@ def test_extract_payload_legacy_shape2_degrades():
 
 
 async def test_sentinel_payload_tool_matches_connector_table(reg: ToolRegistry) -> None:
-    """T1#7 pin：sentinel payload 的判别符/prompt 显示名从 CONNECTOR_NAMESPACES/
-    DISPLAY_NAMES 表取值后与 v1 字面量字节等价（tool=="datarc"、prompt 含「北极九章」）."""
+    """T1#7 pin: the sentinel's discriminator comes from the connector table (tool=="datarc"), and its
+    prompt names the connector's heading code, which display surfaces word in their own language."""
     from bowhead_core.tool_registry import connector_for_tool
 
     inv = await reg.execute("bi_query", {"text": "今年毛利"}, _ctx(accessible=WS2))
     clar = inv.result["clarification"]
     assert clar["tool"] == connector_for_tool("bi_query") == "datarc"
-    assert clar["prompt"] == "你在北极九章有 2 个可访问的工作区，这次查询用哪个？"
+    assert clar["prompt"] == "You have 2 accessible Datarc workspaces. Which one should this query use?"
+    assert clar["prompt_kind"] == connector_for_tool("bi_query") + "_workspace_select"
+    assert clar["prompt_params"] == {"count": 2}

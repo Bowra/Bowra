@@ -17,7 +17,8 @@
 import { buildAgentGrouping, type PeerBlock } from "./agent-grouping";
 import type { StepStatus } from "./block-primitives";
 import type { FoldedNote } from "./folded-notes";
-import { humanLabel, rowOf, stripInternal, type BandRow } from "./running-band-model";
+import { rowOf, type BandRow } from "./running-band-model";
+import { stepDisplayName, stripInternal } from "./step-name";
 import type { StepView } from "./types";
 import type { PeerTerminal } from "@/lib/turn-store";
 
@@ -98,7 +99,7 @@ function lineOf(step: StepView): RunLine {
   const failed = step.state === "failed" || step.state === "partial";
   // The current line is worded "正在{what}": name a running step by its plain name, since the catalog's active
   // name already starts with 正在 ("正在整理结果") and would read "正在正在整理结果".
-  const plain = humanLabel(step, false);
+  const plain = stepDisplayName(step, false);
   const detail = stripInternal(step.label);
   const label = row.tone === "active"
     ? (plain && detail && detail !== plain ? `${plain} · ${detail}` : plain)

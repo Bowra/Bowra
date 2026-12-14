@@ -83,3 +83,11 @@ def test_only_skills_without_exact_versions_are_safety_pending(tmp_path, tools, 
     projection = _compile(tmp_path, tools, _source(tool_refs=("skill_read",), skills=("analyst-method-roe-dupont",), precise_skill_grants=precise))
     assert ("skill_scope_not_precise" in projection.safety_reasons) is pending
     assert (projection.safety_status == "pass") is not pending
+
+
+@pytest.mark.parametrize("locale", [None, "en-US", "zh-CN"])
+def test_an_agent_without_a_description_has_no_summary(tmp_path, tools, locale) -> None:
+    """English run audit: an empty description showed a fixed Chinese filler; the pages show no summary instead."""
+    source = replace(_source(tool_refs=("bi_query",)), description="")
+    projection = AgentCatalogStore(tmp_path / "bowhead.db").compile(source, owner_label=None, tools_by_ref=tools, locale=locale)
+    assert projection.summary == ""

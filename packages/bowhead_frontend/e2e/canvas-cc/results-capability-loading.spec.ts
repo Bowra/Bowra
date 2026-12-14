@@ -12,8 +12,8 @@ const capabilities = {
   max_page_size: 50,
 };
 
-async function fulfillCapability(route: Route, workspace = true) {
-  await route.fulfill({ json: { ...capabilities, workspace } });
+async function fulfillCapability(route: Route) {
+  await route.fulfill({ json: capabilities });
 }
 
 async function screenshot(page: Page, testInfo: TestInfo, name: string) {
@@ -55,28 +55,10 @@ async function seedReport(page: Page) {
   await page.unroute("**/api/v1/results/capabilities");
 }
 
-// A final DOM assertion alone misses a one-frame flash. Observe painted frames
-// throughout hydration, not just the screen after the capability response.
-async function observeLegacyFrames(page: Page) {
-  await page.addInitScript(() => {
-    const probe = window as typeof window & { resultsLegacyFrames: number };
-    probe.resultsLegacyFrames = 0;
-    const inspect = () => {
-      const tabs = document.querySelector<HTMLElement>(".v2-ws-right-head .tabs");
-      if (tabs && tabs.getBoundingClientRect().width > 0 && tabs.getBoundingClientRect().height > 0) {
-        probe.resultsLegacyFrames += 1;
-      }
-      requestAnimationFrame(inspect);
-    };
-    requestAnimationFrame(inspect);
-  });
-}
-
 for (const width of [412, 1280, 1440]) {
   test(`ordinary report reload stays in Results while capabilities are delayed (${width}px)`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 800 });
     await seedReport(page);
-    await observeLegacyFrames(page);
     let pending: Route | undefined;
     await page.route("**/api/v1/results/capabilities", (route) => { pending = route; });
     await page.reload();
@@ -92,26 +74,23 @@ for (const width of [412, 1280, 1440]) {
     await expect(state).toHaveCount(0);
     await expect(page.locator('[data-presentation="results-reading"]')).toBeVisible();
     await expect(page.locator(".results-trigger")).toBeEnabled();
-    expect(await page.evaluate(() => (window as typeof window & { resultsLegacyFrames: number }).resultsLegacyFrames)).toBe(0);
   });
 }
 
-test("cold error has a working Retry; only explicit disable enables legacy tabs", async ({ page }, testInfo) => {
+test("cold error has a working Retry", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await seedReport(page);
   let failed = true;
   await page.route("**/api/v1/results/capabilities", (route) => failed
     ? route.fulfill({ status: 503, body: "temporarily unavailable" })
-    : fulfillCapability(route, false));
+    : fulfillCapability(route));
   await page.reload();
   const state = page.locator(".results-capability-state");
   await expect(state).toContainText("暂时无法加载成果");
   await expect(state.getByRole("alert")).toBeVisible();
-  await expect(page.locator(".v2-ws-right-head .tabs")).toHaveCount(0);
   await screenshot(page, testInfo, "results-error");
   failed = false;
   await state.getByRole("button", { name: "重试", exact: true }).click();
   await expect(state).toHaveCount(0);
-  await expect(page.locator(".v2-ws-right-head .tabs")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "报告", exact: true })).toBeVisible();
+  await expect(page.locator('[data-presentation="results-reading"]')).toBeVisible();
 });

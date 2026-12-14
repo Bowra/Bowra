@@ -179,6 +179,7 @@ function PendingConfirmation({ confirmation, agentName }: ToolConfirmationCardPr
   const t = useTranslations("toolConfirmation");
   const tKind = useTranslations(KIND_NAMESPACE[confirmation.kind]);
   const tTeam = useTranslations("teamToolConfirmation");
+  const tToolText = useTranslations("tool_text");
   const headingId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<DetailState>({ status: "loading" });
@@ -288,7 +289,12 @@ function PendingConfirmation({ confirmation, agentName }: ToolConfirmationCardPr
       case "team_mcp":
         preview = (
           <>
-            {detail.item.description ? <p className="tcf-desc">{detail.item.description}</p> : null}
+            {detail.item.description_hidden ? (
+              // The filter hid the service's description; say so in the interface language.
+              <p className="tcf-desc">{tToolText("description_hidden")}</p>
+            ) : detail.item.description ? (
+              <p className="tcf-desc">{detail.item.description}</p>
+            ) : null}
             <McpArgumentList args={detail.item.arguments} />
           </>
         );

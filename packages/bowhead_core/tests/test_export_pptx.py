@@ -113,7 +113,7 @@ class _FakeBrowserRenderer:
         )
 
 
-def _snapshot(profile: str) -> ExportSnapshot:
+def _snapshot(profile: str, locale: str = "zh-CN") -> ExportSnapshot:
     fixture = json.loads(_FIXTURE.read_text(encoding="utf-8"))
     by_id = {section["id"]: section for section in fixture["sections"]}
     entries = copy.deepcopy(fixture["expected_entries"])
@@ -130,7 +130,7 @@ def _snapshot(profile: str) -> ExportSnapshot:
             "profile": profile,
             "parity_contract": parity_contract,
             "client_surface_receipt_sha256": f"sha256:{'d' * 64}",
-            "locale": "zh-CN",
+            "locale": locale,
             "timezone": "Asia/Singapore",
             "theme": {"kind": "default"},
             "print_theme": current_print_theme_snapshot(),
@@ -156,7 +156,7 @@ def _snapshot(profile: str) -> ExportSnapshot:
         fmt="pptx",
         profile=profile,
         title="PPTX 完整性测试",
-        locale="zh-CN",
+        locale=locale,
         timezone="Asia/Singapore",
         projection_token=f"sha256:{'a' * 64}",
         surface_contract_version=1,
@@ -175,6 +175,7 @@ async def _render_fixture(
     tmp_path: Path,
     *,
     profile: str,
+    locale: str = "zh-CN",
 ) -> tuple[
     ExportSnapshot,
     ExportIR,
@@ -199,7 +200,7 @@ async def _render_fixture(
             content=background,
         ),
     )
-    snapshot = _snapshot(profile)
+    snapshot = _snapshot(profile, locale)
     export_ir = normalize_export_snapshot(
         snapshot,
         asset_content_hashes={asset.artifact_id: asset.content_sha256 for asset in assets},
@@ -1167,3 +1168,36 @@ def test_normalize_visible_strips_wrap_artifact_whitespace() -> None:
         "近30天营业额10.64亿，同比下滑4.28 %和4.22% ，退款率升至1 5.31%[1 0]。S OP流程",
         ("近30天营业额10.64亿，同比下滑4.28%和4.22%，退款率升至15.31%[10]。SOP流程",),
     )
+
+
+@pytest.mark.parametrize(
+    ("locale", "labels", "subject"),
+    [
+        ("en-US", {"Full report", "FULL CANVAS REPORT", "Key metrics", "Appendix"}, "Full canvas report"),
+        ("zh-CN", {"完整报告", "FULL CANVAS REPORT", "关键指标", "附录"}, "Canvas 完整报告"),
+        ("de-DE", {"Vollständiger Bericht", "VOLLSTÄNDIGER BERICHT", "Kennzahlen", "Anhang"}, "Vollständiger Bericht der Arbeitsfläche"),
+    ],
+)
+async def test_pptx_fixed_labels_and_text_language_follow_the_export_locale(
+    tmp_path: Path,
+    locale: str,
+    labels: set[str],
+    subject: str,
+) -> None:
+    """Slide labels, document properties and the run language come from the export's locale; report text stays as written.
+
+    Live on 116 (English UI): every exported deck had Chinese slide labels and runs marked zh-CN.
+    """
+    from pptx.oxml.ns import qn
+
+    _snapshot_, _ir, _visuals, pptx_path, _result = await _render_fixture(tmp_path, profile="full_report", locale=locale)
+    deck = Presentation(str(pptx_path))
+    texts = {shape.text_frame.text for slide in deck.slides for shape in slide.shapes if shape.has_text_frame}
+    assert labels <= texts, labels - texts
+    # Report content keeps its own language.
+    assert "季度经营复盘 · Quarterly Review" in texts
+    # No slide carries an internal section kind as its label.
+    assert not texts & {"narrative", "h1", "h2", "callout", "heading", "paragraph"}
+    assert deck.core_properties.subject == subject
+    languages = {properties.get("lang") for slide in deck.slides for properties in slide._element.iter(qn("a:rPr"))}
+    assert languages == {locale}

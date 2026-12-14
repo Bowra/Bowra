@@ -8,6 +8,7 @@ from typing import Any, Literal
 from urllib.parse import urlencode, urlsplit
 
 import httpx2
+from bowhead_core.agents.prompts.peer_block import description_for_display
 from bowhead_core.llm_config_crypto import decrypt_llm_config
 from bowhead_core.oauth_token_broker import OAuthGrantRejected, OAuthRefreshUnavailable
 from bowhead_core.personal_mcp import (
@@ -20,6 +21,7 @@ from bowhead_core.personal_mcp import (
     normalize_endpoint,
     personal_oauth_headers,
     prime_personal_oauth,
+    reviewed_tool_risk,
 )
 from bowhead_core.tool_registry import ToolExecutionContext
 from bowhead_core.user_store import User, UserStore
@@ -501,7 +503,17 @@ async def preview(body: PreviewInput, response: Response) -> dict[str, Any]:
         raise _error(exc) from None
     return {
         "endpoint": endpoint,
-        "tools": [{"remote_name": _safe(tool["remote_name"]), "description": tool["description"], "risk": tool["risk"]} for tool in tools],
+        "tools": [
+            {
+                "remote_name": _safe(tool["remote_name"]),
+                # A description the filter hid is a flag; the wizard words it in the interface language.
+                "description": description_for_display(tool["description"])[0],
+                "description_hidden": description_for_display(tool["description"])[1],
+                "risk": tool["risk"],
+                "recommended": reviewed_tool_risk(endpoint, tool["remote_name"]) is not None,
+            }
+            for tool in tools
+        ],
     }
 
 
@@ -519,7 +531,7 @@ async def presets(request: Request, response: Response, user: User = Depends(_cu
         callback_https = urlsplit(callback).scheme == "https"
     except Exception:  # noqa: BLE001 - a read-only catalog fails closed, never 500
         callback_https = False
-    return {"items": presets_for(mcp_licensed=licensed, oauth_callback_https=callback_https)}
+    return {"items": presets_for(mcp_licensed=licensed, oauth_callback_https=callback_https, personal=True)}
 
 
 @router.post("", dependencies=[Depends(_enabled)])

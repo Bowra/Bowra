@@ -40,8 +40,6 @@ import { openAnnouncedNotification } from "@/lib/notification-open";
 import { toast, type ToastKind } from "@/lib/use-toast";
 import { useAppRouter } from "@/lib/use-app-router";
 
-const centerDisabled = () => process.env.NEXT_PUBLIC_BOWHEAD_NOTIFICATION_CENTER === "0";
-
 export function AttentionLoop() {
   const t = useTranslations("completion");
   const tn = useTranslations("notifications");
@@ -51,7 +49,7 @@ export function AttentionLoop() {
   useEffect(() => {
     let cursor: string | null = null;
     let candidatesSince: string | null | undefined;
-    let countOff = centerDisabled();
+    let countOff = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let running = false;
     let stopped = false;

@@ -295,7 +295,7 @@ async def test_fail_persists_via_nowait(db_path):
     ce._jobs[job.id] = job
     await ce._persist(job)
 
-    ce._fail(job, "boom: human readable reason")
+    ce._fail(job, "report_empty", "boom: raw runtime detail")
     # _persist_nowait is a fire-and-forget task; let the loop advance once.
     await asyncio.sleep(0.05)
 
@@ -303,7 +303,8 @@ async def test_fail_persists_via_nowait(db_path):
     got = await ce.get_job("exp_bbb")
     assert got is not None
     assert got.status == "failed"
-    assert "boom" in (got.error or "")
+    # English run audit follow-up: the page words the code; the raw detail goes to the log only.
+    assert got.error_code == "report_empty" and got.error is None
 
 
 @pytest.mark.asyncio
@@ -332,7 +333,7 @@ async def test_boot_recovery_marks_interrupted_failed(db_path):
     r = await ce.get_job("exp_r")
     d = await ce.get_job("exp_d")
     assert q is not None and q.status == "failed"
-    assert "restart" in (q.error or "")
+    assert q.error_code == "worker_lost" and q.error is None
     assert r is not None and r.status == "failed"
     assert d is not None and d.status == "done"  # Leave completed jobs unchanged
 

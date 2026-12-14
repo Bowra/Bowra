@@ -55,7 +55,7 @@ export function SettingsSecurity() {
     try {
       const result = await logoutEverywhere();
       flash(t("logout_done", { count: result.revoked_count }));
-      setTimeout(() => { window.location.assign(appPath("/login/?wecom_auto=off")); }, 1200);
+      setTimeout(() => { window.location.assign(appPath("/login/?wecom_auto=off&feishu_auto=off")); }, 1200);
     } catch (cause) {
       flash(withHttpFailureReason(t("logout_failed"), cause), true);
     } finally {

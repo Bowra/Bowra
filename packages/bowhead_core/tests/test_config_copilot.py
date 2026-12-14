@@ -25,6 +25,7 @@ from bowhead_core.config_copilot import (
     MaterializeResult,
     ResolvedTarget,
     TargetResolution,
+    coded_note,
     generate_config_draft,
     generation_schema,
     get_form,
@@ -327,6 +328,33 @@ async def test_needs_confirm_lands_in_field_meta() -> None:
     result = await generate_config_draft(router, _reg(), _ctx(), "每15分钟跑一次")
     assert result.field_meta["cron"]["needs_confirm"] is True
     assert "每小时" in result.field_meta["cron"]["note"]
+
+
+@pytest.mark.asyncio
+async def test_a_server_note_carries_its_code_for_the_interface() -> None:
+    """English run audit S7: server notes were fixed Chinese; the interface words them from a code."""
+
+    async def materialize(ctx: FormContext, data: dict[str, Any]) -> MaterializeResult:
+        text, code = coded_note("name_renamed", "A task with this name already exists; renamed to “j (2)”.", name="j (2)")
+        return MaterializeResult(normalized={**data, "name": "j (2)"}, notes={"name": text}, note_codes={"name": code})
+
+    router = _FakeRouter([_envelope({"name": "j", "cron": "0 9 * * *"}, needs_confirm={"cron": "Every hour instead of every 15 minutes"})])
+    result = await generate_config_draft(router, _reg(materializer=materialize), _ctx(), "daily job j")
+    assert result.field_meta["name"]["note_code"] == "name_renamed"
+    assert result.field_meta["name"]["note_params"] == {"name": "j (2)"}
+    # A model-written reason is shown as written; it has no code.
+    assert result.field_meta["cron"]["note"] == "Every hour instead of every 15 minutes"
+    assert "note_code" not in result.field_meta["cron"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("locale", "language"), [("en-US", "American English"), ("zh-CN", "Simplified Chinese"), ("en", "American English")])
+async def test_the_prompt_names_the_interface_language_for_text_users_read(locale: str, language: str) -> None:
+    """needs_confirm reasons and the clarification question are shown as written."""
+    router = _FakeRouter([_envelope({"name": "j", "cron": "0 9 * * *"})])
+    await generate_config_draft(router, _reg(), _ctx(locale=locale), "daily job j")
+    system = router.requests[0][1].system
+    assert f"用户界面语言：{language}。needs_confirm 的原因和 clarification 会原样显示给用户" in system
 
 
 # ─── Batch 1-c: secrets excluded from prompts/logs (tech-design-batch1c-secret-bypass.md §5) ───

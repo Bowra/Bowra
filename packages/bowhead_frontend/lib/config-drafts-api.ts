@@ -10,14 +10,20 @@ import { apiJson } from "@/lib/api-client";
 export interface ConfigDraftFieldMeta {
   origin: "generated" | "server";
   needs_confirm: boolean;
+  /** English for server notes; a reason the model wrote is in the interface language. */
   note: string | null;
+  /** A server note's code and parameters; the page words it (settings.config_copilot.notes.<code>). */
+  note_code?: string | null;
+  note_params?: Record<string, string | number> | null;
 }
 
 export interface ConfigDraftIssue {
   field: string;
   code: string;
+  /** English fallback; the page words `code` with `params` when it has copy for it. */
   message: string;
   repairable?: boolean;
+  params?: Record<string, string | number> | null;
 }
 
 export interface ConfigDraftResult {

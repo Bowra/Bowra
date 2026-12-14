@@ -40,11 +40,11 @@ _KPI_CAP = 8
 SYSTEM = (
     "You write the chat reply for a finished multi-step plan whose results were saved as a report. "
     "The user reads your reply in the chat; the report opens beside it with the full detail, Bowhead adds one sentence "
-    "pointing to it after your reply, and each saved file appears as a card under the reply.\n"
+    "pointing to it after your reply, and each delivered file appears as a card under the reply.\n"
     "Write 2 to 4 short sentences in {language}, at most about 120 words (200 Chinese characters): what the report covers, "
     "its one or two main conclusions, and, when a step finished only part of its work or a caveat limits the result, that limit. "
     "Use only the facts below. Copy each figure with its unit exactly as written there, without converting it, and name a "
-    "file only if it is listed as saved. Plain sentences only: no headings, lists or tables, and do not point to the report "
+    "file only if it is listed as delivered. Plain sentences only: no headings, lists or tables, and do not point to the report "
     "or the canvas yourself."
 )
 
@@ -73,7 +73,7 @@ def _payload(item: Any) -> dict[str, Any]:
 
 
 def plan_reply_facts(*, objective: str, sections: Iterable[Any], steps: Iterable[Any], files: Sequence[str]) -> str:
-    """The facts the reply is written from: the request, the saved report, each step and the saved files.
+    """The facts the reply is written from: the request, the saved report, each step and the delivered files.
 
     ``sections`` are this Turn's report sections (kind and payload); ``steps`` carry ``agent``,
     ``status``, ``objective`` and the step's ``payload``. Bounded; the end is cut when over the cap.
@@ -116,7 +116,7 @@ def plan_reply_facts(*, objective: str, sections: Iterable[Any], steps: Iterable
             lines.append(f"  Caveat: {_clip(caveat, 200)}")
         if partial:
             lines.append(f"  Not done: {_clip(partial.get('remaining') or partial.get('stop_reason'), 300)}")
-    lines.append("Files saved in this Turn: " + (", ".join(_clip(name, 120) for name in files) if files else "none"))
+    lines.append("Files delivered in this Turn: " + (", ".join(_clip(name, 120) for name in files) if files else "none"))
     facts = "\n".join(lines)
     return facts if len(facts) <= _FACTS_CAP else facts[:_FACTS_CAP].rstrip() + "…"
 

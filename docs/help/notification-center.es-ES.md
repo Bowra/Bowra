@@ -7,7 +7,7 @@ La campana situada en la parte superior de la página reúne lo que ocurrió mie
 - Un **número** indica cuántos elementos requieren una acción por tu parte. Un **punto** significa que solo hay novedades sin leer.
 - **Acciones** muestra lo que necesita tu atención. Cada elemento permanece ahí hasta que se gestione la tarea correspondiente —se decida la aprobación, se responda o reanude la tarea, o se cierre la solicitud—, incluso después de leerlo.
 - **Novedades** muestra lo demás, como las decisiones sobre tus solicitudes y el contenido compartido. **Marcar todo como leído** elimina su estado de no leído.
-- **Todas** muestra ambas listas.
+- **Todas** muestra ambas listas; los elementos que requieren tu acción llevan la etiqueta **Requiere acción**.
 
 ## Actuar sobre un elemento
 

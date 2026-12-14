@@ -117,29 +117,35 @@ describe("independent representations", () => {
     expect(fetcher).toHaveBeenCalledTimes(calls);
   });
 
-  it("rechecks authorization after the visible browser window loses focus", async () => {
+  it("keeps showing while it rechecks access after the window returns, then hides on refusal", async () => {
     const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const refusal = deferred();
     let denied = false;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => denied
-      ? error("artifact_scope_unavailable", 404) : result(String(input).split("/").at(-1)!)));
+      ? refusal.promise : result(String(input).split("/").at(-1)!)));
     const hook = renderHook(() => useArtifactRepresentation({ ...props, mode: "raw" }));
     await waitFor(() => expect(hook.result.current.data?.representation).toBe("raw"));
+    const loaded = hook.result.current.data;
     focused.mockReturnValue(false);
     act(() => fireEvent.blur(window));
     denied = true;
     focused.mockReturnValue(true);
     act(() => fireEvent.focus(window));
-    expect(hook.result.current.data).toBeNull();
+    expect(hook.result.current.data).toBe(loaded);
+    expect(hook.result.current.loading).toBe(false);
+    await act(async () => refusal.resolve(error("artifact_scope_unavailable", 404)));
     await waitFor(() => expect(hook.result.current.scopeUnavailable).toBe(true));
+    expect(hook.result.current.data).toBeNull();
   });
 
-  it("coalesces visibility restoration and focus into one fresh authorization check", async () => {
+  it("coalesces visibility restoration and focus into one Details check that keeps the shown data", async () => {
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     const fetcher = vi.fn(async (input: RequestInfo | URL) => result(String(input).split("/").at(-1)!));
     vi.stubGlobal("fetch", fetcher);
     const hook = renderHook(() => useArtifactRepresentation({ ...props, mode: "raw" }));
     await waitFor(() => expect(hook.result.current.data?.representation).toBe("raw"));
+    const loaded = hook.result.current.data;
     visibility.mockReturnValue("hidden");
     act(() => fireEvent(document, new Event("visibilitychange")));
     const calls = fetcher.mock.calls.length;
@@ -147,14 +153,31 @@ describe("independent representations", () => {
     await act(async () => fireEvent.focus(window));
     expect(fetcher).toHaveBeenCalledTimes(calls);
     visibility.mockReturnValue("visible");
-    act(() => fireEvent(document, new Event("visibilitychange")));
-    await waitFor(() => expect(hook.result.current.data?.representation).toBe("raw"));
-    expect(fetcher).toHaveBeenCalledTimes(calls + 2);
+    await act(async () => fireEvent(document, new Event("visibilitychange")));
+    expect(fetcher).toHaveBeenCalledTimes(calls + 1);
+    expect(String(fetcher.mock.calls.at(-1)![0])).toMatch(/\/details$/);
+    expect(hook.result.current.data).toBe(loaded);
+    expect(hook.result.current.loading).toBe(false);
     await act(async () => fireEvent.focus(window));
-    expect(fetcher).toHaveBeenCalledTimes(calls + 2);
+    expect(fetcher).toHaveBeenCalledTimes(calls + 1);
     hook.unmount();
     await act(async () => fireEvent.focus(window));
-    expect(fetcher).toHaveBeenCalledTimes(calls + 2);
+    expect(fetcher).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it("reloads after the window returns when the file changed meanwhile", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    let revision = "r1";
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
+      result(String(input).split("/").at(-1)!, item.id, `text ${revision}`, revision)));
+    const hook = renderHook(() => useArtifactRepresentation({ ...props, mode: "raw" }));
+    await waitFor(() => expect(hook.result.current.data?.text).toBe("text r1"));
+    visibility.mockReturnValue("hidden");
+    act(() => fireEvent(document, new Event("visibilitychange")));
+    revision = "r2";
+    visibility.mockReturnValue("visible");
+    act(() => fireEvent(document, new Event("visibilitychange")));
+    await waitFor(() => expect(hook.result.current.data?.text).toBe("text r2"));
   });
 
   it("reuses Raw only after a successful fresh metadata check", async () => {

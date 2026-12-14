@@ -58,16 +58,6 @@
   --fw-content-title: 600;
   --fw-content-chapter: 600;
 }
-
-/* ═══ 2 · Brand appears once: the sidebar header is the only brand mark ═══
- * The version row and the home watermark / wordmark are no longer rendered (components). The agent pages' own
- * top bar keeps only its two links (as on phones), not the brand. */
-:root:root .am-topbar {
-  justify-content: flex-end;
-}
-:root:root .am-topbar > .am-brand {
-  display: none;
-}
 /* Home: only the "Updated …" time remains in the former brand row, right-aligned and without the row's minimum height */
 :root:root .home-work-brand--time-only {
   min-height: 0;

@@ -49,6 +49,7 @@ from reportlab.platypus import (
 )
 
 from bowhead_core.error_catalog import CodedError
+from bowhead_core.export_copy import export_text
 from bowhead_core.export_ir import ExportIR, ExportIRBlock, iter_export_blocks
 from bowhead_core.export_manifest import (
     ExtractedOutputEvidence,
@@ -176,7 +177,7 @@ def render_export_pdf(
                 [
                     PageBreak(),
                     Paragraph(
-                        "附录" if export_ir.document.locale.startswith("zh") else "Appendix",
+                        export_text("appendix", export_ir.document.locale),
                         styles.heading_1,
                     ),
                 ]
@@ -188,6 +189,7 @@ def render_export_pdf(
                 visuals=visuals,
                 attempt_dir=attempt_dir,
                 styles=styles,
+                locale=export_ir.document.locale,
             )
         )
     if not story:
@@ -399,6 +401,7 @@ def _render_block_tree(
     visuals: dict[str, MaterializedVisual],
     attempt_dir: Path,
     styles: _PdfStyles,
+    locale: str,
 ) -> list[Flowable]:
     start = _ReceiptMarker(_start_marker(block), page_color=styles.palette.page)
     end = _ReceiptMarker(_end_marker(block), page_color=styles.palette.page)
@@ -407,6 +410,7 @@ def _render_block_tree(
         visual=visuals.get(block.block_key),
         attempt_dir=attempt_dir,
         styles=styles,
+        locale=locale,
     )
     children: list[Flowable] = []
     figure_start = 0
@@ -417,6 +421,7 @@ def _render_block_tree(
             visuals=visuals,
             attempt_dir=attempt_dir,
             styles=styles,
+            locale=locale,
         )
         if child.content.get("role") == "figure_caption" and child.content.get("caption_for") == figure_key:
             # Keep the final plot and its source notes with the caption, rather
@@ -442,6 +447,7 @@ def _render_block_body(
     visual: MaterializedVisual | None,
     attempt_dir: Path,
     styles: _PdfStyles,
+    locale: str,
 ) -> list[Flowable]:
     if block.block_kind == "visual":
         if visual is None:
@@ -457,7 +463,7 @@ def _render_block_body(
     if block.block_kind == "kpi_group":
         return _kpi_flowables(block=block, styles=styles)
     if block.block_kind == "interactive_fallback":
-        return _fallback_flowables(block=block, styles=styles)
+        return _fallback_flowables(block=block, styles=styles, locale=locale)
     if block.block_kind == "code":
         return [
             Paragraph(
@@ -627,13 +633,14 @@ def _fallback_flowables(
     *,
     block: ExportIRBlock,
     styles: _PdfStyles,
+    locale: str,
 ) -> list[Flowable]:
     tokens = list(block.semantic_tokens)
     safe_url = block.content.get("safe_url")
     if isinstance(safe_url, str) and safe_url:
         tokens.append(safe_url)
     if not tokens:
-        tokens.append("请在在线报告中查看交互内容")
+        tokens.append(export_text("interactive_fallback_message", locale))
     return [Paragraph(_paragraph_markup(token), styles.fallback) for token in tokens]
 
 

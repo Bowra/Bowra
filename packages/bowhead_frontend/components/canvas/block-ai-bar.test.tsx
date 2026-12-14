@@ -16,7 +16,7 @@ import { AiRewriteDecorationsExtension } from "@/lib/canvas-pm-adapter/extension
 import type { ReportSection } from "@/lib/types";
 import { blockRewriteScopes } from "@/lib/ai-rewrite-scope";
 
-vi.mock("./use-report-center", () => ({ useReportCenterStyle: () => ({}) }));
+vi.mock("./use-report-overlay-position", () => ({ useReportOverlayPosition: () => ({ style: {}, measureRef: () => {} }) }));
 
 const editors: TiptapEditor[] = [];
 

@@ -266,6 +266,56 @@ export function exportStartErrorInfo(error: unknown): { key: ExportStartErrorKey
   return { key, retryable };
 }
 
+export type ExportJobFailureKey =
+  | "job_failed_unavailable"
+  | "job_failed_interrupted"
+  | "job_failed_snapshot"
+  | "job_failed_check"
+  | "job_failed_environment"
+  | "job_failed_options"
+  | "job_failed_timeout"
+  | "job_failed_report_missing"
+  | "job_failed_empty"
+  | "job_failed_template"
+  | "start_failed_unsupported"
+  | "start_failed_too_large"
+  | "start_failed_quarantined";
+
+/** Failure codes of durable export jobs. Codes without a specific cause (renderer_failed, …) use `failed_generic`. */
+const EXPORT_JOB_CODE_KEYS: Readonly<Record<string, ExportJobFailureKey>> = {
+  export_runner_unavailable: "job_failed_unavailable",
+  worker_lost: "job_failed_interrupted",
+  snapshot_unavailable: "job_failed_snapshot",
+  export_validation_rejected: "job_failed_check",
+  export_manifest_invalid: "job_failed_check",
+  export_manifest_too_large: "start_failed_too_large",
+  export_staging_invalid: "job_failed_environment",
+  export_staging_conflict: "job_failed_environment",
+  invalid_options: "job_failed_options",
+  unsupported_required_capability: "start_failed_unsupported",
+  // Legacy (contract 1) jobs store these codes since the English run audit follow-up; earlier ones keep their text.
+  export_timed_out: "job_failed_timeout",
+  export_runner_failed: "job_failed_unavailable",
+  export_output_missing: "job_failed_check",
+  report_not_found: "job_failed_report_missing",
+  report_empty: "job_failed_empty",
+  template_unavailable: "job_failed_template",
+  quarantined_sections: "start_failed_quarantined",
+};
+
+/**
+ * Why an export job failed, in the reader's language, or null when there is no specific cause. A job that failed
+ * before codes replaced stored text keeps showing that text; a newer job is worded from its `errorCode`.
+ */
+export function exportJobFailureText(
+  job: Pick<ExportJobDTO, "error" | "errorCode">,
+  t: (key: ExportJobFailureKey) => string,
+): string | null {
+  if (job.error) return job.error;
+  const key = job.errorCode ? EXPORT_JOB_CODE_KEYS[job.errorCode] : undefined;
+  return key ? t(key) : null;
+}
+
 /* ───────────── Export history link (`?exports=<canvasId>`) ───────────── */
 
 /** The export history openers of the mounted pages, newest last (one page shows at a time). */
@@ -371,6 +421,11 @@ export function ExportsDrawer({
 
   if (!open) return null;
 
+  const failureText = (job: ExportJobDTO): string => {
+    const reason = exportJobFailureText(job, (key) => t(key));
+    return reason ? ` · ${reason}` : "";
+  };
+
   return (
     <DialogShell
       presentation="center"
@@ -421,7 +476,7 @@ export function ExportsDrawer({
                   {j.status === "failed" && (
                     <span className="rc-exports-item-err">
                       {t("status_failed")}
-                      {j.error ? ` · ${j.error}` : ""}
+                      {failureText(j)}
                     </span>
                   )}
                   {j.status === "canceled" && t("status_canceled")}

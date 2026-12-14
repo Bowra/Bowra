@@ -141,12 +141,58 @@ export function useArtifactRepresentation({
     data: ArtifactRepresentation | null;
     error: ResultsWorkspaceErrorClass | null;
     scopeUnavailable: boolean;
-  }>({ key: "", data: null, error: null, scopeUnavailable: false });
+    /** The Details revision the shown data was checked against. */
+    metadataRevision: string | null;
+  }>({ key: "", data: null, error: null, scopeUnavailable: false, metadataRevision: null });
   const enabled = !auth || auth.status === "authenticated";
   const retry = useCallback(() => {
     cache.clear();
     setPermissionEpoch((epoch) => epoch + 1);
   }, [cache]);
+
+  // Returning to the window rechecks access without taking down what is on screen: a full
+  // reload would remount the renderer, redrawing a deck from its first slide and resetting
+  // HTML. The shown data goes only when the check refuses or fails, or the file has changed.
+  const recheckController = useRef<AbortController | null>(null);
+  const recheckRef = useRef<() => void>(() => undefined);
+  recheckRef.current = () => {
+    const shown = enabled && state.key === key ? state : null;
+    if (!shown?.data || !shown.metadataRevision) {
+      retry(); // Nothing is shown yet, or an error is: the ordinary load answers both.
+      return;
+    }
+    recheckController.current?.abort();
+    const controller = new AbortController();
+    recheckController.current = controller;
+    const checkedKey = key;
+    const shownRevision = shown.metadataRevision;
+    const live = () => !controller.signal.aborted && currentKey.current === checkedKey;
+    readRepresentation(
+      representationPath(sessionId, artifactId, scope, "details"),
+      "details",
+      controller.signal,
+    ).then(
+      (details) => {
+        if (!live()) return;
+        if (details.details?.id !== artifactId || details.revision !== shownRevision) retry();
+      },
+      (error: unknown) => {
+        if (!live()) return;
+        const scopeUnavailable =
+          error instanceof RepresentationError && error.scopeUnavailable;
+        if (scopeUnavailable) cache.clear();
+        else cache.delete(mode);
+        setState({
+          key: checkedKey,
+          data: null,
+          error: classifyResultsError(error),
+          scopeUnavailable,
+          metadataRevision: null,
+        });
+      },
+    );
+  };
+  useEffect(() => () => recheckController.current?.abort(), [key]);
 
   useEffect(() => {
     let needsRevalidation = document.visibilityState === "hidden" || !document.hasFocus();
@@ -158,7 +204,7 @@ export function useArtifactRepresentation({
     const revalidate = () => {
       if (!needsRevalidation || document.visibilityState === "hidden") return;
       needsRevalidation = false; // visibility + focus can describe the same return.
-      retry();
+      recheckRef.current();
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") needsRevalidation = true;
@@ -172,7 +218,7 @@ export function useArtifactRepresentation({
       window.removeEventListener("focus", revalidate);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [retry]);
+  }, []);
 
   useEffect(() => {
     if (!enabled) {
@@ -185,7 +231,7 @@ export function useArtifactRepresentation({
       !controller.signal.aborted &&
       currentKey.current === key &&
       sequence.current === request;
-    setState({ key, data: null, error: null, scopeUnavailable: false });
+    setState({ key, data: null, error: null, scopeUnavailable: false, metadataRevision: null });
     void (async () => {
       // Every mode activation rechecks scope before showing even cached content.
       // Details never reads bytes and is also the safe metadata/revision gate for native media.
@@ -224,7 +270,7 @@ export function useArtifactRepresentation({
       }
       if (bytes <= CACHE_BYTES)
         cache.set(mode, { data, metadataRevision: details.revision, bytes });
-      setState({ key, data, error: null, scopeUnavailable: false });
+      setState({ key, data, error: null, scopeUnavailable: false, metadataRevision: details.revision });
     })().catch((error: unknown) => {
       if (!live()) return;
       const scopeUnavailable =
@@ -236,6 +282,7 @@ export function useArtifactRepresentation({
         data: null,
         error: classifyResultsError(error),
         scopeUnavailable,
+        metadataRevision: null,
       });
     });
     return () => controller.abort();

@@ -236,7 +236,6 @@ describe("WorkRecovery session lifecycle", () => {
 
   it("shows the archived-list entry and offers Archive for a finished session", async () => {
     renderRecovery({
-      archiveEnabled: true,
       archivedCount: 2,
       onArchive: vi.fn(() => "success" as const),
       onRestore: vi.fn(),
@@ -259,7 +258,6 @@ describe("WorkRecovery session lifecycle", () => {
     const onRestore = vi.fn().mockResolvedValue(undefined);
     renderRecovery({
       groups: [ACTIVE_GROUPS[0]],
-      archiveEnabled: true,
       onArchive,
       onRestore,
     });
@@ -289,7 +287,6 @@ describe("WorkRecovery session lifecycle", () => {
   it("keeps the row when current-session navigation is cancelled", async () => {
     const onArchive = vi.fn().mockResolvedValue("cancelled");
     renderRecovery({
-      archiveEnabled: true,
       onArchive,
       onRestore: vi.fn(),
     });
@@ -313,7 +310,6 @@ describe("WorkRecovery session lifecycle", () => {
         ),
       );
     renderRecovery({
-      archiveEnabled: true,
       onArchive,
       onRestore: vi.fn(),
     });
@@ -355,7 +351,6 @@ describe("WorkRecovery session lifecycle", () => {
       ],
     });
     renderRecovery({
-      archiveEnabled: true,
       archivedCount: 1,
       workspaceId: "ws_current",
       onArchive: vi.fn(() => "success" as const),
@@ -388,7 +383,6 @@ describe("WorkRecovery session lifecycle", () => {
   it("keeps the touch action menu open contract keyboard-accessible", async () => {
     renderRecovery({
       groups: [ACTIVE_GROUPS[0]],
-      archiveEnabled: true,
       onArchive: vi.fn(() => "success" as const),
       onRestore: vi.fn(),
     });
@@ -428,7 +422,6 @@ describe("WorkRecovery session lifecycle", () => {
   it("closes the session action menu on a press outside", async () => {
     renderRecovery({
       groups: [ACTIVE_GROUPS[0]],
-      archiveEnabled: true,
       onArchive: vi.fn(() => "success" as const),
     });
     fireEvent.click(
@@ -457,7 +450,6 @@ describe("WorkRecovery session lifecycle", () => {
   it("shares the floating-menu style and Title Case English labels", async () => {
     renderRecovery(
       {
-        archiveEnabled: true,
         onArchive: vi.fn(() => "success" as const),
         onDelete: vi.fn(() => "success" as const),
       },
@@ -478,8 +470,8 @@ describe("WorkRecovery session lifecycle", () => {
     }
   });
 
-  it("★ 归档关掉时删除入口仍在 —— 菜单原本整体门控在 archiveEnabled 上", async () => {
-    renderRecovery({ archiveEnabled: false, onDelete: vi.fn(() => "success" as const) });
+  it("★ 宿主不提供归档时删除入口仍在 —— 菜单原本整体门控在归档上", async () => {
+    renderRecovery({ onDelete: vi.fn(() => "success" as const) });
 
     fireEvent.click(screen.getAllByRole("button", { name: /^更多会话操作/ })[0]);
     expect(await screen.findByRole("menuitem", { name: "删除会话…" })).not.toBeNull();
@@ -547,7 +539,6 @@ describe("WorkRecovery desktop “⋯”", () => {
   it("renders “⋯” with the session title in its accessible name and marks the row has-more", () => {
     renderRecovery({
       groups: [ACTIVE_GROUPS[0]],
-      archiveEnabled: true,
       onArchive: vi.fn(() => "success" as const),
       onDelete: vi.fn(() => "success" as const),
     });
@@ -562,7 +553,6 @@ describe("WorkRecovery desktop “⋯”", () => {
   it("键盘：回车打开菜单、焦点进第一项，菜单里有删除会话；Esc 关闭回到「⋯」", async () => {
     renderRecovery({
       groups: [ACTIVE_GROUPS[0]],
-      archiveEnabled: true,
       onArchive: vi.fn(() => "success" as const),
       onDelete: vi.fn(() => "success" as const),
     });
@@ -594,7 +584,6 @@ describe("WorkRecovery session “⋯” (behavior batch A)", () => {
     const onArchive = vi.fn();
     renderRecovery({
       groups: [{ ...ACTIVE_GROUPS[0], items: [ACTIVE_GROUPS[0].items[1]] }],
-      archiveEnabled: true,
       onArchive,
       onDelete,
     });
@@ -634,7 +623,6 @@ describe("WorkRecovery session rows", () => {
   });
 
   const fullProps = () => ({
-    archiveEnabled: true,
     archivedCount: 1,
     onArchive: vi.fn(() => "success" as const),
     onRestore: vi.fn(),
@@ -751,7 +739,6 @@ describe("WorkRecovery session rename", () => {
   });
 
   const lifecycleProps = () => ({
-    archiveEnabled: true,
     onArchive: vi.fn(() => "success" as const),
     onDelete: vi.fn(() => "success" as const),
   });

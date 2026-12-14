@@ -12,7 +12,7 @@
  */
 import type { FoldedNote } from "./folded-notes";
 import type { RunGroup, RunLine } from "./run-groups";
-import { humanLabel } from "./running-band-model";
+import { stepDisplayName } from "./step-name";
 import type { StepView } from "./types";
 
 export type RunMarkTone = "done" | "active" | "warn" | "fail" | "needs" | "lead";
@@ -69,7 +69,7 @@ function lineMark(line: RunLine, words: RunMarkWords): RunMark {
   return {
     key: line.key,
     tone: toneOfLine(line),
-    label: humanLabel(line.step, false) || line.label,
+    label: stepDisplayName(line.step, false) || line.label,
     sentence: [line.label, meta].filter(Boolean).join(" · "),
     step: line.step,
     count: 1,

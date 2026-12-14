@@ -105,4 +105,32 @@ describe("turn-store-dispatch — step facts", () => {
     dispatchToTurnStore("step_done", { card_id: T, step_id: "step_old", step_type: "tool_run", state: "success", output_preview: "已添加 · hbar" });
     expect(step("step_old")).toMatchObject({ headerZh: "添加图表", label: "各城市销售额排名", summary: "已添加 · hbar" });
   });
+
+  it("words an image row and a batched query's sub-rows from their facts", () => {
+    document.documentElement.lang = "en-US";
+    dispatchToTurnStore("step_started", { card_id: T, step_id: "parse_img", step_type: "parse", header_zh: "解析 chart.png" });
+    dispatchToTurnStore("step_done", {
+      card_id: T,
+      step_id: "parse_img",
+      step_type: "parse",
+      state: "success",
+      output_preview: "已解析 (4 bytes)",
+      facts: { v: 1, kind: "attachment_read", content_kind: "image", image_input: "model_without_image_input" },
+    });
+    expect(step("parse_img")?.summary).toBe("Image · sent to a model not marked as reading images");
+    dispatchToTurnStore("step_started", { card_id: T, step_id: "step_bi", step_type: "tool_run", tool_name: "bi_query", header_zh: "查询数据" });
+    dispatchToTurnStore("step_done", {
+      card_id: T,
+      step_id: "step_bi",
+      step_type: "tool_run",
+      state: "success",
+      output_preview: "2 queries · 2 ok · 13 rows",
+      sub_steps: [
+        { label: "2025 sales by month", state: "success", output_preview: "12 行", facts: { v: 1, kind: "query_rows", rows: 12 } },
+        // A sub-row stored before facts existed keeps its text.
+        { label: "2025 total", state: "success", output_preview: "1 行" },
+      ],
+    });
+    expect(step("step_bi")?.subSteps?.map((sub) => sub.summary)).toEqual(["12 rows", "1 行"]);
+  });
 });

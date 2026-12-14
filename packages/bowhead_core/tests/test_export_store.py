@@ -949,6 +949,7 @@ async def test_unclaimable_queued_jobs_fail_without_consuming_capacity(
         "terminal",
         "export_runner_unavailable",
     )
+    assert failed.error is None
     events = await env.exports.list_events(created.job.id)
     assert events[-1].reason_code == "export_runner_unavailable"
 
@@ -1054,6 +1055,7 @@ async def test_expired_lease_reclaims_once_then_fails_worker_lost(env: ExportEnv
     assert failed is not None
     assert failed.status == "failed"
     assert failed.error_code == "worker_lost"
+    assert failed.error is None
     assert [event.event_type for event in await env.exports.list_events(first.id)] == [
         "queued",
         "claimed",
@@ -1306,11 +1308,7 @@ async def test_durable_runner_failure_and_cancel_remain_terminal(env: ExportEnvi
         context: ExportExecutionContext,
     ) -> ExportCompletion:
         del job, context
-        raise ExportProcessingError(
-            "validation_failed",
-            "导出内容校验未通过",
-            quality_status="rejected",
-        )
+        raise ExportProcessingError("validation_failed", quality_status="rejected")
 
     registry.register(fmt="pptx", profile="full_report", handler=fail_processor)
     runner = DurableLocalExportRunner(
@@ -1327,6 +1325,8 @@ async def test_durable_runner_failure_and_cancel_remain_terminal(env: ExportEnvi
     failed = await env.exports.get_job(failed_job.job.id)
     assert failed is not None
     assert failed.error_code == "validation_failed"
+    # Only the code is stored; the frontend words it in the reader's interface language.
+    assert failed.error is None
     assert failed.quality_status == "rejected"
     await runner.stop(grace_seconds=0.1)
 

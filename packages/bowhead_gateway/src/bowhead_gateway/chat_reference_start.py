@@ -85,6 +85,12 @@ def reference_composer_authoring_ready(request: Request) -> bool:
     return reference_initial_runtime_ready(request) and initial_reference_authoring_supported()
 
 
+def agent_start_use_ready(request: Request) -> bool:
+    """Whether a page may hand a Team Agent to a new chat (`/me` capabilities.composer.agent_start_use)."""
+    flag = os.environ.get("FEATURE_AGENT_START_USE_V1", "0").strip().lower() in {"1", "true", "yes"}
+    return flag and reference_composer_authoring_ready(request)
+
+
 def reference_mcp_writer_ready(
     request: Request,
     *,

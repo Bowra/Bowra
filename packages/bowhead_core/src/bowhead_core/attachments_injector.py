@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 
 # Single-attachment extracted text above this length → truncate and mark summary/requires deep-reading tool call.
 MAX_INLINE_CHARS = 5000
+# Appended to cut extracted text for the model. A user-facing preview drops it (`strip_truncation_marker`): the
+# preview carries `truncated` and the viewer words the cut in the interface language.
+TRUNCATION_MARKER = "\n\n[... content truncated ...]"
 # Hard limit for entire <attachments> block in Lead system prompt, preventing prompt stuffing
 MAX_BLOCK_CHARS = 20000
 
@@ -491,6 +494,12 @@ async def extract_attachment_bounded(art: _ArtLike, data: bytes, *, pptx_query: 
     return await asyncio.to_thread(_extract_one, art, data, pptx_query=pptx_query)
 
 
+def strip_truncation_marker(text: str) -> str:
+    """Extracted text without the model-facing truncation marker, for a preview that reports the cut itself."""
+    marker = TRUNCATION_MARKER.strip()
+    return text[: -len(marker)].rstrip() if text.endswith(marker) else text
+
+
 def _finalize(
     art: _ArtLike,
     text: str,
@@ -500,7 +509,7 @@ def _finalize(
     text = (text or "").strip()
     truncated = len(text) > MAX_INLINE_CHARS
     if truncated:
-        text = text[:MAX_INLINE_CHARS].rstrip() + "\n\n[... 内容被截断 ...]"
+        text = text[:MAX_INLINE_CHARS].rstrip() + TRUNCATION_MARKER
     return PreparedAttachment(
         artifact_id=art.id,
         filename=art.filename,

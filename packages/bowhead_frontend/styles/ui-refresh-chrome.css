@@ -1423,3 +1423,40 @@
   align-items: center;
   gap: 8px;
 }
+
+/* Start-page pin beside 首页 and 动态 (home-feed S3, FEATURE_HOME_FEED). The item fills the row and the pin sits at
+ * its end; the pinned row keeps its pin (accent), the other shows it on hover and keyboard focus. Touch screens and
+ * the phone drawer always show both, since there is no hover there. */
+:root:root .unified-sidebar-pin-row > :is(.unified-sidebar-nav-item, .unified-drawer-nav-item) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+:root:root .unified-sidebar-pin-row > .unified-sidebar-pin {
+  flex: none;
+  align-self: center;
+  margin-right: 4px;
+  color: var(--c-ink-3);
+}
+:root:root .unified-sidebar-pin-row > .unified-sidebar-pin[aria-pressed="true"] {
+  color: var(--c-accent);
+}
+:root:root .unified-sidebar-nav-group-row.unified-sidebar-pin-row:not(.is-pinned, :hover, :focus-within) > .unified-sidebar-pin {
+  opacity: 0;
+}
+@media (pointer: coarse) {
+  :root:root .unified-sidebar-nav-group-row.unified-sidebar-pin-row > .unified-sidebar-pin {
+    opacity: 1;
+  }
+}
+/* The once-per-account card under the work navigation. The sidebar is as narrow as a phone, so 知道了 goes under
+ * the message as Banner does below 640, instead of squeezing the message beside the title. */
+:root:root .unified-sidebar-landing-intro {
+  margin: 8px 8px 4px;
+}
+:root:root .unified-sidebar-landing-intro .ui-banner__actions {
+  order: 3;
+  flex-basis: 100%;
+  justify-content: flex-end;
+  margin: 0;
+  padding-left: 0;
+}

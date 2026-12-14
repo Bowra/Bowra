@@ -156,6 +156,14 @@ describe("ToolConfirmationCard for the requester", () => {
     ]);
   });
 
+  it("words a description the server hid instead of showing an empty line", async () => {
+    const base = teamDetail();
+    mocks.getDetail.mockResolvedValue({ ...base, item: { ...base.item, description: "", description_hidden: true } });
+    render(<ToolConfirmationCard confirmation={confirmation()} agentName="Trace Agent" />);
+    expect(await screen.findByText("tool_text.description_hidden")).toBeInTheDocument();
+    expect(screen.queryByText("Delete a contact")).not.toBeInTheDocument();
+  });
+
   it("says a trial still really runs the action, only inside an Owner draft trial", async () => {
     const view = render(<ToolConfirmationCard confirmation={confirmation()} agentName="Trace Agent" />);
     expect(await screen.findByText("contact-123")).toBeInTheDocument();

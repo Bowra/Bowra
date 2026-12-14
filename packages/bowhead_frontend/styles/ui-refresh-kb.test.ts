@@ -75,17 +75,6 @@ describe("base classes moved from inline styles", () => {
   });
 });
 
-describe("file preview viewer", () => {
-  it("solid panel, --r-4, overlay shadow, --c-scrim, 48 header with a hairline, 28 close", () => {
-    expect(rule(".kb-preview-overlay")).toMatchObject({ background: "var(--c-scrim)", "backdrop-filter": "none" });
-    expect(rule(".kb-preview-panel")).toMatchObject({ padding: "0", border: "0", "border-radius": "var(--r-4)", "box-shadow": "var(--shadow-overlay)" });
-    expect(rule(".kb-preview-head")).toMatchObject({ "min-height": "48px", "border-bottom": "var(--hairline) solid var(--c-separator)" });
-    expect(rule(".kb-preview-title")).toMatchObject({ "font-size": "var(--fs-dialog-title)", "font-weight": "650" });
-    expect(rule(".kb-preview-close")).toMatchObject({ width: "var(--control-h-md)", height: "var(--control-h-md)" });
-    expect(rule(".kb-preview-close", /pointer: coarse/)).toMatchObject({ width: "44px", height: "44px" });
-  });
-});
-
 describe("dialog and drawer interiors", () => {
   it("section labels lose the mono capitals; group blocks are filled at --r-3", () => {
     expect(rule(".kb-drawer-panel .sub-t")).toMatchObject({ "text-transform": "none", "font-family": "var(--font-control)", "font-weight": "600" });

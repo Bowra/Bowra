@@ -67,9 +67,12 @@ class TestBiQuerySubStepsHappy:
             "state": "success",
             "output_preview": "3 行",
             "error_kind": None,
+            # The interface words the count in its own language (english-run-audit S3); the text stays for older readers.
+            "facts": {"v": 1, "kind": "query_rows", "rows": 3},
         }
         assert sub[2]["label"] == "同比增长率"
         assert sub[2]["output_preview"] == "1 行"
+        assert sub[2]["facts"] == {"v": 1, "kind": "query_rows", "rows": 1}
 
     def test_mixed_success_failure(self) -> None:
         tc = _tc("bi_query", {"queries": ["a", "b"]})
@@ -150,6 +153,7 @@ class TestBiQuerySubStepsOutputPreview:
         sub = _build_bi_query_sub_steps(tc, inv)
         assert sub is not None
         assert sub[0]["output_preview"] == "250 行"
+        assert sub[0]["facts"] == {"v": 1, "kind": "query_rows", "rows": 250}
 
     def test_sample_rows_count_priority(self) -> None:
         # total_rows absent → fall to sample. row_count still ignored.
@@ -182,6 +186,7 @@ class TestBiQuerySubStepsOutputPreview:
         sub = _build_bi_query_sub_steps(tc, inv)
         assert sub is not None
         assert sub[0]["output_preview"] is None
+        assert "facts" not in sub[0]
 
 
 class TestBiQuerySubStepsSkipCases:

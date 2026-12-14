@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import { onCanvasOpened, onSectionAdded, onSectionPatched, resetCanvas } from "@/lib/canvas-store";
@@ -102,26 +102,17 @@ describe("a canvas edit on a Turn's own stream", () => {
 });
 
 describe("the work-file line opens this Turn's files", () => {
-  it("asks Results for the Turn's files when Results is available, and stays text otherwise", async () => {
-    const caps = await import("@/lib/use-results-capabilities");
-    const snapshot = vi.spyOn(caps, "useResultsCapabilitiesSnapshot");
+  it("asks Results for the Turn's files", async () => {
     const { RESULTS_TURN_FILES_EVENT } = await import("@/lib/canvas-workspace-focus");
     const asked: string[] = [];
     const listen = (event: Event) => asked.push((event as CustomEvent<{ turnId: string }>).detail.turnId);
     window.addEventListener(RESULTS_TURN_FILES_EVENT, listen);
     try {
-      snapshot.mockReturnValue({ workspace: true } as never);
       renderIntl(<ChatBubbleNew text="完成。" extras={{ report: null, workFiles: 2, turnId: "t_9" }} />);
       fireEvent.click(screen.getByRole("button", { name: /在成果中查看这一轮的文件/ }));
       expect(asked).toEqual(["t_9"]);
-      cleanup();
-      snapshot.mockReturnValue({ workspace: false } as never);
-      renderIntl(<ChatBubbleNew text="完成。" extras={{ report: null, workFiles: 2, turnId: "t_9" }} />);
-      expect(screen.queryByRole("button", { name: /在成果中查看这一轮的文件/ })).toBeNull();
-      expect(screen.getByTestId("turn-work-files")).toHaveTextContent("本轮没有交付文件 · 保存了 2 个工作文件");
     } finally {
       window.removeEventListener(RESULTS_TURN_FILES_EVENT, listen);
-      snapshot.mockRestore();
     }
   });
 });

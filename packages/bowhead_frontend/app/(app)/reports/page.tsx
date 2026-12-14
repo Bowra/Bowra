@@ -27,6 +27,9 @@ import {
   type ReportListQuery,
   type ReportStatus,
 } from "@/lib/api";
+import { fetchMe } from "@/lib/auth-api";
+import { legacyResultHref } from "@/lib/results-library";
+import { useAppRouter } from "@/lib/use-app-router";
 import { useReportsList } from "@/lib/use-reports-list";
 import { ReportStatusControl } from "@/components/canvas/report-status";
 import { reportStatusTransitions } from "@/lib/report-status-transitions";
@@ -70,7 +73,24 @@ function loadFailedKey(error: unknown): "load_failed_detail" | "load_failed_offl
 }
 
 export default function ReportsPage() {
+  const [legacy, setLegacy] = useState(false);
+  const router = useAppRouter();
+  useEffect(() => {
+    let active = true;
+    void fetchMe().then((me) => {
+      if (!active) return;
+      const href = me.capabilities?.my_results && legacyResultHref("reports",new URLSearchParams(window.location.search));
+      if (href) router.replace(href);
+      else setLegacy(true);
+    }).catch(() => { if (active) setLegacy(true); });
+    return () => { active = false; };
+  }, [router]);
+  return legacy ? <LegacyReportsPage /> : <main aria-busy="true" />;
+}
+
+function LegacyReportsPage() {
   const t = useTranslations("reports_page");
+  const tCommon = useTranslations("common");
   const pinActions = useResultPinActions("reports");
   const exportT = useTranslations("export_ui");
   const tStatus = useTranslations("report_status");
@@ -371,9 +391,9 @@ export default function ReportsPage() {
       {/* With at least 2 conditions met, show selected filters below the toolbar (tradeoff 20). */}
       <ActiveFilterChips
         filters={[
-          ...(q ? [{ key: "q", label: `${t("filter_chip_search")}：${q}`, onRemove: () => setQ("") }] : []),
+          ...(q ? [{ key: "q", label: `${t("filter_chip_search")}${tCommon("label_separator")}${q}`, onRemove: () => setQ("") }] : []),
           ...(workspaceFilter
-            ? [{ key: "workspace", label: `${t("filter_chip_space")}：${workspaceLabel(workspaceFilter)}`, onRemove: () => setWorkspaceFilter("") }]
+            ? [{ key: "workspace", label: `${t("filter_chip_space")}${tCommon("label_separator")}${workspaceLabel(workspaceFilter)}`, onRemove: () => setWorkspaceFilter("") }]
             : []),
         ]}
         onClearAll={() => { setQ(""); setWorkspaceFilter(""); }}

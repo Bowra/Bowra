@@ -292,6 +292,22 @@ async def test_owner_query_keeps_report_for_data_table_only_canvas(
 
     assert response.items[0].object_type == "report"
     assert response.authorized_total == 4
+    assert response.items[0].title == "季度经营报告" and response.items[0].title_is_default is False
+
+    # English run audit: a report with neither heading nor title was named 「报告」 for every reader; the page words
+    # the flag instead.
+    await canvas_store.set_title(canvas.id, "")
+    untitled = await query_owner_results(
+        session=session,
+        team_id="team_results",
+        request_body=ResultsQueryRequestV1(surface="explorer"),
+        scale_nav=True,
+        session_store=session_store,
+        canvas_store=canvas_store,
+        artifact_store=artifact_store,
+        cursor_codec=_codec(),
+    )
+    assert untitled.items[0].title == "Report" and untitled.items[0].title_is_default is True
 
 
 @pytest.mark.unit

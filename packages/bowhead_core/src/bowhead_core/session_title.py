@@ -1,18 +1,22 @@
-"""Session title generator — LLM 总结 session 标题.
+"""Session title generator: an LLM names the conversation after its first Turn.
 
-Orchestrator 在 turn 1 完成后异步调用；不阻塞主流程，失败降级为
-`user_text[:40]`（session_store.touch_session 的默认行为）。
+The Turn runner calls it asynchronously after the first successful Turn. It never
+blocks the Turn; on failure the session keeps its placeholder title (the start of
+the user's question, written by ``session_store.touch_session``).
 
-约束：
-- 输入：第一条 user_text + final_answer preview
-- 输出：≤ 16 字中文 / ≤ 32 字符英文的短 title
-- Writes back via session_store.set_title, which never overwrites an owner-renamed title
+Contract:
+- Input: the first user question, the start of the final answer and the title
+  language. The title language is the Turn's effective answer language, the
+  language the user reads the answer in; the request names it explicitly so the
+  title never depends on the language of the prompt itself.
+- Output: one short title, cut to a length that fits the language at a word boundary.
+- Writes back via ``session_store.set_title``, which never overwrites an owner-renamed title.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Final
 
 from bowhead_router import LLMRequest, Message
 
@@ -23,24 +27,60 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-SYSTEM_PROMPT = """你给一次数据分析对话起一个短标题（像给文档起名）。
+# Language-neutral and identical for every request, so the system prompt stays one
+# cacheable block; the title language travels in the request.
+SYSTEM_PROMPT = """You write a short title for a data-analysis conversation, the way a document gets a name.
 
-输入：用户第一条问题 + 系统回答的前几句。
-输出：5-16 字的中文短标题。
+The request gives the title language, the user's first question and the start of the answer. The title is shown in the conversation list and in notifications, so it is written in the title language, whatever language the question or the data uses. Names copied from the data, such as store, brand or product names, keep their original spelling.
 
-要求：
-- 概括问了什么（指标 + 时间 + 维度）
-- 不含标点结尾；不加引号
-- 不要以"关于"、"如何"这种虚词开头
-- 纯中文（除非问题里就是英文）
+A good title:
+- says what was asked: the measure, the period and the breakdown;
+- is short: about 2 to 8 words, or 5 to 16 characters in a language written without spaces, such as Chinese;
+- has no quotation marks and no closing punctuation;
+- starts with the subject, not with a filler such as "About" or "How to".
 
-示例：
-  Q: 今年 GMV 是多少？ → "2026 GMV 概览"
-  Q: 为什么双11销售下滑 → "双11销售下滑归因"
-  Q: 最近经营怎么样 → "近30天业务复盘"
-  Q: 近7天每日订单量 → "近7天订单趋势"
+Examples:
+  Title language: American English. Question: 今年 GMV 是多少？ → 2026 GMV overview
+  Title language: Simplified Chinese. Question: Why did sales drop on Singles' Day? → 双11销售下滑归因
+  Title language: German. Question: How has business been lately? → Geschäftsrückblick der letzten 30 Tage
+  Title language: American English. Question: Daily orders for the last 7 days → Daily orders, last 7 days
 
-只输出标题一行，不要解释。"""
+Output only the title, on one line, with no explanation."""
+
+#: Title length cap, in characters, for languages that separate words with spaces.
+_TITLE_MAX_CHARS: Final = 60
+#: Shorter caps for answer languages written without spaces between words.
+_TITLE_MAX_CHARS_BY_LANGUAGE: Final[dict[str, int]] = {"zh-CN": 32}
+#: Separators left dangling at the end after a title is cut at a word boundary.
+_TRAILING_SEPARATORS: Final = " ,;:·-–—/&|"
+
+
+def _title_language_line(output_language: str | None) -> str:
+    """Name the title language for the request; without a resolved language, follow the question."""
+
+    if not output_language:
+        return "Title language: the language of the user's question (English when the question has no clear language)"
+    from bowhead_core.language_directive import language_name_in_english
+
+    return f"Title language: {language_name_in_english(output_language)} ({output_language})"
+
+
+def clip_title(title: str, *, output_language: str | None = None) -> str:
+    """Cut an over-long title to its language's cap, at the last word boundary when there is one.
+
+    Text without spaces (for example Chinese), or whose last boundary would drop more
+    than half of the cap, is cut at the cap itself.
+    """
+
+    limit = _TITLE_MAX_CHARS_BY_LANGUAGE.get(output_language or "", _TITLE_MAX_CHARS)
+    if len(title) <= limit:
+        return title
+    head = title[:limit]
+    if not title[limit].isspace():
+        words = head.rsplit(maxsplit=1)
+        if len(words) == 2 and len(words[0]) >= limit // 2:
+            head = words[0]
+    return head.rstrip(_TRAILING_SEPARATORS) or title[:limit]
 
 
 async def generate_title(
@@ -50,31 +90,17 @@ async def generate_title(
     final_answer: str,
     agent_type: str = "echo",  # Tiered: title generation is a small internal task → fast tier (echo)
     trace_id: str = "",
-    # i18n v1: None uses SYSTEM_PROMPT's default (Chinese only unless the query is English)
-    language_context: Any | None = None,
+    output_language: str | None = None,
 ) -> str | None:
-    """调 LLM 生成标题；失败返 None（调用方保留现有 title）."""
-    prompt = f"用户第一条问题：{user_text[:300]}\n回答摘要：{final_answer[:300]}\n\n输出标题："
-    # i18n v1: append the output-language directive (keep SYSTEM_PROMPT intact for full cache reuse)
-    system = SYSTEM_PROMPT
-    if language_context is not None:
-        from bowhead_core.language_directive import build_language_directive
-
-        directive = build_language_directive(
-            language_context,
-            "lead",
-            catalog=None,  # session_title needs no glossary
-            include_tool_constraint=False,  # Plain-text generation; no tool calls
-        )
-        if directive:
-            system = system + directive
+    """Ask the LLM for a title in ``output_language``; return None on failure (the caller keeps the current title)."""
+    prompt = f"{_title_language_line(output_language)}\nUser's first question: {user_text[:300]}\nStart of the answer: {final_answer[:300]}\n\nTitle:"
     try:
         resp = await router.invoke(
             agent_type,
             LLMRequest(
                 model="",
                 messages=[Message(role="user", content=prompt)],
-                system=system,
+                system=SYSTEM_PROMPT,
                 temperature=0.5,
                 max_output_tokens=40,
                 trace_id=f"title:{trace_id}",
@@ -87,8 +113,7 @@ async def generate_title(
     title = (resp.content or "").strip().replace("\n", " ")
     # Remove common prefixes and wrappers
     title = title.strip("\"'“”‘’`·:- ").strip()
-    if len(title) > 32:
-        title = title[:32]
+    title = clip_title(title, output_language=output_language)
     if len(title) < 2:
         return None
     return title
@@ -103,16 +128,16 @@ async def generate_and_store_title(
     final_answer: str,
     agent_type: str = "echo",  # Tiered: title generation is a small internal task → fast tier (echo)
     trace_id: str = "",
-    language_context: Any | None = None,
+    output_language: str | None = None,
 ) -> str | None:
-    """完整链路：生成 → 写回 session_store；成功返回新 title."""
+    """Generate a title and write it back to the session store; return the new title when written."""
     new_title = await generate_title(
         router,
         user_text=user_text,
         final_answer=final_answer,
         agent_type=agent_type,
         trace_id=trace_id,
-        language_context=language_context,
+        output_language=output_language,
     )
     if new_title:
         try:

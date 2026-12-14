@@ -56,7 +56,8 @@ import { EntitlementReadOnlyChip } from "./entitlement-banner";
 import { RevisionTargetBar } from "./revision-target-bar";
 import { PlanIcon, type PlanIconName } from "./plan-card";
 import { usePlanningModePref } from "@/lib/planning-mode-pref";
-import { COMPOSER_MENU_MAX_HEIGHT, composerFocusFallbackTarget, focusComposerFallback, useComposerFocusFallback } from "@/lib/composer-menu";
+import { COMPOSER_MENU_MAX_HEIGHT, composerFocusFallbackTarget, focusComposerFallback, holdComposerFocus, useComposerFocusFallback } from "@/lib/composer-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import { MENU_DESCRIPTION_ATTR, MenuFloating, MenuItemReason, useMenu, useMenuItem } from "@/components/ui/menu";
 import {
   canonicalizeComposerAttachmentRef,
@@ -98,14 +99,17 @@ import {
 import { copyComposerReferenceSnapshot } from "@/lib/composer-reference-transfer";
 import {
   ArrowUp as LucideArrowUp,
+  Newspaper as LucideNewspaper,
   Plus as LucidePlus,
   Square as LucideSquare,
+  X as LucideX,
 } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { referencedSlides, toggleSlide, type PresentationSelection } from "@/lib/presentation-selection";
 import { referencedDocumentPages, toggleDocumentPage, type DocumentSelection } from "@/lib/document-selection";
 import { openCommentView, removeComment, type DocumentComments, type PresentationComments } from "@/lib/office-comments";
 import { ComposerNotices, orderComposerNotices, type ComposerNoticeItem } from "./composer-notices";
+import { CHAT_MESSAGE_COUNTER_FROM, CHAT_MESSAGE_MAX_CHARS, countMessageCharacters } from "@/lib/chat-message-length";
 import { useAgentTrialChat, useTrialClosedHint, useTrialSendHint } from "./agent-trial-chat";
 import { trialInputDocument, type TrialReference } from "@/lib/agent-trial";
 import { useComposerFileDrop, type ComposerDropVerdict } from "./use-composer-file-drop";
@@ -271,8 +275,14 @@ interface Props {
   draftReconcileEpoch?: number;
   /** Legacy/default-off Chat must remain usable when IndexedDB is unavailable. */
   draftPersistenceFailureMode?: "block" | "warn";
-  /** Focus the textarea when this composer instance mounts after explicit user intent. */
+  /** Focus the input when this composer instance mounts, or later when this turns on, after explicit user intent. */
   autoFocus?: boolean;
+  /**
+   * Where the staged message came from (a 动态 card, home-feed FR13): a removable chip first in the attachment
+   * row. It also goes when the person empties the composer, so a different message is not counted as following
+   * up that card.
+   */
+  originChip?: { label: string; removeLabel: string; onRemove: () => void } | null;
   /** Hide only the view while preserving draft and upload state. */
   hidden?: boolean;
   /** Stable, low-cardinality placement label for responsive-layout telemetry. */
@@ -721,6 +731,7 @@ function V2ComposerScope({
   slideToggleRequest = null, onReferencedSlidesChange, onReferencedCommentsChange,
   lastUserText, lastUserAttachments = [], onReplay, readOnly, recoveryLocked = false, draftPersistenceScope = null, onPendingActionHydrated, draftReconcileEpoch = 0, draftPersistenceFailureMode = "block", autoFocus, hidden, surface = "workbench", stopRequested = false, awaitingAnswer = false, draftControlRef,
   fileDropTargetRef, sendBlockedReason = null, draftTransferLocked, transferNotice = null, submitRequest, onSubmissionShapeChange,
+  originChip = null,
 }: Props & { draftTransferLocked: boolean; transferNotice?: ComposerNoticeItem | null }) {
   const t = useTranslations("composer");
   const tDrive = useTranslations("google_drive");
@@ -2484,6 +2495,36 @@ function V2ComposerScope({
   );
   const hasCompletedAttachments = completedItems.length > 0;
 
+  // The origin chip goes once the person empties a composer that held its message (sending empties it too, after the
+  // page has taken the message). Before the staged message arrives the composer is empty, and that keeps the chip.
+  const hasInput = Boolean(val.trim()) || items.length > 0 || Boolean(inputDocument?.nodes.some((node) => node.type === "reference"));
+  const hasOrigin = originChip !== null;
+  const removeOriginRef = useRef(originChip?.onRemove);
+  removeOriginRef.current = originChip?.onRemove;
+  const originFilledRef = useRef(false);
+  useEffect(() => {
+    if (!hasOrigin) {
+      originFilledRef.current = false;
+      return;
+    }
+    if (hasInput) {
+      originFilledRef.current = true;
+      return;
+    }
+    if (!originFilledRef.current) return;
+    originFilledRef.current = false;
+    removeOriginRef.current?.();
+  }, [hasInput, hasOrigin]);
+
+  // autoFocus puts the cursor here once each time it turns on, at mount or later (the page read a request after this
+  // composer mounted), and keeps it here while a client navigation settles (holdComposerFocus).
+  useEffect(() => {
+    if (!autoFocus) return;
+    return holdComposerFocus(() =>
+      composerMountedRef.current ? composerFocusFallbackTarget(composerRef.current, textareaRef.current) : null,
+    );
+  }, [autoFocus]);
+
   // Workbench Spec §4: drop files into the conversation column (the input itself on the homepage without a column),
   // equivalent to clicking attachment upload (same addFile, validation and upload).
   const composerWrapRef = useRef<HTMLDivElement | null>(null);
@@ -2523,7 +2564,7 @@ function V2ComposerScope({
   const dropAnnouncement = fileDrop.verdict
     ? (() => {
         const copy = dropCopy(fileDrop.verdict);
-        return `${copy.title}。${copy.hint}`;
+        return t("drop_announcement", { title: copy.title, hint: copy.hint });
       })()
     : fileDrop.dropped
       ? fileDrop.dropped.kind === "accept"
@@ -2589,6 +2630,8 @@ function V2ComposerScope({
     // The wire text of a trial message names the Agent ("@Agent question"), like any @ message.
     const presentationText = trialDocument ? inputDocumentDisplayText(trialDocument) : currentValueRef.current;
     const text = referenceDocument || revisionBinding ? presentationText : presentationText.trim();
+    // Over the gateway's limit: the notice under the input already says so (long-user-input S2).
+    if (text.length > CHAT_MESSAGE_MAX_CHARS && countMessageCharacters(text) > CHAT_MESSAGE_MAX_CHARS) return;
     if (referenceDocument) {
       if (!referenceInputEnabled || !draftPersistenceScope || draftPersistenceUnavailableRef.current
         || (referencePlanningUnavailable && !trialDocument)) {
@@ -3169,9 +3212,17 @@ function V2ComposerScope({
   const inputName = inputPrompt.replace(/^↻\s*/u, "");
   const hasInputReferences = Boolean(inputDocument?.nodes.some((node) => node.type === "reference"));
   const hasTaskText = hasInputReferences ? Boolean(inputDocumentTextContent(inputDocument!).trim()) : Boolean(val.trim());
+  // long-user-input S2: count the string a send would post (submit trims it unless it carries references or a
+  // revision), in code points as the gateway does. A code point count never exceeds `.length`, so shorter drafts
+  // skip counting.
+  const messageLength = val.length < CHAT_MESSAGE_COUNTER_FROM
+    ? val.length
+    : countMessageCharacters(hasInputReferences || documentRevision ? val : val.trim());
+  const messageCounterShown = !readOnly && messageLength >= CHAT_MESSAGE_COUNTER_FROM;
+  const messageTooLong = !readOnly && messageLength > CHAT_MESSAGE_MAX_CHARS;
   const referenceEntryBlocked = hasInputReferences && (!referenceInputEnabled || referencePlanningUnavailable);
   const revisionEntryBlocked = Boolean(documentRevision && (draftSaveFailed || draftPersistenceUnavailable || running || items.length > 0 || documentRevision.target.session_id !== draftPersistenceScope?.requestedSessionId));
-  const sendDisabled = revisionEntryBlocked || referenceEntryBlocked || readOnly || mutationLocked || stopPending || trialPreparing || (inSteerMode
+  const sendDisabled = revisionEntryBlocked || referenceEntryBlocked || readOnly || mutationLocked || stopPending || trialPreparing || messageTooLong || (inSteerMode
     ? (!hasTaskText && !hasCompletedAttachments) || anyUploading || steerPending || compositionFenced
     : disabled
       || sendPending
@@ -3359,6 +3410,16 @@ function V2ComposerScope({
   if (sendBlockedNote) {
     composerNotices.push({ id: "send-blocked", tone: "neutral", text: sendBlockedNote, textId: sendBlockedNoteId, testId: "composer-send-blocked" });
   }
+  if (messageTooLong) {
+    // The sentence stays the same while the reader edits, so the alert is read once; the count beside Send moves.
+    composerNotices.push({
+      id: "message-too-long",
+      tone: "error",
+      text: t("message_too_long", { limit: CHAT_MESSAGE_MAX_CHARS }),
+      textId: `${noticeBaseId}-too-long`,
+      testId: "composer-message-too-long",
+    });
+  }
   const shownNotice = orderComposerNotices(composerNotices)[0];
 
   const acceptSuggestion = () => {
@@ -3461,7 +3522,7 @@ function V2ComposerScope({
       onClick={() => submitEntry()}
       title={t("steer_send_title")}
       aria-label={t("steer_send_label")}
-      aria-describedby={actionTooltipId}
+      aria-describedby={sendDisabled && shownNotice?.textId ? `${actionTooltipId} ${shownNotice.textId}` : actionTooltipId}
     >
       <ComposerGlyph kind="send" />
     </button>
@@ -3555,22 +3616,35 @@ function V2ComposerScope({
           }
         }}
       >
-        {items.length ? (
+        {items.length || originChip ? (
           <div className="v2-composer-attachments">
-            <span
-              className="composer-v2__sr-only"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              {duplicateFlashId
-                ? tAttachment("duplicate")
-                : items.some((item) => item.status === "error")
-                  ? t("upload_status_failed")
-                  : items.some((item) => item.status !== "done")
-                    ? t("upload_status_busy")
-                    : t("upload_status_ready")}
-            </span>
+            {originChip ? (
+              <span className="v2-chip-wrap">
+                <span className="v2-chip composer-v2__origin-chip" data-testid="composer-origin-chip">
+                  <span className="v2-chip__icon" aria-hidden="true">
+                    <LucideGlyph icon={LucideNewspaper} size={16} aria-hidden="true" />
+                  </span>
+                  <span className="v2-chip__name" title={originChip.label}>{originChip.label}</span>
+                  <IconButton size="sm" icon={<LucideGlyph icon={LucideX} size={14} aria-hidden="true" />} label={originChip.removeLabel} onClick={originChip.onRemove} />
+                </span>
+              </span>
+            ) : null}
+            {items.length ? (
+              <span
+                className="composer-v2__sr-only"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {duplicateFlashId
+                  ? tAttachment("duplicate")
+                  : items.some((item) => item.status === "error")
+                    ? t("upload_status_failed")
+                    : items.some((item) => item.status !== "done")
+                      ? t("upload_status_busy")
+                      : t("upload_status_ready")}
+              </span>
+            ) : null}
             {items.map((it) => (
               <AttachmentChip
                 key={it.localId}
@@ -3906,6 +3980,12 @@ function V2ComposerScope({
             )}
           </div>
           <div className="composer-v2__actions">
+            {messageCounterShown ? (
+              <span className="composer-v2__counter" data-over={messageTooLong ? "true" : undefined} data-testid="composer-message-counter">
+                <span aria-hidden="true">{t("message_counter", { length: messageLength, limit: CHAT_MESSAGE_MAX_CHARS })}</span>
+                <span className="composer-v2__sr-only">{t("message_counter_label", { length: messageLength, limit: CHAT_MESSAGE_MAX_CHARS })}</span>
+              </span>
+            ) : null}
             {readOnly || !steerDraftReady ? null : stopButton}
             {readOnly ? null : primaryAction}
             {readOnly ? null : (

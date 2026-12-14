@@ -4,7 +4,7 @@ A revised deliverable is recorded as a new version of the same file: the writer 
 target, the store checks its scope inside the insert transaction, and history stays linear.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import aiosqlite
 import pytest
@@ -507,6 +507,43 @@ async def test_pruning_waits_while_a_turn_of_the_session_is_running_or_paused(st
 
 def _ago(**delta: float) -> str:
     return (datetime.now(UTC) - timedelta(**delta)).isoformat(timespec="seconds")
+
+
+async def test_pruning_waits_while_the_worker_of_a_completed_turn_is_still_finishing(store: ArtifactStore) -> None:
+    """116 on 1.8.69: the Turn that wrote v4 was completed, but its worker was still publishing its history.
+
+    Pruning removed v1 one second after completion, the publication's file check refused it, and the
+    Turn went unbilled with no history saved. Its chat dispatch was still open with a live lease. A
+    dispatch whose lease ran out (a stopped process) or that settled no longer holds the file.
+    """
+    v = await _chain(store, ["t1", "t2", "t3", "t4"])
+    candidates = await store.prune_version_candidates([v[0].id])
+    assert candidates == [v[0].id], "t4 is completed: only the dispatch can hold the file"
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("CREATE TABLE chat_turn_spawn_dispatch (turn_id TEXT PRIMARY KEY, session_id TEXT, state TEXT, lease_expires_at TEXT)")
+        await db.commit()
+
+    async def holds(state: str, lease_expires_at: datetime, *, session: str = "s1") -> bool:
+        async with aiosqlite.connect(store.db_path) as db:
+            await db.execute("DELETE FROM chat_turn_spawn_dispatch")
+            # Stored as the dispatch writes it: ISO with microseconds and an offset.
+            await db.execute("INSERT INTO chat_turn_spawn_dispatch VALUES ('t4', ?, ?, ?)", (session, state, lease_expires_at.isoformat()))
+            await db.commit()
+        deferred = await store.version_prune_deferred(v[0].id)
+        assert deferred == (await store.prune_version_candidates([v[0].id]) == []), "Both checks apply the same rule"
+        return deferred
+
+    now = datetime.now(UTC)
+    for state in ("claimed", "spawned", "drain_pending"):
+        assert await holds(state, now + timedelta(seconds=25)), state
+    assert await store.prune_versions(candidates, kb_protected=set()) == 0, "The write transaction rechecks the dispatch"
+    assert await holds("spawned", (now + timedelta(seconds=25)).astimezone(timezone(timedelta(hours=8)))), "Compared as times, not text"
+    assert not await holds("spawned", now - timedelta(seconds=5)), "The lease ran out: the process stopped renewing it"
+    assert not await holds("drain_pending", now - timedelta(days=43)), "A dispatch left open for weeks holds nothing"
+    assert not await holds("terminal", now + timedelta(seconds=25))
+    assert not await holds("failed", now + timedelta(seconds=25))
+    assert not await holds("spawned", now + timedelta(seconds=25), session="s9"), "A dispatch of another session"
+    assert await store.prune_versions(candidates, kb_protected=set()) == 1
 
 
 async def test_a_turn_left_paused_after_its_questions_ended_stops_holding_pruning(store: ArtifactStore) -> None:

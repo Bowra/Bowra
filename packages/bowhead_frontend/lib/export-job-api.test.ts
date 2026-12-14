@@ -41,6 +41,19 @@ describe("normalizeExportJobDTO", () => {
     });
   });
 
+  it("carries the durable job's failure code", () => {
+    const job = normalizeExportJobDTO({
+      job_id: "exp_v2",
+      canvas_id: "cv_1",
+      format: "pdf",
+      status: "failed",
+      error_code: "worker_lost",
+      error: null,
+    });
+
+    expect(job).toMatchObject({ status: "failed", errorCode: "worker_lost", error: null });
+  });
+
   it("keeps known running statuses unchanged", () => {
     const job = normalizeExportJobDTO({
       jobId: "job_2",

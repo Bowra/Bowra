@@ -22,7 +22,7 @@ from typing import Protocol
 
 from bowhead_router.errors import InvocationOutcomeUnknownError, LLMTargetFailure, sanitize_upstream_text
 from bowhead_router.input_admission import LLMInputAdmissionError, admit_dispatch_input
-from bowhead_router.request_record import record_request
+from bowhead_router.request_record import RequestRecordRef, record_request
 from bowhead_router.types import LLMRequest, TokenUsage
 
 logger = logging.getLogger(__name__)
@@ -275,6 +275,7 @@ async def begin_physical_invocation(
     request: Mapping[str, object],
     input_request: LLMRequest | None = None,
     input_family: str | None = None,
+    record_ref: RequestRecordRef | None = None,
 ) -> PhysicalInvocationAttempt | None:
     # Input authority is required even for a caller without a Terminal hook.
     # A denied local preparation must not reserve a billable invocation ticket.
@@ -294,6 +295,10 @@ async def begin_physical_invocation(
             request_digest=request_digest,
             usage_event_id=usage_event_id,
             subagent_id=getattr(input_request, "invocation_subagent_id", None),
+            record_ref=record_ref,
+            messages=getattr(input_request, "messages", None),
+            agent_type=getattr(input_request, "invocation_agent_type", "unknown"),
+            summary_only=getattr(input_request, "summary_only", False),
         )
 
     hook = _CURRENT_HOOK.get()

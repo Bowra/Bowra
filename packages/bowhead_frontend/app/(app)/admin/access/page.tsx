@@ -3,7 +3,8 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
-import { RuleGroupDialog } from "@/components/admin/access/local-directory-dialogs";
+import { directoryError } from "@/components/admin/access/departments";
+import { RuleGroupDialog, RuleSummary } from "@/components/admin/access/local-directory-dialogs";
 import { Tab, Tabs, TabList, TabPanel } from "@/components/ui/tabs";
 import { KnowledgeGrantReport } from "@/components/admin/access/knowledge-grant-report";
 import { GrantTarget, teamMemberOptions, RESOURCE_KINDS, ResourceGrantForm, permissionsForResource } from "@/components/admin/access/resource-grant-form";
@@ -32,6 +33,7 @@ import {
   type ResourceGrant,
   addGroupMember,
   createAccessGroup,
+  deleteRuleGroup,
   explainPermission,
   fetchAccessGroups,
   fetchGroupMembers,
@@ -189,6 +191,7 @@ export default function AdminAccessPage() {
   const showFailure = (err: unknown) => setError(shownError(t(adminAccessErrorKey(err)), err));
   // Mobile width (< 640) turns both tables into list rows (decision 12).
   const listLayout = useListRowsLayout();
+  const [pendingRuleDelete, setPendingRuleDelete] = useState<AccessGroup | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<{ userId: string; name: string } | null>(null);
   const [pendingRevoke, setPendingRevoke] = useState<GrantConfirmTarget | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -199,6 +202,7 @@ export default function AdminAccessPage() {
     action: () => Promise<unknown>,
     close: () => void,
     focusAfter: () => HTMLElement | null,
+    onFailure: (error: unknown) => void = showFailure,
   ) => {
     if (confirmBusy) return;
     setConfirmBusy(true);
@@ -208,7 +212,7 @@ export default function AdminAccessPage() {
       keepFocusAfterRemoval(focusAfter);
       reload();
     } catch (err) {
-      showFailure(err);
+      onFailure(err);
     } finally {
       setConfirmBusy(false);
       close();
@@ -216,6 +220,7 @@ export default function AdminAccessPage() {
   };
   const auth = useAuthRedirect({ requireTeamAdmin: true });
   const teamId = auth.me?.team_id;
+  const departmentsEnabled = auth.me?.capabilities?.local_departments === true;
   const localDirectory = auth.me?.capabilities?.local_directory === true;
 
   const [groups, setGroups] = useState<AccessGroup[]>([]);
@@ -507,11 +512,18 @@ export default function AdminAccessPage() {
               <span>{selectedGroup ? selectedGroup.name : "-"}</span>
             </div>
             {selectedGroup?.membership_rule ? <div>
-              <p>{directoryText("ruleGroup")} · {[selectedGroup.membership_rule.department, selectedGroup.membership_rule.title].filter(Boolean).join(" · ")}</p>
-              {localDirectory && teamId && (
-                <Button onClick={() => setRuleDialog({ teamId, group: selectedGroup })}>
-                  {directoryText("editRule")}
-                </Button>
+              <RuleSummary key={selectedGroup.id} rule={selectedGroup.membership_rule} teamId={selectedGroup.team_id} departmentsEnabled={departmentsEnabled} />
+              {localDirectory && teamId && (departmentsEnabled || !selectedGroup.membership_rule.department_id) && (
+                <>
+                  <Button onClick={() => setRuleDialog({ teamId, group: selectedGroup })}>
+                    {directoryText("editRule")}
+                  </Button>
+                  {!selectedGroup.directory_managed && !selectedGroup.workspace_id && selectedGroup.team_id === teamId && (
+                    <Button variant="secondary" onClick={() => setPendingRuleDelete(selectedGroup)}>
+                      {directoryText("deleteRule")}
+                    </Button>
+                  )}
+                </>
               )}
             </div> : selectedGroup?.directory_managed ? <p>{t("directory_managed")}</p> : <form className="access-form" onSubmit={onAddMember}>
               {localDirectory ? <GrantTarget
@@ -790,6 +802,7 @@ export default function AdminAccessPage() {
 
       {ruleDialog && localDirectory && ruleDialog.teamId === teamId && (
         <RuleGroupDialog
+          departmentsEnabled={departmentsEnabled}
           teamId={ruleDialog.teamId}
           group={ruleDialog.group}
           onClose={() => {
@@ -803,6 +816,34 @@ export default function AdminAccessPage() {
           }}
         />
       )}
+      {pendingRuleDelete?.membership_rule && localDirectory && teamId && pendingRuleDelete.team_id === teamId ? (
+        <ConfirmDialog
+          role="alertdialog"
+          title={directoryText("deleteFor", { name: pendingRuleDelete.name })}
+          description={directoryText("deleteHint", { count: pendingRuleDelete.member_count })}
+          confirmLabel={directoryText("deleteRule")}
+          busy={confirmBusy}
+          closeOnBackdrop={false}
+          onCancel={() => setPendingRuleDelete(null)}
+          onConfirm={() =>
+            void runConfirmed(
+              async () => {
+                if (!pendingRuleDelete.membership_rule) return;
+                await deleteRuleGroup(teamId, pendingRuleDelete.id, pendingRuleDelete.membership_rule.revision);
+                setSelectedGroupId("");
+                setGroups((current) => current.filter((group) => group.id !== pendingRuleDelete.id));
+                setMembers([]);
+                setGrants((current) =>
+                  current.filter((grant) => grant.principal_type !== "group" || grant.principal_id !== pendingRuleDelete.id),
+                );
+              },
+              () => setPendingRuleDelete(null),
+              () => membersHeadingRef.current,
+              (err) => setError(shownError(directoryText(directoryError(err, "deleteFailed")), err)),
+            )
+          }
+        />
+      ) : null}
       {pendingRemoval && selectedGroup ? (
         <ConfirmDialog
           title={t("remove_member_confirm_title", { name: pendingRemoval.name })}

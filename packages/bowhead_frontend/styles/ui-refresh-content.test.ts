@@ -237,10 +237,3 @@ describe("chat data tables (DESIGN.md Data tables)", () => {
     });
   });
 });
-
-describe("brand appears once", () => {
-  it("hides the agent pages' brand link", () => {
-    expect(rule(".am-topbar > .am-brand")).toEqual({ display: "none" });
-    expect(rule(".am-topbar")).toEqual({ "justify-content": "flex-end" });
-  });
-});

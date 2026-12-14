@@ -16,6 +16,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
+from bowhead_core.file_library import results_library_enabled
 from bowhead_core.notification_service import SCHEDULED_TASKS_PATH
 from bowhead_core.session_path import session_path
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -519,26 +520,52 @@ async def get_home_snapshot(
     active = sorted(active, key=lambda item: item.updatedAt or item.startedAt or "", reverse=True)[:4]
 
     outputs: list[HomeOutputItemDTO] = []
-    report_canvas_ids: set[str] = set()
-    source_started = monotonic()
-    try:
-        reports = await _collect_reports(request, user, scope)
-        outputs.extend(reports)
-        report_canvas_ids = {str(item.metadata["canvasId"]) for item in reports if item.metadata.get("canvasId")}
-        _record_source_metric("reports", "success", source_started)
-    except Exception as exc:
-        _record_issue(issues, "reports", exc)
-        _record_source_metric("reports", "error", source_started)
-    source_started = monotonic()
-    try:
-        outputs.extend(
-            await _collect_deliverables(request, user, scope, report_canvas_ids),
-        )
-        _record_source_metric("artifacts", "success", source_started)
-    except Exception as exc:
-        _record_issue(issues, "artifacts", exc)
-        _record_source_metric("artifacts", "error", source_started)
-    outputs = sorted(outputs, key=lambda item: item.updatedAt, reverse=True)[:4]
+    if results_library_enabled():
+        from bowhead_gateway.results_library import LibraryQuery, query_library, result_href
+
+        try:
+            page = await query_library(request, user, LibraryQuery(workspace_id=scope.workspace_id, limit=4), home=True)
+            for row in page["items"]:
+                report = row["kind"] == "report"
+                outputs.append(
+                    HomeOutputItemDTO(
+                        id=row["key"] if report else "deliverable:" + row["file_id"],
+                        kind="report" if report else "deliverable",
+                        title=row["title"],
+                        format=row.get("format"),
+                        actionUrl=result_href(row, scope.workspace_id),
+                        sessionId=row.get("session_id") or row.get("open_session_id"),
+                        createdAt=row["created_at"],
+                        updatedAt=row["event_at"],
+                        metadata={"canvasId": row["canvas_id"], "sectionsCount": row["sections_count"]} if report else {"artifactId": row["file_id"]},
+                    )
+                )
+            for issue in page["issues"]:
+                issues.append(HomeSourceIssueDTO(source="artifacts" if issue["source"] == "deliverables" else "reports", code=issue["code"]))
+        except Exception as exc:
+            _record_issue(issues, "reports", exc)
+            _record_issue(issues, "artifacts", exc)
+    else:
+        report_canvas_ids: set[str] = set()
+        source_started = monotonic()
+        try:
+            reports = await _collect_reports(request, user, scope)
+            outputs.extend(reports)
+            report_canvas_ids = {str(item.metadata["canvasId"]) for item in reports if item.metadata.get("canvasId")}
+            _record_source_metric("reports", "success", source_started)
+        except Exception as exc:
+            _record_issue(issues, "reports", exc)
+            _record_source_metric("reports", "error", source_started)
+        source_started = monotonic()
+        try:
+            outputs.extend(
+                await _collect_deliverables(request, user, scope, report_canvas_ids),
+            )
+            _record_source_metric("artifacts", "success", source_started)
+        except Exception as exc:
+            _record_issue(issues, "artifacts", exc)
+            _record_source_metric("artifacts", "error", source_started)
+        outputs = sorted(outputs, key=lambda item: item.updatedAt, reverse=True)[:4]
 
     result = HomeSnapshotDTO(
         generatedAt=_now(),

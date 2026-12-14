@@ -199,4 +199,31 @@ describe("TableGroupRow", () => {
     expect(screen.getByRole("rowheader").textContent).toBe("Team Skills");
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  it("puts cells after the header cell in the same row, so a group value lines up with its column", () => {
+    render(
+      <Table label="Tools">
+        <tbody aria-label="Data">
+          <TableGroupRow
+            colSpan={2}
+            title="Data"
+            cells={
+              <>
+                <td>
+                  <button type="button" role="switch" aria-checked="true" aria-label="Group switch: Data" />
+                </td>
+                <td />
+              </>
+            }
+          />
+        </tbody>
+      </Table>,
+    );
+    const header = screen.getByRole("rowheader");
+    expect(header.getAttribute("colspan")).toBe("2");
+    const row = header.closest("tr")!;
+    expect(row.className).toContain("ui-table-group-row");
+    expect(Array.from(row.children).map((cell) => cell.tagName)).toEqual(["TH", "TD", "TD"]);
+    expect(row.children[1]!.contains(screen.getByRole("switch", { name: "Group switch: Data" }))).toBe(true);
+  });
 });

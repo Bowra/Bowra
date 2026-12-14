@@ -24,7 +24,7 @@ vi.mock("next-intl", () => ({
 }));
 
 import { AgentTrace } from "./AgentTrace";
-import { humanLabel } from "./running-band-model";
+import { stepDisplayName } from "./step-name";
 import { stepsToStepViews } from "./step-view";
 
 afterEach(() => {
@@ -155,10 +155,10 @@ describe("运行带当前行与步骤行同一口径", () => {
     for (const [name, payload] of callEvents("t-band", "python_sandbox").slice(0, 3)) {
       dispatchToTurnStore(name, payload);
     }
-    expect(humanLabel(viewsOf("t-band")[0]!, false)).toBe("Write code");
+    expect(stepDisplayName(viewsOf("t-band")[0]!, false)).toBe("Write code");
     for (const [name, payload] of callEvents("t-band", "python_sandbox").slice(3, 5)) {
       dispatchToTurnStore(name, payload);
     }
-    expect(humanLabel(viewsOf("t-band")[0]!, false)).toBe("Run Code");
+    expect(stepDisplayName(viewsOf("t-band")[0]!, false)).toBe("Run Code");
   });
 });

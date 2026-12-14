@@ -24,7 +24,7 @@ export type SettingsTabId =
   | "file-retention" | "reference-retention" | "team-operations" | "run-limits";
 
 export type SettingsScope = "personal" | "feature" | "team" | "space";
-export type SettingsGateKey = "access_requests" | "feedback_loop" | "file_library";
+export type SettingsGateKey = "access_requests" | "file_library";
 export type SettingsGroupKey =
   | "personal"
   | "team_people"
@@ -144,7 +144,7 @@ const TAB_GROUPS: { key: SettingsGroupKey; tabs: SettingsTabSpec[] }[] = [
   {
     key: "team_operations",
     tabs: [
-      { id: "feedback-inbox", gate: "feedback_loop", roles: TEAM_ADMIN_ROLES, counter: "feedback_pending" },
+      { id: "feedback-inbox", roles: TEAM_ADMIN_ROLES, counter: "feedback_pending" },
       { id: "team-operations", roles: TEAM_ADMIN_ROLES },
     ],
   },

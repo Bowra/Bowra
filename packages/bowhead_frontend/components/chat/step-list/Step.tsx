@@ -38,6 +38,8 @@ export interface StepProps {
   children?: ReactNode;
   /** The step's id, so the style overview above the trace can bring this row into view (chat running state R3.1). */
   stepId?: string;
+  /** Name for a step the tool catalog cannot name: an attachment read carries no tool. */
+  fallbackName?: string;
 }
 
 export function Step({
@@ -52,6 +54,7 @@ export function Step({
   autoCollapseOnDone = false,
   children,
   stepId,
+  fallbackName,
 }: StepProps) {
   const meta = getToolMeta(toolName ?? null);
   const expandable = children != null && children !== false;
@@ -90,7 +93,7 @@ export function Step({
   const name =
     status === "run" && meta?.activeName
       ? meta.activeName
-      : meta?.name ?? toolName ?? "";
+      : meta?.name ?? (fallbackName || toolName) ?? "";
   const isSkill = kind === "skill";
   const labelTitle = typeof label === "string" ? label : undefined;
 

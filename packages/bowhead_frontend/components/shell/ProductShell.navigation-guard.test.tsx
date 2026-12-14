@@ -50,9 +50,6 @@ vi.mock("@/components/unified-sidebar", () => ({
 vi.mock("@/components/sessions-drawer", () => ({
   SessionsDrawer: () => null,
 }));
-vi.mock("@/lib/use-session-archive-capability", () => ({
-  useSessionArchiveCapability: () => true,
-}));
 
 afterEach(() => {
   cleanup();

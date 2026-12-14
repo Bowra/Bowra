@@ -27,12 +27,14 @@ import { RoutineDrawer } from "./scheduled";
 
 const t = (key: string, values?: Record<string, string | number>) => (values ? `${key}:${JSON.stringify(values)}` : key);
 
-function result(fields: Record<string, unknown>, meta: Record<string, { needs_confirm?: boolean; note?: string | null }>, issues: ConfigDraftResult["issues"] = []): ConfigDraftResult {
+type MetaInput = { needs_confirm?: boolean; note?: string | null; note_code?: string; note_params?: Record<string, string | number> };
+
+function result(fields: Record<string, unknown>, meta: Record<string, MetaInput>, issues: ConfigDraftResult["issues"] = []): ConfigDraftResult {
   return {
     status: "ok",
     fields,
     field_meta: Object.fromEntries(
-      Object.entries(meta).map(([k, v]) => [k, { origin: "generated" as const, needs_confirm: v.needs_confirm ?? false, note: v.note ?? null }]),
+      Object.entries(meta).map(([k, v]) => [k, { origin: "generated" as const, needs_confirm: v.needs_confirm ?? false, note: v.note ?? null, note_code: v.note_code, note_params: v.note_params }]),
     ),
     issues,
     clarification: null,
@@ -46,17 +48,18 @@ const FULL = result(
   { name: {}, query: {}, cron: { needs_confirm: true, note: "平台暂不支持原周期" }, tz: {}, notify_channels: {} },
 );
 
-function setup() {
+function setup(locale?: "en-US" | "zh-CN") {
   return renderIntl(
     <RoutineDrawer mode="new" job={null} workspaces={[{ id: "ws_1", name: "空间A", desc: "" }]} t={t} onClose={vi.fn()} onSaved={vi.fn()} />,
+    locale ? { locale } : undefined,
   );
 }
 
 const nameInput = () => screen.getByPlaceholderText("field_name_placeholder") as HTMLInputElement;
 
-const generateWith = async (payload: ConfigDraftResult | Promise<ConfigDraftResult>, text = "描述") => {
+const generateWith = async (payload: ConfigDraftResult | Promise<ConfigDraftResult>, text = "描述", placeholder = "用一句话描述这个任务，或粘贴相关资料…") => {
   draftMock.mockReturnValueOnce(Promise.resolve(payload));
-  fireEvent.change(screen.getByPlaceholderText("用一句话描述这个任务，或粘贴相关资料…"), { target: { value: text } });
+  fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value: text } });
   fireEvent.click(screen.getByTestId("afp-generate"));
   await waitFor(() => expect(screen.queryByTestId("afp-sum")).toBeTruthy());
 };
@@ -144,6 +147,37 @@ describe("RoutineDrawer × config-copilot", () => {
       ),
     );
     expect(screen.getByTestId("afp-notes").textContent).toContain("已保持当前空间");
+  });
+
+  it("words server notes and issues from their codes in the interface language", async () => {
+    const coded = result(
+      { name: "周报 (2)", workspace_id: "ws_1" },
+      { name: { note: "A task with this name already exists; renamed to “周报 (2)”.", note_code: "name_renamed", note_params: { name: "周报 (2)" } } },
+      [{ field: "workspace_id", code: "workspace_intent_unresolved", message: "No single Space is named “营销”; the current Space is kept.", params: { space: "营销" } }],
+    );
+    setup();
+    await generateWith(coded);
+    expect(document.querySelector(".fld .tip")?.textContent).toBe("与已有任务重名，已改为「周报 (2)」");
+    expect(screen.getByTestId("afp-notes").textContent).toContain("空间「营销」未找到或有歧义，已保持当前空间");
+    cleanup();
+
+    setup("en-US");
+    await generateWith(coded, "weekly report", "Describe this routine in a sentence, or paste related material…");
+    expect(document.querySelector(".fld .tip")?.textContent).toBe("A task with this name already exists, so it was renamed “周报 (2)”.");
+    expect(screen.getByTestId("afp-notes").textContent).toContain("No single Space is named “营销”, so the current Space is kept.");
+  });
+
+  it("shows a reason the model wrote, and a code this build has no copy for, as sent", async () => {
+    setup("en-US");
+    await generateWith(
+      result({ name: "Weekly", workspace_id: "ws_1" }, { name: { needs_confirm: true, note: "Picked a shorter name" } }, [
+        { field: "workspace_id", code: "some_future_code", message: "Server text for a new code" },
+      ]),
+      "weekly report",
+      "Describe this routine in a sentence, or paste related material…",
+    );
+    expect(document.querySelector(".fld-note")?.textContent).toBe("Picked a shorter name");
+    expect(screen.getByTestId("afp-notes").textContent).toContain("Server text for a new code");
   });
 
   // ── kept lifecycle guard (batch 0.5 §9.1 decision: protection lasts drawer mount lifetime; clearing suggestions retains it;

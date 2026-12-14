@@ -194,7 +194,7 @@ describe("WorkRecovery pinned results", () => {
 
   it("hides pinned results in the archived view", async () => {
     routeFetch();
-    renderPins({ archiveEnabled: true, archivedCount: 1 });
+    renderPins({ onArchive: vi.fn(() => "success" as const), onRestore: vi.fn(), archivedCount: 1 });
     expect(await screen.findByText("季度复盘.pptx")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "1 个已归档会话" }));

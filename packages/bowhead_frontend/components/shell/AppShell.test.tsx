@@ -69,9 +69,6 @@ vi.mock("@/lib/use-app-router", () => ({
   appNavigationAllowed,
   navigateAppDocument,
 }));
-vi.mock("@/lib/use-session-archive-capability", () => ({
-  useSessionArchiveCapability: () => true,
-}));
 
 function StatefulMain() {
   const [count, setCount] = useState(0);

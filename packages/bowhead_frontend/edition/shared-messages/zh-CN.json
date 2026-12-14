@@ -1,5 +1,53 @@
 {
   "localDirectory": {
+    "deleteRule": "删除规则组",
+    "deleteFor": "删除规则组「{name}」？",
+    "deleteHint": "组内有 {count} 名成员。删除后，规则停止生效，分配给该组的授权和限制一并移除。成员账号、个人授权和其他组不受影响。新建同名组不会恢复原授权。",
+    "signInAgain": "登录已过期，请重新登录，核对当前状态后再操作。",
+    "actionDenied": "当前账号无权执行此操作，请联系团队所有者或管理员检查写入权限。",
+    "deleteFailed": "无法确认规则组是否已删除。请刷新组列表，核对后再试。",
+    "deleteMissing": "该组已不可用或不属于本地规则组。请刷新列表，选择可用的本地规则组。",
+    "deleteStale": "规则已变化，请刷新并核对组成员后再删除。",
+    "groupSubagent": "仍有智能体向该组授权。请先在智能体的分享设置中移除该组，再删除规则组。",
+    "retireUnconfirmed": "无法确认部门是否已停用。请检查网络连接，重新加载部门列表后核对。",
+    "retireInterrupted": "连接中断，部门仍在使用。请检查网络连接后重试。",
+    "retireFailed": "未能停用部门，请刷新列表并核对部门后重试。",
+    "joinGroups": "将加入的组 ({count})",
+    "leaveGroups": "将移出的组 ({count})",
+    "keepGroups": "仍按名称匹配的组 ({count})",
+    "departments": "部门",
+    "unitCreate": "新建部门",
+    "unitName": "部门名称",
+    "unitEdit": "改名或移动",
+    "unitEditFor": "编辑部门 · {path}",
+    "unitActions": "{path} 的操作",
+    "parent": "上级部门",
+    "root": "顶级部门",
+    "addChild": "添加下级部门",
+    "directMembers": "直属成员",
+    "directCount": "直属成员 · {count}",
+    "unitSearch": "搜索部门路径",
+    "unitHelp": "请在成员的任职资料中分配部门。直属成员数不含下级部门。",
+    "unitEmpty": "暂无部门。请在「团队与成员 → 部门」中新建。",
+    "unitNoMatch": "没有符合条件的部门。",
+    "unitDuplicate": "同一上级下已有同名部门，请改名或更换上级。",
+    "unitNameRequired": "请填写部门名称后保存。",
+    "unitMissing": "部门已不可用，请刷新后重新选择有效部门。",
+    "unitCycle": "部门不能移到自身或其下级，请更换上级。",
+    "unitChildren": "请先移动或停用下级部门。",
+    "treeStale": "部门结构已变化，请重新打开编辑器，核对新路径后保存。",
+    "treeDisabled": "部门管理当前不可用，请联系管理员。",
+    "previewStale": "预览已过期，请重新加载并核对成员后保存。",
+    "moveHint": "移动后，包含下级部门的规则组会重新计算。成员可能获得或失去共享材料的访问权限。",
+    "retire": "停用部门",
+    "retireFor": "停用「{path}」？",
+    "retireHint": "将移除 {count} 名直属成员的这项部门归属，并更新组权限。新建同名部门不会恢复授权。",
+    "byName": "部门（按名称匹配）",
+    "legacyHint": "按名称匹配的组只看下方文本。调岗时请同步修改或清空该字段，以免继续命中旧组。",
+    "nameOrTitle": "按名称或职位匹配",
+    "descendants": "包含下级部门",
+    "added": "将加入（{count}）",
+    "removed": "将移出（{count}）",
     "profile": "任职资料",
     "profileFor": "任职资料 · {name}",
     "profileHint": "这些资料由本团队维护。部门和职位决定成员符合哪些分组规则。",
@@ -28,6 +76,16 @@
     "cycle": "请选择其他上级。当前选择会造成循环汇报。",
     "duplicate": "团队中已有同名组，请更换名称。",
     "previewFailed": "未能加载匹配成员。请调整条件以重试。"
+  },
+  "interactive_answer": {
+    "unavailable": "无法加载交互视图。你可以根据正文中的数字继续追问。",
+    "details": "查看计算依据",
+    "invalid": "请输入最多 15 位数字、最多 6 位小数的数值。",
+    "count": "请输入大于或等于零的整数。",
+    "zero_divisor": "除数不能为零，请调整参与计算的数值。",
+    "overflow": "计算结果太大，请调小输入值。",
+    "dependency": "请先修正关联的输入。",
+    "correct": "请先修正标出的数值，再引用结果。"
   },
   "break_even": {
     "quote": "引用当前结果",
@@ -353,7 +411,18 @@
     },
     "hint_select": "选择",
     "hint_confirm": "确认",
-    "hint_close": "关闭"
+    "hint_close": "关闭",
+    "paste_block": {
+      "label": "粘贴的文本",
+      "label_numbered": "粘贴的文本 {number}",
+      "meta": "{lines, number} 行 · {characters, number} 字",
+      "name": "{label}，{lines, number} 行，{characters, number} 字。按 Enter 查看",
+      "preview_meta": "{lines, number} 行 · {characters, number} 字 · 发送时原样放在消息的这个位置",
+      "preview_text": "粘贴的文本内容",
+      "remove": "从消息中删除",
+      "convert": "转为普通文本",
+      "done": "完成"
+    }
   },
   "app_boot": {
     "opening": "正在打开 Bowhead",
@@ -573,6 +642,13 @@
       "oauth_provider_unsupported": "当前身份提供商不受支持，请选择其他登录方式。",
       "oauth_not_configured": "尚未配置{provider}登录，请选择其他方式或联系系统管理员。",
       "oauth_state_invalid": "本次登录授权已失效或已被使用，请从当前页面重新开始。",
+      "feishu_login_access": "此飞书账号关联的 Bowhead 账号已停用、邮箱未验证或已没有团队访问权限。请联系团队管理员。",
+      "feishu_login_binding_conflict": "此飞书身份已有冲突的绑定，或绑定已被管理员解除。请在机器人中发起手动绑定，或联系团队管理员。",
+      "feishu_login_directory": "飞书无法读取你的通讯录邮箱。请联系团队管理员检查应用权限和通讯录可见范围。",
+      "feishu_login_email_missing": "飞书通讯录未返回可用邮箱。请联系团队管理员补充邮箱，或在机器人中手动绑定。",
+      "feishu_login_email_unmatched": "飞书邮箱未匹配到本团队中已验证邮箱的有效账号。请联系团队管理员核对邮箱和成员资格。",
+      "feishu_login_provider": "飞书未能确认你的登录身份。请重新点击「使用飞书登录」；如果问题持续，请联系团队管理员。",
+      "feishu_login_unavailable": "此入口的团队飞书登录暂不可用。请使用团队提供的 HTTPS 地址重试，或联系团队管理员检查飞书登录设置。",
       "oauth_authorization_incomplete": "未完成{provider}授权；如果你刚才取消了授权，可以重新尝试。",
       "oauth_token_exchange_failed": "{provider}未能完成登录凭据交换，请稍后重试。",
       "oauth_userinfo_failed": "无法从{provider}读取账号信息，请稍后重试。",
@@ -808,6 +884,7 @@
     }
   },
   "sidebar": {
+    "my_results": "我的成果",
     "chat": "对话",
     "reports": "我的报告",
     "files": "文件",
@@ -1232,7 +1309,7 @@
           "account_none": "用谁的账号：不需要登录",
           "account_credential": "用谁的账号：团队共用的凭据",
           "account_oauth": "用谁的账号：团队共用的账号",
-          "account_oauth_workspace": "用谁的账号：团队共用的账号（工作区：{workspace}）",
+          "account_oauth_workspace": "用谁的账号：团队共用的账号（Notion 工作区：{workspace}）",
           "from_plugin_copy": "由插件「{plugin}」添加，用这条连接的同一个账号。",
           "from_plugin": "内置插件「{plugin}」",
           "from_other": "内置工具，不属于任何内置插件。",
@@ -1542,7 +1619,18 @@
         "open_team": "打开团队连接"
       }
     },
-    "answer_language_link": "回答语言设置"
+    "answer_language_link": "回答语言设置",
+    "home": "首页",
+    "feed": "动态",
+    "pin": "打开 {product} 时先进「{page}」",
+    "pinned": "已设为首页",
+    "pinFailed": "首页设置没有保存。",
+    "landingIntro": {
+      "title": "设定你的首页",
+      "body": "打开 {product} 时先进「首页」还是「动态」？点旁边的图钉选一个，以后随时能换。",
+      "dismiss": "知道了",
+      "dismissFailed": "这条提示没有记下来，下次打开还会显示。"
+    }
   },
   "release_notes": {
     "loaded": "已显示 {count} / {total} 个版本",
@@ -1826,6 +1914,7 @@
     "capability_desc_team_write": "可以在获准的团队系统中执行写入操作；每次具体修改仍可能需要确认或审批。",
     "capability_desc_visualize": "把数据转成适合比较和解释的图表；图表只表达实际查询或提供的数据。",
     "capability_desc_web_research": "研究公开网络来源并整理引用；无法访问的页面、时效性和来源可信度会在结果中说明。",
+    "capability_desc_web_fetch": "读取给定的公开网页并基于其内容工作；无法打开的页面会在结果中说明。",
     "cap_analysis": "分析与业务处理",
     "cap_compute": "运行隔离计算",
     "cap_data_discovery": "发现数据",
@@ -1840,6 +1929,7 @@
     "cap_team_write": "操作团队系统",
     "cap_visualize": "制作图表",
     "cap_web_research": "研究公开网络",
+    "cap_web_fetch": "读取指定网页",
     "system_business_analyst_name": "业务增长分析师",
     "system_business_analyst_summary": "从业务数据中分析客户、渠道、增长、漏斗与留存，找出值得行动的变化。",
     "system_compliance_analyst_name": "合规分析师",
@@ -4252,7 +4342,13 @@
     "notice_remove_extra": "移除多余的 {count} 个",
     "draft_save_retry": "重试保存",
     "upload_failed_notice": "{name} 上传失败：{reason}",
-    "archive_file_only": "ZIP 已保存为文件。聊天不会解包或将其内容加入知识库；如需导入其中的文档，请使用知识库页面。"
+    "archive_file_only": "ZIP 已保存为文件。聊天不会解包或将其内容加入知识库；如需导入其中的文档，请使用知识库页面。",
+    "message_counter": "{length, number} / {limit, number}",
+    "message_counter_label": "已输入 {length, number} 字，上限 {limit, number} 字",
+    "message_too_long": "消息超过了 {limit, number} 字的上限。删掉一部分，或者分两次发送。",
+    "drop_announcement": "{title}。{hint}",
+    "originChip": "来自动态：{title}",
+    "originChipRemove": "去掉来源"
   },
   "capability_repair": {
     "label": "Capability 修复上下文",
@@ -7049,10 +7145,20 @@
       "group_answers": "允许机器人被 @ 时在群内公开回答",
       "save_first": "请先保存应用凭据。",
       "webhook_help": "只有用 Webhook 接入时，才需要把下面两个地址填到飞书。在飞书开发者后台打开「事件与回调」，订阅方式分别选「将事件发送至开发者服务器」和「将回调发送至开发者服务器」，再填入对应的「请求地址」。",
-      "socket_help": "用长连接时，不用填写请求地址。在飞书开发者后台把事件和回调的订阅方式都设为长连接，然后发布应用。",
+      "socket_help": "在飞书开发者后台把事件和回调的订阅方式都设为长连接。这两项订阅无需填写请求地址。保存后发布应用。",
       "event_url": "事件配置 → 请求地址",
       "card_url": "回调配置 → 请求地址",
-      "binding_url": "成员授权回跳地址",
+      "login_section": "飞书授权登录",
+      "login_entry": "团队 HTTPS 入口",
+      "login_allow": "允许飞书授权登录",
+      "login_setup_help": "在同一个飞书应用的「安全设置 → 重定向 URL」登记下方的完整 OAuth 回跳地址。网页登录、成员绑定和卡片免登共用这个地址。首次登录按邮箱匹配时，应用需有权读取目标成员的通讯录邮箱。",
+      "login_help": "成员可从上方入口使用飞书登录。已有绑定直接登录。首次登录会按邮箱关联本团队已有的账号，该账号的邮箱须已验证。",
+      "login_application_required": "请先在「接入验证」中验证并启用飞书应用，再打开授权登录。",
+      "login_settings_changed": "飞书登录设置已变更。请刷新页面，再保存。",
+      "login_save_failed": "无法保存飞书授权登录设置。请刷新页面重试，或联系系统管理员。",
+      "oauth_section": "飞书 OAuth 授权",
+      "oauth_https_hint": "要启用卡片免登，请在团队设置的「公开入口」配置飞书客户端可访问的 HTTPS 地址，然后回到「连接配置」重新保存。",
+      "binding_url": "飞书 OAuth 回跳地址",
       "verified": "已验证",
       "waiting": "等待飞书验证",
       "starting": "正在连接",
@@ -7068,8 +7174,6 @@
       "enabled": "已启用",
       "disabled": "已停用",
       "retry": "重试连接",
-      "copy": "复制",
-      "copied": "已复制",
       "bindings_help": "成员可从飞书机器人发起账号绑定。",
       "no_bindings": "当前飞书应用暂无账号绑定。",
       "unbind": "解除绑定",
@@ -7420,7 +7524,6 @@
       },
       "eyebrow": "团队 · 模型",
       "title": "模型",
-      "subtitle": "接入你自己的模型来源，选一个默认模型给整个产品用，再为知识库挑一个向量模型。所有模型都走你自己的密钥。",
       "loading": "加载中…",
       "overview": {
         "external_test_failed_code": "服务返回了未识别的结果（{code}，HTTP {status}）。请在「修改配置」中检查模型和调用协议。",
@@ -7643,7 +7746,6 @@
         "validation": "配置检查",
         "validating": "正在检查配置及修改影响…",
         "validation_ok": "没有阻塞问题，可以应用。",
-        "connection_evidence": "本次连接测试结果",
         "reindex_title": "知识库索引影响",
         "reindex_body": "向量模型发生变化；应用后将为 {count} 个有效文件构建新索引，旧索引会继续服务到新索引完整发布。",
         "reindex_confirm": "我确认应用后开始重建知识库索引",
@@ -7871,7 +7973,6 @@
         "proto_hint_azure": "适用于 Azure OpenAI 及兼容 Azure 协议的网关。请按服务文档填写接入地址、API Version、认证信息和 Deployment。",
         "proto_hint_custom": "适合需要自定义请求的模型服务。请按服务文档填写请求模板，并选择对应的响应格式。",
         "name": "名称",
-        "name_ph": "例如：我们的 OpenAI 代理",
         "base_url_hint": "填到兼容端点的根路径为止（含 /v1 或 /openai 等厂商前缀），不要带 /chat/completions。",
         "custom_base_url_hint": "URL 模板引用接入地址时必填；若模板直接填写完整 HTTPS URL，可留空。",
         "azure_endpoint_hint": "只填根接入地址，不要填写 /openai/deployments/.../chat/completions；Deployment 在模型行里配置。",
@@ -7915,7 +8016,6 @@
         "messages_path_hint": "Anthropic 兼容的专有端点（如 DeepSeek 填 /messages）；留空用默认。",
         "catalog": "模型目录",
         "catalog_hint": "添加此服务提供的模型，并选择需要使用的能力。",
-        "auto_fill": "自动填充模型",
         "add_row": "添加模型",
         "catalog_empty_title": "目录为空",
         "catalog_empty_body": "先选协议与地址，再添加要使用的模型。",
@@ -7933,7 +8033,6 @@
         "image_probe_action": "运行测试",
         "pure_image_title": "纯图像来源可保存",
         "pure_image_note": "：这个来源只有图像模型、没有可对话模型，也允许保存。",
-        "test": "测试连接",
         "protocol_hint_search": "不同搜索 API 的请求方式不同；选错运行时报错。DashScope（Qwen）默认选 OpenAI 兼容；需要结构化来源列表时选原生生成接口。",
         "protocol_hint_rerank": "OpenAI 兼容重排端点选 openai_compat；DashScope 原生重排端点选 dashscope_native。",
         "pure_search_title": "纯搜索来源可保存",
@@ -7949,7 +8048,6 @@
         "blocked_runtime_parameters_invalid": "请求参数需要处理，请检查类型、JSON 值或不兼容的思考设置。",
         "blocked_credit_rates_invalid": "请检查每个模型的三个额度系数。",
         "blocked_overrides_invalid": "原始请求参数不是合法的 JSON 对象。",
-        "blocked_test_required": "先测试连接，通过后才能保存。",
         "base_url_scope_local": "公网域名、内网地址或 IP 都可以，http 也支持。",
         "base_url_scope_saas": "这台部署只接受公网 https 地址；内网地址需要运维改部署模式。",
         "context_window_hint_unknown": "不确定就用默认值；知道确切值时按模型服务文档修改。",
@@ -8054,7 +8152,8 @@
         "judge_same_warn": "评估与主模型相同；建议添加或选择其他对话模型以交叉检查结果。",
         "adv_summary_follow_pending": "轻量跟随主模型 · 评估自动选择",
         "adv_summary_follow_same": "轻量跟随主模型 · 评估也只能用主模型 {model}",
-        "primary_required": "对话必需"
+        "primary_required": "对话必需",
+        "primary_effect_separator": " ｜ "
       },
       "kb": {
         "title": "知识库模型",
@@ -8085,8 +8184,6 @@
         "dim_label": "维度",
         "dim_hint": "该模型的向量嵌入维度（需与模型一致）。",
         "dim_required": "请输入有效的向量维度（> 0）。",
-        "rebuild_confirm_check": "我确认重建索引",
-        "rebuild_confirm": "确认并重建",
         "source_description": "来源说明",
         "source_description_opt": "可选，默认关闭。仅处理新发布版本和主动生成请求；保存设置不会批量处理历史文件。"
       },
@@ -8338,7 +8435,8 @@
         "encryption_required": "导入 Bowra 需要加密保存凭据。请管理员先配置有效的 BOWHEAD_FERNET_KEY。",
         "service_url_invalid": "Bowra 授权服务地址无效或不符合部署策略，请管理员修正 BOWRA_URL。",
         "start_failed": "无法发起 Bowra 授权。请检查登录状态及团队权限，或请管理员检查 BOWRA_URL 和服务可用情况。"
-      }
+      },
+      "model_option": "{model}　·　{provider}"
     },
     "subagents": {
       "title": "智能体",
@@ -8899,7 +8997,29 @@
       "mk_ai": "AI",
       "mk_warn": "需确认",
       "mk_kept": "你改过",
-      "mk_done": "已接受"
+      "mk_done": "已接受",
+      "notes": {
+        "name_renamed": "与已有任务重名，已改为「{name}」",
+        "workspace_selected": "已按你的描述选择空间「{space}」",
+        "provider_name_normalized": "已规范化为 {name}",
+        "base_url_tail_removed": "已去掉末尾的 {tail}（base_url 只到 /v1）",
+        "workspace_intent_unresolved": "空间「{space}」未找到或有歧义，已保持当前空间",
+        "team_locked": "该字段被团队策略锁定，个人设置不会生效",
+        "protocol_unknown": "protocol 只能是：{options}",
+        "name_invalid": "name 需以字母或数字开头，只含字母数字和 _ . -",
+        "runtime_key_taken": "该名称已被现有 provider 占用，请换一个",
+        "base_url_required": "需要 base_url",
+        "base_url_invalid": "base_url 需以 http(s):// 开头",
+        "api_version_required": "azure_openai 需要 api_version",
+        "auth_type_unknown": "auth_type 只能是 bearer / api_key / secret_header / none",
+        "auth_header_required": "该认证方式需要提供请求头名称",
+        "model_required": "custom_http 至少要声明一个模型",
+        "model_id_required": "第 {position} 个模型缺少 id",
+        "cap_unsupported": "{protocol, select, none {该 protocol} other {{protocol}}} 不支持能力：{caps}",
+        "override_key_invalid": "request_body_overrides 的键必须是能力名，收到：{keys}",
+        "secret_value_withheld": "该字段的值需要你自己填写（模型看不到密钥值）",
+        "redacted_placeholder": "模型照抄了脱敏占位符，该字段需手填"
+      }
     },
     "config_copilot_lite": {
       "membership": {
@@ -9157,6 +9277,7 @@
       "space_instructions_no_undo": "要撤回，可以在 AI 工作说明的版本历史里恢复上一版。",
       "space_instructions_forbidden": "以你当前的权限无法应用这条建议：只有空间管理员和团队管理员可以修改 AI 工作说明，且空间不能处于归档状态。请联系空间管理员来应用。",
       "reset_value": "恢复默认（{value}）",
+      "field_in_space": "{label}（{space}）",
       "review_models": "在模型设置中审阅",
       "team_forbidden": "只有团队负责人或管理员可以应用这条建议。请联系团队管理员查看当前设置。",
       "form_unavailable": "这项设置的配置辅助当前不可用。请打开原设置页，按当前权限查看或修改。"
@@ -9458,7 +9579,14 @@
     "fields_need_fix": "{count} 项需要修改：{fields}",
     "list_separator": "、",
     "saved": "已保存",
-    "clear_selection": "取消选择"
+    "clear_selection": "取消选择",
+    "expandable_text": {
+      "expand": "展开全部",
+      "count": "· 共 {count, number} 字",
+      "collapse": "收起"
+    },
+    "clause_separator": "；",
+    "label_separator": "："
   },
   "result_pins": {
     "pin": "置顶",
@@ -9692,6 +9820,7 @@
     "pending_count": "{count} 项待处理",
     "refresh": "刷新",
     "reason": "原因",
+    "reason_write_needs_admin_approval": "写操作需要管理员审批",
     "arguments": "参数",
     "execution_ok": "执行 ✓ 成功",
     "execution_failed": "执行 ✗ 失败",
@@ -10207,7 +10336,8 @@
         "unbound": "已将 <b>{n}</b> 个文件移出提取表",
         "bound": "已把 <b>{n}</b> 个文件加入{label}，正在排队提取",
         "bind_failed": "提取到表失败：{error}"
-      }
+      },
+      "table_label": "「{name}」"
     },
     "toast": {
       "undo": "撤销",
@@ -10699,6 +10829,7 @@
     "load_failed_gone": "这段对话已不存在，可能已被删除。请从对话列表里选择其他对话。",
     "load_failed_network": "网络连接中断，对话没能打开。请检查网络后再试。",
     "rail_empty_hint": "从「新工作」开始第一个分析。",
+    "rail_empty_hint_home": "从「首页」开始第一个分析。",
     "rail_load_failed": "会话列表没有加载出来",
     "rail_load_stalled_spaces": "空间列表加载太久，会话暂时无法列出。请检查网络连接后重试。",
     "rail_load_stalled_sessions": "会话列表加载太久。请检查网络连接后重试。",
@@ -10881,10 +11012,6 @@
     "last_run": "上次运行",
     "run_failed": "运行失败",
     "tab_chat": "对话",
-    "tabs_aria": "报告视图",
-    "tab_report": "报告",
-    "tab_data": "数据",
-    "tab_code": "代码",
     "tab_results": "成果",
     "max_exit": "退出放大",
     "max_enter": "放大成果（隐藏对话）",
@@ -10999,7 +11126,6 @@
     "design_align_right_short": "右",
     "design_align_center_short": "中",
     "hdr_export": "导出",
-    "hdr_close_to_chat_aria": "关闭报告并返回对话独占视图",
     "hdr_more_aria": "更多操作",
     "report_wide_width": "缩小边距并加宽正文",
     "report_standard_width": "恢复默认边距和正文宽度",
@@ -11428,7 +11554,71 @@
     "select_file": "选择 {name}",
     "preview_file": "预览 {name}"
   },
+  "my_results": {
+    "more_loaded": "已加载 {count} 条成果，当前显示 {shown} 条。",
+    "short_deliverables": "交付文件",
+    "short_shared": "分享给我的",
+    "delivered_at": "{date}交付",
+    "created_at": "{date}保存",
+    "versions_error": "版本历史暂时无法加载。请重试，或关闭窗口继续阅读。",
+    "more_error": "后续成果加载失败，请重试以继续查看。",
+    "edit_in_session": "在会话中编辑",
+    "related": "相关报告",
+    "search_files": "在全部文件中搜索",
+    "error_reference": "{message} 请求编号 {reference}",
+    "title": "我的成果",
+    "all": "全部",
+    "reports": "报告",
+    "deliverables": "交付文件",
+    "shared": "分享给我的",
+    "search_all": "搜索我的成果",
+    "search_reports": "搜索报告",
+    "search_deliverables": "搜索交付文件",
+    "search_shared": "搜索分享给我的报告",
+    "loading": "正在加载成果",
+    "filters": "筛选",
+    "scope": "空间",
+    "current": "当前空间",
+    "all_spaces": "全部空间",
+    "order": "排序",
+    "newest": "最新优先",
+    "oldest": "最早优先",
+    "state": "报告状态",
+    "active": "未归档",
+    "archived": "已归档",
+    "content": "报告内容",
+    "body": "有正文的报告",
+    "include": "显示空报告",
+    "empty_all": "这里会显示你的报告和收到的交付文件",
+    "empty_reports": "还没有报告",
+    "empty_deliverables": "还没有收到交付文件",
+    "empty_shared": "还没有人与你分享报告",
+    "empty_report": "这份报告还没有正文",
+    "no_match": "没有符合条件的成果",
+    "clear": "清除搜索和筛选",
+    "new": "新工作",
+    "back": "返回列表",
+    "retry": "重试",
+    "file": "文件",
+    "version": "第 {number} 版",
+    "versions": "版本历史",
+    "download": "下载",
+    "export": "导出",
+    "manage": "在文件中管理",
+    "open": "在会话中打开",
+    "source": "来源会话",
+    "view_all": "查看全部",
+    "preview_error": "无法读取这份成果，请重试或返回列表。",
+    "unavailable": "这份成果已删除或你已无权查看。",
+    "configuration": "成果查询配置不完整，请联系管理员检查文件、分享或分页服务。",
+    "scope_error": "无法确认空间访问权限，请重新登录或切换空间。",
+    "share_error": "暂时无法核对分享权限，请重试。",
+    "load_error": "成果查询暂时不可用，请重试。",
+    "partial_reports": "报告暂时无法加载，当前只显示交付文件。",
+    "partial_deliverables": "交付文件暂时无法加载，当前只显示报告。"
+  },
   "results_workspace": {
+    "delivery_unavailable": "交付记录暂时无法核实，文件分类可能不完整。请刷新重试。",
     "choose_result_title": "选择成果",
     "choose_result_hint": "打开文档草稿审阅，或选择此对话中的文件。",
     "title": "成果",
@@ -12722,7 +12912,14 @@
     "document_meta": "文档草稿",
     "document_continue": "继续生成",
     "document_note": "回答后会保留原需求、模板和数据，并重新检查可用性。",
-    "draft_save_failed": "本次修改未能保存在此标签页。可以先点「继续」提交，再刷新。"
+    "draft_save_failed": "本次修改未能保存在此标签页。可以先点「继续」提交，再刷新。",
+    "heading": {
+      "rephrase": "您的问题我没听明白，能换个问法吗？",
+      "datarc_workspace_select": "你有 {count} 个可访问的北极九章工作区，这次查询用哪个？",
+      "datarc_workspace_match": "请确认「{query}」指的是哪个北极九章工作区。",
+      "datarc_workspace_plan": "你有 {count} 个可访问的北极九章工作区，执行该计划前请先选择用哪个。",
+      "datarc_workspace_plan_running": "计划执行中需要你选择：你有 {count} 个可访问的北极九章工作区，请选择这个计划用哪个。"
+    }
   },
   "admin": {
     "credits": {
@@ -13356,7 +13553,17 @@
     "start_failed_changed": "报告刚有改动，这次导出没有开始。请等改动保存好后重新点「导出」。",
     "start_failed_page_stale": "页面上的报告和已保存的版本对不上（报告、主题或图表样式可能在别处改过），这次导出没有开始。请等改动保存好后刷新页面，再点「导出」。",
     "start_failed_capacity": "导出排队的任务太多了。请过几分钟再导出。",
-    "start_retry_hint": "可以点「重试」再试一次。"
+    "start_retry_hint": "可以点「重试」再试一次。",
+    "job_failed_unavailable": "导出服务没能执行这次导出。请重新导出；如果一直失败，请联系团队管理员检查导出服务。",
+    "job_failed_interrupted": "导出在完成前中断了。请重新导出。",
+    "job_failed_snapshot": "这次导出保存的报告副本已不可用。请重新导出。",
+    "job_failed_check": "导出的文件没有通过完整性校验，因此没有交付。请重新导出；如果一直失败，请换一种导出格式。",
+    "job_failed_environment": "服务器没能为这次导出准备文件。请过几分钟再试；如果一直失败，请联系团队管理员检查导出服务。",
+    "job_failed_options": "导出选项无效。请重新选择「导出」。",
+    "job_failed_timeout": "导出耗时过长，已被停止。请重新导出；如果仍然超时，请删减部分章节或换一种导出格式。",
+    "job_failed_report_missing": "导出完成前报告已被删除，没有可导出的内容。",
+    "job_failed_empty": "报告是空的。请先添加内容，再重新导出。",
+    "job_failed_template": "这次导出使用的 PowerPoint 模板已不可用。请重新选择模板后再导出。"
   },
   "chart_settings": {
     "figure_layout": "组合布局",
@@ -13452,7 +13659,6 @@
     "generic_title": "来源 [{index}]",
     "checking_access": "正在重新确认来源访问权限…",
     "open_in_results": "在成果中打开",
-    "open_in_data": "在数据中打开",
     "open_in_files": "在文件中打开",
     "preview_truncated": "…（已截断）",
     "open_code": "打开代码与运行",
@@ -13823,6 +14029,9 @@
     "trust_note_use": "“使用”",
     "trust_note_post": "这个工具，永远看不到密钥。",
     "not_openapi": "这看起来不是 OpenAPI 文档。",
+    "route_away_mcp_url": "这看起来是一个 MCP 服务地址。正在按 MCP 服务连接它并读取可用工具。",
+    "route_away_mcp_config": "这段内容看起来是 MCP 服务配置 / 协议消息，而不是 OpenAPI 文档。请直接粘贴该 MCP 服务的地址（形如 https://…/mcp），我会连上去读它的工具清单。",
+    "route_away_repo": "这看起来是代码仓库链接。请粘贴该 API 的 OpenAPI 文档地址（通常形如 …/openapi.json 或 …/swagger.json），而不是仓库主页。",
     "re_enter": "重新输入",
     "tab_url": "接口文档 (OpenAPI)",
     "tab_mcp": "MCP 服务器",
@@ -13873,6 +14082,16 @@
     "preset_empty_body": "你的团队还没有已授权的预置连接器。可在下方手动粘贴 OpenAPI / MCP 地址接入。",
     "preset_no_match": "没有匹配「{query}」的连接器 — 试试下方手动接入。",
     "preset_card_title": "预填「{name}」并进入配置",
+    "preset_blurb": {
+      "github": "仓库 / Issue / PR 检索",
+      "notion": "检索页面与数据库",
+      "linear": "Issue 与项目进度",
+      "stripe": "支付 / 客户 / 发票查询",
+      "zapier": "数千个应用的查询与操作（需 Zapier 账号）",
+      "composio": "上千个应用的工具（需 Composio 账号）",
+      "deepwiki": "GitHub 仓库文档问答",
+      "context7": "开源库 API 文档检索"
+    },
     "preset_oauth_cue": "点击后会跳转授权",
     "preset_pill_auth_oauth": "授权",
     "preset_pill_auth_key": "密钥",
@@ -14041,10 +14260,49 @@
     },
     "proposalNote": "执行前会确认必要材料、权限和可用工具。",
     "proposalsReadOnly": "当前为只读状态，不能从这里发起新工作。",
-    "startProposal": "开始：{title}",
+    "startProposal": "填进输入框：{title}",
+    "proposalComposerOccupied": "输入框里有没发送的内容，已保留原草稿。请先发送或清空，再点这张卡片。",
     "footerScope": "「待处理」汇总你在所有空间收到的通知；「进行中」和「最近产出」只显示你在当前空间的工作。",
     "updated": "更新于{time}",
     "justNow": "刚刚"
+  },
+  "homeTimeline": {
+    "title": "从你最近的工作看",
+    "fact": {
+      "scheduled_result": "定时任务「{job}」跑完了：{summary}",
+      "agent_new_version": "{publisher} 发布了 @{agent} 第 {sequence} 版。你用过 {count} 次，上次是{date}",
+      "agent_new_version_unnamed": "@{agent} 发布了第 {sequence} 版。你用过 {count} 次，上次是{date}",
+      "shared_file": "{actor} 分享给你《{name}》",
+      "shared_report": "{actor} 分享给你报告《{name}》",
+      "space_files": "{actor} 往「{space}」传了 {count} 个文件",
+      "repeat_task": "你手动做了 {count} 次「{title}」（{first}–{last}）",
+      "continue_output": "你做了「{name}」"
+    },
+    "fixed": {
+      "scheduled_result": "追问这次结果",
+      "agent_new_version": "用新版试试",
+      "shared_file": "打开看看",
+      "shared_report": "打开报告"
+    },
+    "fixedPrompt": {
+      "scheduled_result": "请解读定时任务「{job}」这次的结果，说说哪些变化值得注意、可能是什么原因：{summary}"
+    },
+    "fillAria": "填进输入框：{label}",
+    "filled": "已填进输入框",
+    "occupied": "输入框里有没发的内容，先发出去或清空再点",
+    "dismiss": "不需要",
+    "dismissAria": "不需要这条建议：{label}",
+    "dismissed": "以后不再建议这件事",
+    "undo": "撤销",
+    "dismissFailed": "没能隐藏这条建议，它已放回原处。请稍后再试。",
+    "undoFailed": "没能撤销，这条建议仍然隐藏。请稍后再试。",
+    "titleWithFeed": "从你最近的工作和动态看",
+    "seeInFeed": "在动态里看",
+    "more": "这 7 天动态里还有 {count} 条：<names></names> 等",
+    "moreAll": "这 7 天动态里还有 {count} 条：<names></names>",
+    "moreCount": "这 7 天动态里还有 {count} 条",
+    "viewFeed": "看动态",
+    "feedOccupied": "输入框里有没发的内容，动态里的这一步没有填进去。先发出去或清空，再回动态点一次。"
   },
   "notifications": {
     "count_failed_notice": "没能刷新通知数量。请重试以查看当前数量。",
@@ -14055,6 +14313,7 @@
     "tab_action": "待处理",
     "tab_updates": "更新",
     "tab_all": "全部",
+    "row_action_required": "待处理",
     "mark_read_failed": "标记已读失败",
     "archive_failed": "归档失败",
     "bell_title": "通知",
@@ -14928,7 +15187,8 @@
       "preview_conflict": "预览生成之后计划又变了，这份预览已经不能用。请放弃预览、刷新页面，再重新生成一次。",
       "agent_choice_required": "这一步有多个智能体可以执行，还没选定用哪一个。请先在这一步选好智能体，再保存修改。",
       "agent_choice_stale": "为这一步选的智能体已经更新或不可用了。请刷新页面，重新为这一步选择智能体后再保存。"
-    }
+    },
+    "gap_line": "{text} —— {note}"
   },
   "empty_workspace": {
     "title": "欢迎使用 Bowhead",
@@ -15902,7 +16162,9 @@
     "settled_undone": "<b>已撤销</b>：这条已从记忆中删除",
     "settled_not_remembered": "<b>没有记住</b>：{reason}",
     "undo_failed_row": "<b>没能撤销</b>，这条仍在记忆里",
-    "settled_disclosed_plain": "<b>已记住一条个人偏好</b>"
+    "settled_disclosed_plain": "<b>已记住一条个人偏好</b>",
+    "reason_nl_intent": "AI 从对话中识别",
+    "reason_nl_intent_confidence": "AI 从对话中识别（置信度 {confidence, number, percent}）"
   },
   "inline_edit": {
     "click_to_edit": "点击修改"
@@ -16424,7 +16686,9 @@
       "memory_write": {
         "name": "记忆写入"
       }
-    }
+    },
+    "team_tool": "团队工具 · {operation}",
+    "description_hidden": "描述已隐藏：其中含有试图左右 AI 的措辞。"
   },
   "workflow_solidify": {
     "shared": {
@@ -16759,6 +17023,11 @@
     "code_outputs_typed": "运行成功 · {count} 输出（{types}）",
     "type_separator": "、",
     "arguments_retry": "参数有误，正在重试",
+    "return_sent_back": "结果被退回",
+    "return_sent_back_reason": {
+      "return_format_invalid": "返回内容格式不合法，正在重新整理",
+      "clarification_incomplete": "澄清问题未写完整，正在重新整理"
+    },
     "section": {
       "image": "图片",
       "kpi_row": "KPI 行",
@@ -16779,7 +17048,21 @@
       "invalid_artifact_id_format": "数据 ID 不对",
       "not_an_image": "不是图片",
       "design_v2a_disabled": "该版式未启用"
-    }
+    },
+    "image_attachment": "图片",
+    "image_input": {
+      "model_reads": "图片 · 已交给模型读取",
+      "model_without_image_input": "图片 · 已发给模型，但该模型未标注可读图片",
+      "format_unsupported": "图片 · 这种格式不会发给模型"
+    },
+    "query_value": "1 查询 · 1 成功 · {column}: {value}",
+    "value_with_unit": "{value} {unit}",
+    "query_rows": "{count, plural, other {# 行}}",
+    "query_batch_counts": "{queries, number} 查询 · {succeeded, number} 成功",
+    "query_batch_failed": "{count, number} 出错",
+    "query_batch_no_data": "无数据",
+    "query_batch_empty_row": "空行",
+    "part_separator": " · "
   },
   "scheduled_job_card": {
     "eyebrow": "定时任务已设置",
@@ -19449,6 +19732,553 @@
       "delete_body": "{n, plural, =0 {这个知识库里没有文件。} other {里面的 # 个文件会移出知识库，原文件仍保留在「文件」中。}}",
       "delete_not_allowed": "只有所有者或自动管理者可以删除这个知识库。",
       "delete_default": "默认知识库不能删除。"
+    }
+  },
+  "kb_seed": {
+    "template": {
+      "contract_review": {
+        "name": "合同审阅",
+        "description": "内置模板：供应商合同批量审阅（供应商/金额/日期/付款/竞业条款）",
+        "fields": {
+          "supplier_name": {
+            "label": "供应商名称",
+            "description": "合同的供应商/乙方名称是什么？"
+          },
+          "contract_amount": {
+            "label": "合同金额",
+            "description": "合同总金额是多少？"
+          },
+          "signing_date": {
+            "label": "签约日期",
+            "description": "合同的签署日期是哪天？"
+          },
+          "expiry_date": {
+            "label": "到期日期",
+            "description": "合同的到期/终止日期是哪天？"
+          },
+          "payment_terms": {
+            "label": "付款方式",
+            "description": "合同约定的付款方式是什么？"
+          },
+          "non_compete_clause": {
+            "label": "是否含竞业限制条款",
+            "description": "合同是否包含竞业限制/排他条款？具体如何约定？"
+          }
+        }
+      },
+      "bank_statement_reconciliation": {
+        "name": "银行流水核对",
+        "description": "内置模板：银行流水逐笔核对（对手/金额/日期/摘要/异常）",
+        "fields": {
+          "counterparty": {
+            "label": "交易对手",
+            "description": "这笔流水的交易对手是谁？"
+          },
+          "amount": {
+            "label": "金额",
+            "description": "交易金额是多少？"
+          },
+          "transaction_date": {
+            "label": "交易日期",
+            "description": "交易日期是哪天？"
+          },
+          "memo": {
+            "label": "摘要",
+            "description": "这笔交易的摘要/用途是什么？"
+          },
+          "exception_note": {
+            "label": "异常备注",
+            "description": "这笔交易有无异常之处？"
+          }
+        }
+      },
+      "invoice_register": {
+        "name": "发票台账",
+        "description": "内置模板：发票台账（销售方/金额/税额/日期/号码）",
+        "fields": {
+          "seller": {
+            "label": "销售方",
+            "description": "发票的销售方名称是什么？"
+          },
+          "amount": {
+            "label": "金额",
+            "description": "发票金额（不含税）是多少？"
+          },
+          "tax_amount": {
+            "label": "税额",
+            "description": "发票税额是多少？"
+          },
+          "invoice_date": {
+            "label": "开票日期",
+            "description": "开票日期是哪天？"
+          },
+          "invoice_number": {
+            "label": "发票号码",
+            "description": "发票号码是什么？"
+          }
+        }
+      },
+      "competitor_coverage_analysis": {
+        "name": "竞品报道分析",
+        "description": "内置模板：竞品报道/评测分析（竞品/渠道/主张/价格/倾向/引语）",
+        "fields": {
+          "competitor_name": {
+            "label": "竞品名称",
+            "description": "这篇材料涉及的竞品/公司名称是什么？"
+          },
+          "channel": {
+            "label": "发布渠道",
+            "description": "这篇材料的发布渠道/媒体是什么？"
+          },
+          "core_claim": {
+            "label": "核心主张",
+            "description": "竞品的核心主张/卖点是什么？"
+          },
+          "mentioned_price": {
+            "label": "提到的价格",
+            "description": "材料中提到的价格/定价信息是什么？"
+          },
+          "sentiment": {
+            "label": "情感倾向",
+            "description": "这篇材料对竞品的情感倾向（正面/中性/负面）是什么？"
+          },
+          "representative_quote": {
+            "label": "典型引语",
+            "description": "材料中最有代表性的一句原话引语是什么？"
+          }
+        }
+      },
+      "user_interview_synthesis": {
+        "name": "用户访谈提炼",
+        "description": "内置模板：用户访谈纪要提炼（角色/痛点/诉求/倾向/引语）",
+        "fields": {
+          "interviewee_role": {
+            "label": "受访者角色",
+            "description": "受访者的角色/职位是什么？"
+          },
+          "core_pain_point": {
+            "label": "核心痛点",
+            "description": "受访者表达的核心痛点是什么？"
+          },
+          "feature_requests": {
+            "label": "功能诉求",
+            "description": "受访者提出了哪些功能诉求？"
+          },
+          "sentiment": {
+            "label": "情感倾向",
+            "description": "受访者的整体情感倾向是什么？"
+          },
+          "representative_quote": {
+            "label": "典型引语",
+            "description": "访谈中最有代表性的一句原话是什么？"
+          }
+        }
+      }
+    },
+    "doc_type": {
+      "detail_ledger": {
+        "name": "明细账",
+        "description": "按日期/凭证号排列的会计明细账, 每行一条凭证. 也称序时账.",
+        "fields": {
+          "date": {
+            "label": "日期",
+            "description": "凭证日期"
+          },
+          "voucher_number": {
+            "label": "凭证号",
+            "description": "凭证编号"
+          },
+          "summary": {
+            "label": "摘要",
+            "description": "凭证摘要"
+          },
+          "account_code": {
+            "label": "科目编码",
+            "description": "会计科目编码"
+          },
+          "account_name": {
+            "label": "科目名称",
+            "description": "会计科目名称"
+          },
+          "debit_amount": {
+            "label": "借方金额",
+            "description": "借方发生额"
+          },
+          "credit_amount": {
+            "label": "贷方金额",
+            "description": "贷方发生额"
+          },
+          "currency": {
+            "label": "币种",
+            "description": "币种 (RMB / USD / ...)"
+          },
+          "direction": {
+            "label": "方向",
+            "description": "借 / 贷"
+          }
+        }
+      },
+      "general_ledger": {
+        "name": "总账",
+        "description": "按科目汇总的总账, 显期初/期末余额 + 本期发生额. 每行一个科目.",
+        "fields": {
+          "account_code": {
+            "label": "科目编码",
+            "description": "会计科目编码"
+          },
+          "account_name": {
+            "label": "科目名称",
+            "description": "会计科目名称"
+          },
+          "opening_balance": {
+            "label": "期初余额",
+            "description": "期初余额"
+          },
+          "period_debit": {
+            "label": "本期借方发生",
+            "description": "本期借方发生额"
+          },
+          "period_credit": {
+            "label": "本期贷方发生",
+            "description": "本期贷方发生额"
+          },
+          "closing_balance": {
+            "label": "期末余额",
+            "description": "期末余额"
+          }
+        }
+      },
+      "trial_balance": {
+        "name": "发生额及余额表",
+        "description": "按会计期间汇总的科目余额表",
+        "fields": {
+          "accounting_period": {
+            "label": "会计期间",
+            "description": "如 2024-Q1"
+          },
+          "account_code": {
+            "label": "科目编码"
+          },
+          "account_name": {
+            "label": "科目名称"
+          },
+          "opening_debit": {
+            "label": "期初借方"
+          },
+          "opening_credit": {
+            "label": "期初贷方"
+          },
+          "period_debit": {
+            "label": "本期借方发生"
+          },
+          "period_credit": {
+            "label": "本期贷方发生"
+          },
+          "closing_debit": {
+            "label": "期末借方"
+          },
+          "closing_credit": {
+            "label": "期末贷方"
+          }
+        }
+      },
+      "income_statement": {
+        "name": "利润表",
+        "description": "损益表 / 利润表, 单表呈现期间内总收入/成本/利润数据.",
+        "fields": {
+          "reporting_period": {
+            "label": "报告期",
+            "description": "如 '2024-01' / '2024-Q1' / '2024年度'"
+          },
+          "operating_revenue": {
+            "label": "营业收入"
+          },
+          "operating_cost": {
+            "label": "营业成本"
+          },
+          "administrative_expenses": {
+            "label": "管理费用"
+          },
+          "selling_expenses": {
+            "label": "销售费用"
+          },
+          "finance_costs": {
+            "label": "财务费用"
+          },
+          "operating_profit": {
+            "label": "营业利润"
+          },
+          "total_profit": {
+            "label": "利润总额"
+          },
+          "net_profit": {
+            "label": "净利润"
+          }
+        }
+      },
+      "asset_valuation_report": {
+        "name": "资产评估报告",
+        "description": "财产/股权评估报告的法定输出文档",
+        "fields": {
+          "report_number": {
+            "label": "报告文号"
+          },
+          "valuation_firm": {
+            "label": "评估机构"
+          },
+          "valuation_date": {
+            "label": "评估基准日"
+          },
+          "valuation_subject": {
+            "label": "评估对象"
+          },
+          "valued_entity": {
+            "label": "被评估单位"
+          },
+          "appraised_value": {
+            "label": "评估结论金额"
+          },
+          "report_date": {
+            "label": "报告日期"
+          }
+        }
+      },
+      "tax_payment_certificate": {
+        "name": "税务凭证",
+        "description": "完税证明 / VAT 凭证",
+        "fields": {
+          "tax_payment_number": {
+            "label": "完税编号"
+          },
+          "taxpayer": {
+            "label": "纳税人"
+          },
+          "taxpayer_id": {
+            "label": "纳税编号"
+          },
+          "tax_period": {
+            "label": "税款所属期"
+          },
+          "tax_paid": {
+            "label": "实缴税额"
+          },
+          "payment_date": {
+            "label": "缴款日期"
+          },
+          "tax_authority": {
+            "label": "主管税务机关"
+          }
+        }
+      },
+      "balance_sheet": {
+        "name": "资产负债表",
+        "description": "某时点企业资产/负债/所有者权益 stock 表. 单期数 (期末/期初对比常见).",
+        "fields": {
+          "reporting_period": {
+            "label": "报告期",
+            "description": "如 2024-12-31"
+          },
+          "total_current_assets": {
+            "label": "流动资产合计"
+          },
+          "total_non_current_assets": {
+            "label": "非流动资产合计"
+          },
+          "total_assets": {
+            "label": "资产总计"
+          },
+          "total_current_liabilities": {
+            "label": "流动负债合计"
+          },
+          "total_non_current_liabilities": {
+            "label": "非流动负债合计"
+          },
+          "total_liabilities": {
+            "label": "负债合计"
+          },
+          "paid_in_capital": {
+            "label": "实收资本"
+          },
+          "retained_earnings": {
+            "label": "未分配利润"
+          },
+          "total_equity": {
+            "label": "所有者权益合计"
+          },
+          "total_liabilities_and_equity": {
+            "label": "负债和所有者权益总计"
+          }
+        }
+      },
+      "cash_flow_statement": {
+        "name": "现金流量表",
+        "description": "某期内企业现金流: 经营/投资/筹资 3 大类活动 inflows/outflows + 净额.",
+        "fields": {
+          "reporting_period": {
+            "label": "报告期",
+            "description": "如 2024-Q3"
+          },
+          "operating_cash_inflows": {
+            "label": "经营活动现金流入小计"
+          },
+          "operating_cash_outflows": {
+            "label": "经营活动现金流出小计"
+          },
+          "net_operating_cash_flow": {
+            "label": "经营活动产生的现金流量净额"
+          },
+          "investing_cash_inflows": {
+            "label": "投资活动现金流入小计"
+          },
+          "investing_cash_outflows": {
+            "label": "投资活动现金流出小计"
+          },
+          "net_investing_cash_flow": {
+            "label": "投资活动产生的现金流量净额"
+          },
+          "financing_cash_inflows": {
+            "label": "筹资活动现金流入小计"
+          },
+          "financing_cash_outflows": {
+            "label": "筹资活动现金流出小计"
+          },
+          "net_financing_cash_flow": {
+            "label": "筹资活动产生的现金流量净额"
+          },
+          "net_increase_in_cash": {
+            "label": "现金及现金等价物净增加额"
+          }
+        }
+      },
+      "government_grant_certificate": {
+        "name": "政府补助证书",
+        "description": "政府补助 / 资格证书 (e.g. 高新企业认证)",
+        "fields": {
+          "certificate_number": {
+            "label": "证书编号"
+          },
+          "company_name": {
+            "label": "企业名称"
+          },
+          "approving_authority": {
+            "label": "批准机关"
+          },
+          "issue_date": {
+            "label": "发证日期"
+          },
+          "validity_period": {
+            "label": "有效期"
+          }
+        }
+      }
+    }
+  },
+  "feed": {
+    "title": "动态",
+    "description": "你所在空间和团队里最近发生的事",
+    "newWork": "新工作",
+    "loading": "正在加载动态",
+    "someone": "有人",
+    "listSeparator": "、",
+    "filter": {
+      "label": "显示",
+      "all": "全部",
+      "mine": "和我有关",
+      "capabilities": "新能力",
+      "files": "新资料",
+      "people": "同事"
+    },
+    "day": {
+      "today": "今天",
+      "yesterday": "昨天",
+      "earlier": "本周早些时候"
+    },
+    "card": {
+      "scheduled_run": "定时任务「{job}」跑完了：{summary}",
+      "scheduled_alert": "定时任务「{job}」提醒你看一下",
+      "shared_file": "{actor} 分享给你《{name}》",
+      "shared_report": "{actor} 分享给你报告《{name}》",
+      "agent_version": "{actor} 发布了 @{agent} 第 {sequence} 版",
+      "agent_release": "{actor} 发布了 @{agent}",
+      "skill": "{actor} 为团队上线了技能「{name}」",
+      "tool": "{actor} 为团队接入了工具「{name}」",
+      "plugin": "{actor} 为团队添加了 Plugin「{name}」",
+      "space_files": "{actor} 往「{space}」传了 {count} 个文件",
+      "kb_shared": "{actor} 把知识库「{name}」共享给了「{space}」",
+      "member_joined": "{actor} 加入了「{space}」"
+    },
+    "why": {
+      "label": "为什么你会看到",
+      "separator": "：",
+      "your_task": "你的定时任务",
+      "shared_with_you": "分享给你",
+      "used_agent": "你用过 {count} 次",
+      "in_space": "你在「{space}」",
+      "shared_to_space": "共享给你所在的空间「{space}」",
+      "team_available": "团队里你可以用",
+      "in_team": "你的团队接入的"
+    },
+    "action": {
+      "scheduled_run": "追问这次结果",
+      "scheduled_alert": "看看",
+      "shared_file": "打开",
+      "shared_report": "打开报告",
+      "agent_new_version": "用新版试试",
+      "try": "试一试",
+      "space_files": "问问这些资料",
+      "kb_shared_to_space": "问问这个知识库"
+    },
+    "prompt": {
+      "scheduled_run": "请解读定时任务「{job}」这次的结果，说说哪些变化值得注意、可能是什么原因：{summary}",
+      "space_files": "看看 {actor} 刚传到「{space}」的这些文件：{files}。告诉我里面讲了什么、能帮我做什么。",
+      "kb_shared": "知识库「{name}」里有哪些内容？先给我一个概览，再说说我可以问它什么。"
+    },
+    "followed": "已接着做",
+    "openConversation": "打开会话",
+    "loadMore": "加载更早的动态",
+    "loadMoreFailed": "加载更早的动态失败。",
+    "end": "没有更早的动态了",
+    "empty": {
+      "title": "这里还没有动态",
+      "body": "你的定时任务结果、分享给你的内容、这个空间的新资料、团队新上的 Agent 和技能，以及新加入的同事，都会出现在这里。"
+    },
+    "emptyFilter": {
+      "title": "这个筛选下还没有动态",
+      "body": "其他类型的动态可能在「全部」里。"
+    },
+    "failed": {
+      "title": "动态没有加载出来",
+      "body": "动态没有加载出来。"
+    },
+    "partial": "部分动态暂时读不到：{kinds}。其他内容照常显示。",
+    "kind": {
+      "scheduled_run": "定时结果",
+      "scheduled_alert": "定时提醒",
+      "shared_to_you": "分享",
+      "agent_new_version": "Agent 新版",
+      "space_files": "空间资料",
+      "kb_shared_to_space": "知识库共享",
+      "team_agent_or_skill": "团队 Agent 和技能",
+      "team_tool": "团队工具",
+      "member_joined": "新同事"
+    },
+    "unavailable": {
+      "file_deleted": "这条动态已经看不到了：文件已被删除。",
+      "left_space": "这条动态已经看不到了：你已不在「{space}」。",
+      "left_space_unnamed": "这条动态已经看不到了：你已不在那个空间。",
+      "share_revoked": "这条动态已经看不到了：分享已被收回。",
+      "not_found": "这条动态已经看不到了：它已超过 14 天，或已被移除。"
+    },
+    "rail": {
+      "label": "动态概览",
+      "week": "这周在「{space}」",
+      "popular": "团队在用",
+      "people": "{count} 人在用",
+      "popularEmpty": "至少 5 人用过的 Agent 才会列在这里。",
+      "yours": "你做的",
+      "yoursUses": "这周别人用了你的 Agent {count} 次",
+      "yoursEval": "评测跑完 {count} 次",
+      "yoursCoach": "Coach 建议待处理 {count} 条"
     }
   }
 }

@@ -16,6 +16,7 @@ import { fetchHomeProposals, fetchHomeSnapshot, type HomeProposalResponse, type 
 import { track, trackInteraction } from "@/lib/metrics";
 
 import { HomeWorkSurface, homePageTitleKey } from "./HomeWorkSurface";
+import { fetchHomeTimeline } from "@/lib/home-timeline-api";
 
 const push = vi.fn();
 
@@ -37,6 +38,11 @@ vi.mock("@/lib/metrics", async (importOriginal) => ({
 vi.mock("@/lib/auth-api", () => ({
   fetchMe: vi.fn(),
   requestSpaceAssignment: vi.fn(),
+}));
+
+vi.mock("@/lib/home-timeline-api", () => ({
+  fetchHomeTimeline: vi.fn(),
+  postHomeTimelineAction: vi.fn(),
 }));
 
 function mockTeamRole(role: string | null): void {
@@ -137,7 +143,7 @@ const proposals: HomeProposalResponse = {
 };
 
 function renderHome(props: Partial<ComponentProps<typeof HomeWorkSurface>> = {}) {
-  const onStartPrompt = vi.fn().mockResolvedValue(true);
+  const onPrefill = props.onPrefill ?? vi.fn().mockReturnValue("applied");
   const result = render(
     <NextIntlClientProvider locale="en-US" messages={messages}>
       <HomeWorkSurface
@@ -145,12 +151,12 @@ function renderHome(props: Partial<ComponentProps<typeof HomeWorkSurface>> = {})
         workspaceName="Fallback space"
         workspaceLoading={false}
         readOnly={false}
-        onStartPrompt={onStartPrompt}
+        onPrefill={onPrefill}
         {...props}
       />
     </NextIntlClientProvider>,
   );
-  return { onStartPrompt, ...result };
+  return { onPrefill, ...result };
 }
 
 function homeElement(props: Partial<ComponentProps<typeof HomeWorkSurface>> = {}) {
@@ -161,7 +167,7 @@ function homeElement(props: Partial<ComponentProps<typeof HomeWorkSurface>> = {}
         workspaceName="Fallback space"
         workspaceLoading={false}
         readOnly={false}
-        onStartPrompt={vi.fn()}
+        onPrefill={vi.fn().mockReturnValue("applied")}
         {...props}
       />
     </NextIntlClientProvider>
@@ -394,18 +400,18 @@ describe("HomeWorkSurface", () => {
   });
 
   it("starts a proposal from one whole-row button without nested actions", async () => {
-    const { container, onStartPrompt } = renderHome();
-    const action = await screen.findByRole("button", { name: "Start: Produce a finished deliverable" });
+    const { container, onPrefill } = renderHome();
+    const action = await screen.findByRole("button", { name: "Fill the composer: Produce a finished deliverable" });
     const title = screen.getByText("Produce a finished deliverable");
     const detail = screen.getByText("Start from existing material and confirm audience, format, and completion criteria.");
 
-    expect(onStartPrompt).not.toHaveBeenCalled();
+    expect(onPrefill).not.toHaveBeenCalled();
     expect(title.closest("button")).toBe(action);
     expect(detail.closest("button")).toBe(action);
     expect(container.querySelector("button button")).not.toBeInTheDocument();
 
     fireEvent.click(title);
-    expect(onStartPrompt).toHaveBeenCalledWith(messages.home.proposal.createPrompt);
+    expect(onPrefill).toHaveBeenCalledWith({ text: messages.home.proposal.createPrompt });
     await waitFor(() =>
       expect(trackInteraction).toHaveBeenCalledWith("bowhead_home_proposal_ui_total", {
         action: "start",
@@ -416,15 +422,33 @@ describe("HomeWorkSurface", () => {
     );
   });
 
+  it("keeps unsent composer input and says why when a card cannot fill it", async () => {
+    const { onPrefill } = renderHome({ onPrefill: vi.fn().mockReturnValue("occupied") });
+    const action = await screen.findByRole("button", { name: "Fill the composer: Produce a finished deliverable" });
+    expect(screen.queryByTestId("home-proposals-occupied")).not.toBeInTheDocument();
+
+    fireEvent.click(action);
+    expect(onPrefill).toHaveBeenCalledWith({ text: messages.home.proposal.createPrompt });
+    expect(await screen.findByTestId("home-proposals-occupied")).toHaveTextContent(messages.home.proposalComposerOccupied);
+    await waitFor(() =>
+      expect(trackInteraction).toHaveBeenCalledWith("bowhead_home_proposal_ui_total", {
+        action: "start",
+        strategy: "local",
+        kind: "create",
+        accepted: "false",
+      }),
+    );
+  });
+
   it("uses capability-backed proposals when the endpoint succeeds", async () => {
     vi.mocked(fetchHomeProposals).mockResolvedValueOnce(proposals);
-    const { onStartPrompt } = renderHome();
+    const { onPrefill } = renderHome();
 
-    const action = await screen.findByRole("button", { name: "Start: Create an editable board deck" });
+    const action = await screen.findByRole("button", { name: "Fill the composer: Create an editable board deck" });
     expect(screen.getByText("Presentation output is available in this space.")).toBeInTheDocument();
     fireEvent.click(action);
 
-    expect(onStartPrompt).toHaveBeenCalledWith("Create an editable board deck from the materials I provide.");
+    expect(onPrefill).toHaveBeenCalledWith({ text: "Create an editable board deck from the materials I provide." });
   });
 
   it("records proposal impressions only after the endpoint settles", async () => {
@@ -511,15 +535,15 @@ describe("HomeWorkSurface", () => {
   });
 
   it("keeps whole proposal rows disabled in read-only mode without start telemetry", async () => {
-    const { onStartPrompt } = renderHome({ readOnly: true });
+    const { onPrefill } = renderHome({ readOnly: true });
     await waitFor(() => expect(fetchHomeSnapshot).toHaveBeenCalled());
-    const action = screen.getByRole("button", { name: "Start: Turn an outcome into an action plan" });
+    const action = screen.getByRole("button", { name: "Fill the composer: Turn an outcome into an action plan" });
     expect(action).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Start: Produce a finished deliverable" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Start: Design a recurring workflow" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fill the composer: Produce a finished deliverable" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fill the composer: Design a recurring workflow" })).toBeDisabled();
 
     fireEvent.click(action);
-    expect(onStartPrompt).not.toHaveBeenCalled();
+    expect(onPrefill).not.toHaveBeenCalled();
     expect(vi.mocked(trackInteraction).mock.calls.some(([, labels]) => labels?.action === "start")).toBe(false);
   });
 
@@ -624,6 +648,35 @@ describe("HomeWorkSurface", () => {
       // Both section headings remain for screen readers; proposals precede brief.
       const sections = Array.from(container.querySelectorAll(".home-work-layout > section"), (el) => el.className);
       expect(sections).toEqual(["home-work-proposals", "home-work-brief"]);
+    });
+
+    it("with the timeline on, its items take the proposals' place between the composer and the work", async () => {
+      vi.mocked(fetchHomeProposals).mockResolvedValue(proposals);
+      vi.mocked(fetchHomeTimeline).mockResolvedValue({
+        version: "home.timeline.v1",
+        model: "fixed",
+        tz: "UTC",
+        more: null,
+        items: [{
+          key: "run:sjr_1",
+          type: "scheduled_result",
+          occurred_at: "2026-07-15T08:00:00+00:00",
+          fact: { code: "scheduled_result", params: { job: "Weekly sales", summary: "Sales rose 4%." } },
+          action: { kind: "prefill", label: null, prompt: null, attachments: [], agent: null, source: "fixed" },
+          feed_key: "run:sjr_1",
+          state: null,
+        }],
+      });
+      const { container } = renderHome({
+        timelineEnabled: true,
+        composerSlot: <textarea data-testid="slot-composer" aria-label="Composer" />,
+      });
+      await screen.findByRole("button", { name: "Fill the composer: Ask about this result" });
+      const sections = Array.from(container.querySelectorAll(".home-work-layout > section"), (el) => el.className);
+      expect(sections).toEqual(["home-timeline", "home-work-brief"]);
+      expect(container.querySelector(".home-work-proposal")).toBeNull();
+      // Proposals that are not on screen were not seen.
+      expect(track).not.toHaveBeenCalledWith("bowhead_home_proposal_ui_total", expect.objectContaining({ action: "impression" }));
     });
 
     it("an Owner draft trial's first screen keeps the composer and drops the generic cards and header (F24, G5)", async () => {

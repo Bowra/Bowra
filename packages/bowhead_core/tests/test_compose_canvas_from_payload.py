@@ -203,14 +203,18 @@ def test_f4_backstop_missing_exec_summary_synthesizes_from_insight_theses() -> N
     """
     payload = _good_payload()
     payload.pop("exec_summary", None)
-    sections = _build_sections_from_payload(payload, IntentType.REPORT)
+    sections = _build_sections_from_payload(payload, IntentType.REPORT, lang="zh-CN")
     exec_narratives = [s for s in sections if s["kind"] == "narrative" and s.get("style") == "executive"]
     assert len(exec_narratives) == 1, "F4 backstop 应合成 narrative"
     md = exec_narratives[0]["markdown"]
-    assert "关键发现" in md
+    assert md.startswith("**关键发现**")
     # Both insight theses concatenated.
     assert "占 90% 单量但合规率 1.85%" in md
     assert "66,224 单无原因" in md
+    # The heading is report chrome, so an English report gets an English one.
+    en_sections = _build_sections_from_payload(payload, IntentType.REPORT, lang="en-US")
+    en_md = next(s for s in en_sections if s["kind"] == "narrative" and s.get("style") == "executive")["markdown"]
+    assert en_md.startswith("**Key findings**") and "关键发现" not in en_md
 
 
 @pytest.mark.unit
@@ -231,7 +235,7 @@ def test_f4_backstop_skips_when_exec_summary_present() -> None:
     assert len(exec_narratives) == 1
     # Original exec_summary retained, never replaced by backstop.
     assert "整体合规率 11.39%" in exec_narratives[0]["markdown"]
-    assert "关键发现" not in exec_narratives[0]["markdown"]
+    assert "Key findings" not in exec_narratives[0]["markdown"]
 
 
 @pytest.mark.unit
@@ -260,11 +264,15 @@ def test_N_T1_backstop_synthesizes_narrative_from_chart_titles() -> None:
         payload,
         IntentType.REPORT,
         tool_invocations=invs,
+        lang="zh-CN",
     )
     exec_narratives = [s for s in sections if s["kind"] == "narrative" and s.get("style") == "executive"]
     assert len(exec_narratives) == 1, "N backstop 应从 chart titles 合成 narrative"
     md = exec_narratives[0]["markdown"]
-    assert "关键发现" in md
+    assert md.startswith("**关键发现**\n\n本次分析生成了 3 张图表：")
+    en_sections = _build_sections_from_payload(payload, IntentType.REPORT, tool_invocations=invs, lang="en-US")
+    en_md = next(s for s in en_sections if s["kind"] == "narrative" and s.get("style") == "executive")["markdown"]
+    assert en_md.startswith("**Key findings**\n\nThis analysis produced these charts (3):")
     assert "2026年4月 品牌GMV排名" in md
     assert "品类GMV同比变化" in md
     assert "区域GMV分布" in md

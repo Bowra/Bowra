@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -184,6 +185,18 @@ async def test_create_design_appends_design_section(stores, _enable_design_v2a) 
     assert payload["layers"][0]["font_family"] == "Noto Sans SC"
     assert payload["flattened_artifact_id"] is None
     assert "bowhead_design_create_total" in core_metrics.get_registry().render_prometheus()
+
+
+@pytest.mark.parametrize(("output_language", "title"), [("en-US", "Editable design"), ("zh-CN", "可编辑设计稿")])
+async def test_untitled_design_is_named_in_the_turns_language(stores, _enable_design_v2a, output_language, title) -> None:
+    """English run audit: an untitled design was stored as 「可编辑设计稿」 for every reader."""
+    canvas, art_store = stores
+    bg = await _put_bg(art_store)
+    ctx = _StubCtx(artifact_store=art_store, canvas_store=canvas)
+    ctx.language_context = SimpleNamespace(output_language=output_language)
+    await _create_design({"background_artifact_id": bg.id, "size_preset": "portrait_3_4", "layers": _layers()}, ctx)
+    (section,) = await canvas.list_sections_appended_by_turn("t_design")
+    assert section.payload["title"] == title
 
 
 async def test_create_design_disabled_by_flag(stores, monkeypatch) -> None:

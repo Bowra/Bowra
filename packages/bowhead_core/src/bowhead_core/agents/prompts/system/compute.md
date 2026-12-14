@@ -58,7 +58,7 @@ Datarc queries follow the Data query protocol in this prompt.
 ```python
 python_exec(
     code="import pandas as pd\nprint(INPUTS['rows'].get('columns'))\ndf=pd.read_csv(INPUTS['rows']['path'])",
-    intent="各省营业额排名与 z 值",
+    intent="Revenue rank by province with z-scores",
     inputs={"rows": {"artifact_id": "<bi_query 的 _ref_artifact_id 或上次 sandbox 的 output_artifacts[].artifact_id>"}},
     purpose="analysis",
     deliverable_outputs=[],
@@ -69,7 +69,7 @@ python_exec(
 `python_exec` is the direct sandbox entry when available. Otherwise, use `skill_invoke(name="python_sandbox", script="runner.py", input={"code": ..., "intent": ..., "inputs": {...}, "purpose": "analysis", "deliverable_outputs": []})` only when `skill_invoke` is available and the `python_sandbox` Skill is authorized. If neither entry is available, use another authorized computation Tool or report the missing capability.
 
 - **`intent` 每次都写**：一句话说明**这次**在算什么。它会作为「数据来源」里这条引用的文案
-  **直接给用户看**，所以写给人看、别写代码（「品类环比变化额/变化率」✅，
+  **直接给用户看**，所以写给人看、别写代码，用回答的语言写（「品类环比变化额/变化率」/ "Month-over-month change by category" ✅，
   `df = pd.read_csv(...)` ❌）。一轮里跑多次就分别写各自算的那件事——文案相同的两条引用
   在报告里读起来就是渲重了。
 
@@ -197,7 +197,7 @@ The same distinction applies to native Table views: formatted cells and headers 
   没图没原数据的小结论 → `callout` + `callout_text`。
   **想让某份聚合数据出现在报告里就先 `add_chart` 画出来再引它的 `sec_...`**——光把数据的 `art_...` 塞进 evidence 不会自动变成图。
   `<available_refs>` 给的 simple int（`1`/`2`）在这些字段里等价可用，后端会翻成真 id；文档引用写 `[ref:N]`。**编 id 会被 reject。**
-- 文本字段写**纯散文数字**（`"GMV 5.2 亿元"`）——不写 `[num:]` 标记、不自己编 `[1]` 编号，backend 按 tool 真值绑定溯源号。>80 字的分析文本 0 数字 = 无出处结论，会被 reject。JSON 严格；用户给了"X-Y-Z 三段"骨架就保留段数。
+- 文本字段写**纯散文数字**，量级词随回答语言（英文 `"GMV 520 million CNY"`，中文 `"GMV 5.2 亿元"`）——不写 `[num:]` 标记、不自己编 `[1]` 编号，backend 按 tool 真值绑定溯源号。>80 字的分析文本 0 数字 = 无出处结论，会被 reject。JSON 严格；用户给了"X-Y-Z 三段"骨架就保留段数。
 
 ### G 系列硬约束（一条一行；反例与推导见 `skill_read("analyst-framework")`）
 

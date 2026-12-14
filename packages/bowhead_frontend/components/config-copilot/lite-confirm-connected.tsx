@@ -262,7 +262,7 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
   // target, so multi-space users reviewing from another space can still identify which space changes.
   const labelFor = (field: string, fallback?: string): string => {
     const label = localize(`field.${field}`, fallback ?? field);
-    return proposal.workspace_name ? `${label}（${proposal.workspace_name}）` : label;
+    return proposal.workspace_name ? t("field_in_space", { label, space: proposal.workspace_name }) : label;
   };
   // A field without a display name can be neither shown (never a raw key) nor silently applied: such a
   // suggestion is shown as no longer available. Free-text values show as written.

@@ -27,8 +27,41 @@ def test_validate_rewrite_request_rejects_retired_preset_without_custom() -> Non
 def test_custom_prompt_is_wrapped_with_citation_safety_contract() -> None:
     prompt = _resolve_prompt("with_data", "请补充更多数据和引用")
     assert "请补充更多数据和引用" in prompt
-    assert "不得新增、删除或替换事实" in prompt
-    assert "输出不得新增任何引用角标" in prompt  # M3-5: gen2 token wording →gen3 badges.
+    assert "never add or replace facts, numbers" in prompt
+    assert "the output must not add any" in prompt  # No new citation markers.
+
+
+def test_presets_keep_every_fact_while_custom_instructions_may_remove_on_request() -> None:
+    # A preset only rewords; a user's own instruction ("drop the second sentence") may remove content.
+    for preset in ("concise", "professional", "grammar", "different_angle"):
+        assert "不得新增、删除或替换事实" in _resolve_prompt(preset, None)
+        assert "explicitly asks to remove" not in _resolve_prompt(preset, None)
+    assert "explicitly asks to remove" in _resolve_prompt(None, "删掉第二句")
+    assert "explicitly asks to remove" not in _resolve_prompt("concise", "   ")  # Blank instruction falls back to the preset.
+
+
+def test_custom_instruction_system_prompt_allows_requested_removal_only() -> None:
+    preset_system = _build_messages("同比增长 10% [1]", _resolve_prompt("concise", None), None)[0]["content"]
+    custom_system = _build_messages("同比增长 10% [1]", _resolve_prompt(None, "删掉这句"), None, removal_allowed=True)[0]["content"]
+    assert "出现次数与原文一致" in preset_system
+    assert "explicitly asks to remove" not in preset_system
+    assert "explicitly asks to remove" in custom_system
+    assert "出现次数与原文一致" not in custom_system
+    assert "不能创造新数字或新 citation" in custom_system  # Adding stays forbidden.
+
+
+def test_stream_rewrite_allows_removal_only_for_custom_instructions() -> None:
+    custom = _FakeRouter(["收入提升。"])
+    sse = _collect_sse(stream_rewrite(router=custom, selection_text="收入提升。利润 9627万元 [1]。", custom_prompt="删掉第二句"))
+    assert "explicitly asks to remove" in custom.calls[0][1].system
+    # Removed numbers and citations still raise the review notice, so the user sees what went.
+    done = json.loads(sse.split("event: done\ndata: ", 1)[1])
+    assert done["unverified_numbers"]
+
+    preset = _FakeRouter(["收入提升 [1]"])
+    _collect_sse(stream_rewrite(router=preset, selection_text="收入提升 [1]", preset="concise"))
+    assert "explicitly asks to remove" not in preset.calls[0][1].system
+    assert "出现次数与原文一致" in preset.calls[0][1].system
 
 
 def test_build_messages_forbids_new_numbers_and_citations() -> None:

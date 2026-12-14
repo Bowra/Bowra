@@ -514,6 +514,18 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, me());
   }
 
+  // Same shape as the gateway without a Results cursor key: the Workspace without the complete list.
+  if (path === "/api/v1/results/capabilities" && method === "GET") {
+    return json(res, 200, {
+      dto_version: 1,
+      workspace: true,
+      complete_list: false,
+      scale_nav: false,
+      max_page_size: 50,
+      interactive_html: false,
+    });
+  }
+
   if (path === "/api/v1/auth/me/workspaces" && method === "GET") {
     return json(res, 200, { items: workspaces, active_id: "ws_test" });
   }

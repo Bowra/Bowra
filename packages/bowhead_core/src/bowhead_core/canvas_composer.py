@@ -480,8 +480,11 @@ async def _try_auto_build_chart_section(
     bus: Any,
     units_lookup: Any = None,
     units_locale: str = "",
+    lang: str = "en-US",
 ) -> str | None:
     """Build an all-column Table from an authorized source when the peer omitted add_chart.
+
+    ``lang`` is the report chrome language of the fallback title used when the evidence has no caption.
 
     Returns new section_id on success, None on any failure (artifact missing, parse
     error, invalid source, store error). Failures retain the original caption without raising.
@@ -514,7 +517,10 @@ async def _try_auto_build_chart_section(
             )
             _emit_auto_chart_metric("skipped")
             return None
-        title = str(caption or "数据图表").strip()[:60] or "数据图表"
+        from bowhead_core.report_chrome_text import chrome_text as _title_text
+
+        _default_title = _title_text("chart_title_default", lang)
+        title = str(caption or _default_title).strip()[:60] or _default_title
         # Unit enrichment: this **automatic chart** path and add_chart are separate producers;
         # covering only one still gives incorrect percentage shapes when the model omits add_chart (the original 1% bug).
         from bowhead_core.chart.units_enrich import (
@@ -990,11 +996,12 @@ async def compose_canvas_from_payload(
                 if _observed:
                     pin_turn_output_language(bus, _observed)
 
+        _report_lang = _chrome_lang(getattr(request, "language_context", None))
         sections_to_emit = _build_sections_from_payload(
             payload,
             intent,
             tool_invocations=tool_invocations,
-            lang=_chrome_lang(getattr(request, "language_context", None)),
+            lang=_report_lang,
             chapter_mode=chapter_mode,
         )
         # chat-truth L-BE: data-hash dedup of data_table / chart / kpi_row
@@ -1058,6 +1065,7 @@ async def compose_canvas_from_payload(
                                         bus=bus,
                                         units_lookup=_units_lookup,
                                         units_locale=_units_locale,
+                                        lang=_report_lang,
                                     )
                                     if new_sid:
                                         _auto_built_cache[cache_key] = new_sid
@@ -1101,6 +1109,7 @@ async def compose_canvas_from_payload(
                                     bus=bus,
                                     units_lookup=_units_lookup,
                                     units_locale=_units_locale,
+                                    lang=_report_lang,
                                 )
                                 if new_sid:
                                     _auto_built_cache[cache_key] = new_sid
@@ -1748,6 +1757,7 @@ def _extract_chart_titles_from_invocations(
 
 def _build_bi_fallback_sections(
     tool_invocations: list[Any] | None,
+    lang: str = "en-US",
 ) -> list[dict[str, Any]]:
     """D-fix 2026-05-25 (canvas-empty-bug) — Lead 偷懒 self-narrate 不 spawn compute
     时, AnalysisPayload 是空的, 但 tool_invocations 里有 bi_query / bi_fetch_rows
@@ -1761,8 +1771,11 @@ def _build_bi_fallback_sections(
     """
     if not tool_invocations:
         return []
+    from bowhead_core.report_chrome_text import chrome_text
+
     sections: list[dict[str, Any]] = []
     table_rows_per_query: list[tuple[str, list[dict[str, Any]]]] = []
+    default_caption = chrome_text("query_caption_default", lang)
 
     for inv in tool_invocations:
         name = getattr(inv, "tool_name", "") or ""
@@ -1778,7 +1791,7 @@ def _build_bi_fallback_sections(
             if not isinstance(r, dict) or not r.get("ok"):
                 continue
             sample_rows = r.get("sample_rows") or []
-            query_text = str(r.get("query_text") or "").strip() or "查询"
+            query_text = str(r.get("query_text") or "").strip() or default_caption
             if not isinstance(sample_rows, list) or not sample_rows:
                 continue
             if len(sample_rows) == 1 and isinstance(sample_rows[0], dict):
@@ -1872,7 +1885,9 @@ def _build_sections_from_payload(
         _ins_list = payload.get("insights") or []
         _theses = [str(ins.get("thesis") or "").strip() for ins in _ins_list if isinstance(ins, dict) and (ins.get("thesis") or "").strip()]
         if _theses:
-            exec_summary = "**关键发现**\n\n" + "\n\n".join(f"- {t}" for t in _theses)
+            from bowhead_core.report_chrome_text import chrome_text as _findings_text
+
+            exec_summary = _findings_text("key_findings_heading", lang) + "\n\n" + "\n\n".join(f"- {t}" for t in _theses)
         else:
             # chat-truth N (Case A fallback): both exec_summary AND insight theses
             # empty. Peer did chart-heavy turn (add_chart × N) but returned
@@ -1882,7 +1897,14 @@ def _build_sections_from_payload(
             _chart_titles = _extract_chart_titles_from_invocations(tool_invocations)
             if _chart_titles:
                 _items = "\n".join(f"- {t}" for t in _chart_titles[:10])
-                exec_summary = f"**关键发现**\n\n本次分析生成了 {len(_chart_titles)} 张图表:\n\n{_items}"
+                from bowhead_core.report_chrome_text import chrome_text as _findings_text
+
+                exec_summary = (
+                    _findings_text("key_findings_heading", lang)
+                    + "\n\n"
+                    + _findings_text("charts_generated_intro", lang, n=len(_chart_titles))
+                    + f"\n\n{_items}"
+                )
     if exec_summary:
         out.append(
             {
@@ -2031,11 +2053,13 @@ def _build_sections_from_payload(
     # (Lead skipped spawning compute). Existing paths remain intact: actual AnalysisPayload
     # fields already make out nonempty, bypassing this branch.
     if not any(s.get("kind") in ("kpi_row", "insight_card", "data_table") for s in out):
-        bi_sections = _build_bi_fallback_sections(tool_invocations)
+        bi_sections = _build_bi_fallback_sections(tool_invocations, lang)
         if bi_sections:
             # Add h1 + narrative notice at the top to provide canvas context.
             if not any(s.get("kind") == "h1" for s in out):
-                out.insert(0, {"kind": "h1", "text": "数据查询结果"})
+                from bowhead_core.report_chrome_text import chrome_text as _title_text
+
+                out.insert(0, {"kind": "h1", "text": _title_text("data_query_results_title", lang)})
             out.extend(bi_sections)
 
     # dev 1.0.77 dogfood P2-e: a section with only framing and no content must not enter the canvas.

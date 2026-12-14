@@ -4,8 +4,9 @@
  * Trigger: hover narrative/deck/callout → action cluster "✦ Edit with AI"
  * (SectionChrome → CanvasContext.onEditBlockWithAI → ReportView opens this bar).
  *
- * Behavior: free-form instruction input fixed at report-area center (feedback-0713 #8, same position as AIRewriteDiffBar,
- *   replacing floating-ui block anchoring, where flip + inconsistent dual anchors shifted dialogs).
+ * Behavior: free-form instruction input opened at the report-area center (feedback-0713 #8: a fixed position
+ *   replaced floating-ui block anchoring, where flip + inconsistent dual anchors shifted dialogs). Its top edge
+ *   stays put while it is open; the progress/result bar then docks at the bottom of the report area.
  *   Submit → admitted whole-block or explicit prose passage → useAIRewrite.tryStart("custom",
  *   instruction, range) → existing narrative rewrite SSE (custom_prompt) →
  *   streaming → AIRewriteDiffBar accepts/reverts. This bar only collects instructions;
@@ -22,7 +23,7 @@ import type { Editor } from "@tiptap/react";
 import { useTranslations } from "next-intl";
 import { Spark, Send, X } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
-import { useReportCenterStyle } from "./use-report-center";
+import { useReportOverlayPosition } from "./use-report-overlay-position";
 import { aiRewriteDraftKey, readAiRewriteDraft, writeAiRewriteDraft } from "@/lib/ai-rewrite-drafts";
 import { RadioGroup, Radio } from "@/components/ui/radio-group";
 import { blockRewriteScopes, scopeStillMatches, REWRITE_INSTRUCTION_LIMIT, type RewriteScope } from "@/lib/ai-rewrite-scope";
@@ -84,8 +85,8 @@ export function BlockAIBar({ editor, sectionId, onClose, floatingRef, onSubmit, 
     setNotice(null);
   };
 
-  // feedback-0713 #8: fixed at report-area center (same positioning as AIRewriteDiffBar)
-  const centerStyle = useReportCenterStyle(editor, !!sectionId);
+  // feedback-0713 #8: fixed position in the report area, opened at its center with the top edge pinned
+  const { style: positionStyle, measureRef } = useReportOverlayPosition(editor, !!sectionId, "center");
 
   // Automatically focus input on opening
   useEffect(() => {
@@ -165,8 +166,9 @@ export function BlockAIBar({ editor, sectionId, onClose, floatingRef, onSubmit, 
       <div
         ref={(node) => {
           floatingRef?.(node);
+          measureRef(node);
         }}
-        style={{ ...centerStyle, zIndex: 1000, width: "min(560px, calc(100vw - 32px))" }}
+        style={{ ...positionStyle, zIndex: 1000, width: "min(560px, calc(100vw - 32px))" }}
       >
         <div className="rc-ai-bar rc-ai-block-bar" role="dialog" aria-label={t("aria")} aria-describedby={contextId}>
           <div id={contextId} className="rc-ai-target">

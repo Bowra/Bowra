@@ -234,6 +234,21 @@ describe("LiteConfirmConnected", () => {
     expect(screen.getByText("周日")).toBeTruthy();
   });
 
+  it("names the target Space with the interface language's brackets (English run audit)", () => {
+    mockHydrate("proposed", "ccd_named_en");
+    applyLiteProposal({
+      proposal_id: "ccd_named_en",
+      turn_id: "t_1",
+      form_id: "workspace_i18n",
+      workspace_id: "ws_1",
+      workspace_name: "Retail",
+      rows: [{ field: "week_start_day", from: "monday", to: "sunday", from_unset: true }],
+      notes: {},
+    });
+    renderIntl(<LiteConfirmConnected proposalId="ccd_named_en" />, { locale: "en-US" });
+    expect(screen.getByText("Week starts on (Retail)")).toBeTruthy();
+  });
+
   it("names the run view and its values, so a suggestion that changes it can be confirmed (chat running state R3.6)", async () => {
     mockHydrate();
     applyLiteProposal({

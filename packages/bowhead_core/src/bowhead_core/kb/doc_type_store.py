@@ -264,6 +264,9 @@ class KbDocTypeDTO:
     copied_from_team_template_id: str | None = None
 
     def to_dict(self) -> dict:
+        # Lazy import: the seed catalogs that seed_copy reads import this module.
+        from bowhead_core.kb.seed_copy import seed_copy_for
+
         return {
             "doc_type_id": self.doc_type_id,
             "workspace_id": self.workspace_id,
@@ -288,6 +291,9 @@ class KbDocTypeDTO:
             "graduated_mode": self.graduated_mode,
             "copied_from_team_template_id": self.copied_from_team_template_id,
             "kind": derive_doc_type_kind(self),
+            # Seeded rows: keys of the elements that still hold the seed's own text, so the interface
+            # words them in its language (None for every other row; see kb/seed_copy.py).
+            "seed_copy": seed_copy_for(self),
         }
 
 

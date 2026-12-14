@@ -22,6 +22,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from bowhead_core.magnitude_words import iter_word_amounts
+
 if TYPE_CHECKING:
     from bowhead_core.evalkit.cases import EvalCase
 
@@ -221,8 +223,18 @@ class NoFabricationScorer:
         """从输出里抽 (raw, scaled) 对 —— raw 保留原数字（"29.3亿" → 29.3），
         scaled 乘单位放大（"29.3亿" → 2.93e9）. 匹配 trace 时两者任一满足即算已授权：
         trace 既可能是 `29.3`（"亿" 是单位信息）也可能是 `2930123456.7`（raw value）."""
-        out: list[tuple[float, float]] = []
+        found: list[tuple[int, float, float]] = []
+        # Magnitude words of the answer language (`29.3 billion`, `5,96 Mrd.`) scale like 亿 (`magnitude_words`);
+        # an amount whose separators cannot be read safely is left out rather than read as a bare number.
+        word_spans: list[tuple[int, int]] = []
+        for amount in iter_word_amounts(text):
+            word_spans.append((amount.start, amount.end))
+            written, value = amount.written, amount.value
+            if written is not None and value is not None:
+                found.append((amount.start, written, value))
         for m in self._NUM_RE.finditer(text):
+            if any(a <= m.start() < b for a, b in word_spans):
+                continue
             raw = m.group(0).replace(",", "")
             try:
                 v = float(raw)
@@ -234,8 +246,8 @@ class NoFabricationScorer:
                 if tail.startswith(unit):
                     mult = u
                     break
-            out.append((v, v * mult))
-        return out
+            found.append((m.start(), v, v * mult))
+        return [(raw_value, scaled) for _, raw_value, scaled in sorted(found, key=lambda item: item[0])]
 
     def score(self, case: EvalCase, output: Any, trace=None) -> ScoreResult:  # type: ignore[no-untyped-def]
         auth: set[float] = set()

@@ -1573,11 +1573,16 @@ async def _create_design(args: dict[str, Any], ctx: ToolExecutionContext) -> Any
             "hint": f"artifact {aid!r} 的 mime={mime!r} 不是图片.",
         }
 
+    from bowhead_core.report_chrome_text import chrome_lang, chrome_text
+
+    # English run audit: an untitled design was stored as 「可编辑设计稿」 for every reader.
+    default_title = chrome_text("design_title_default", chrome_lang(getattr(ctx, "language_context", None)))
     payload, layer_error = normalize_design_payload(
-        title=args.get("title") or "可编辑设计稿",
+        title=args.get("title") or default_title,
         size_preset=size_preset,
         background_artifact_id=aid,
         layers=args.get("layers"),
+        default_title=default_title,
     )
     if layer_error or payload is None:
         _metric_inc("bowhead_design_create_total", {"status": "invalid_layer", "size_preset": size_metric})

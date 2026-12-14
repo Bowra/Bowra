@@ -10,9 +10,6 @@
 @keyframes kb-shimmer { to { background-position: -200% 0; } }
 @keyframes kb-drawer-in { from { transform: translateX(100%);} to { transform:none; } }
 
-/* ---- scope chips ---- */
-.kb-scope-chips { display:flex; gap: 6px; align-items:center; flex-wrap: wrap; }
-
 /* ---- control bar (M1) ---- */
 .kb-controls-wrap { margin-bottom: 16px; }
 .kb-controls { display:flex; gap: 8px; align-items:flex-start; }
@@ -161,11 +158,6 @@
 .kb-modal-head .sub { font-size: 0.78125rem; color: var(--c-ink-3); }
 .kb-modal-body { overflow-y: auto; }
 .kb-modal-foot { display:flex; align-items:center; gap: 10px; justify-content:flex-end; }
-
-/* drawer (kb-management — new files-tab drawer; overlay class shared w/ legacy, inline-overridden) */
-.kbm-drawer-overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--c-ink) 34%, transparent); z-index: 200; animation: kb-fade-up .14s ease; }
-.kbm-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 420px; max-width: 92vw; background: var(--c-surface); border-left: var(--rule-w, 1px) solid var(--c-line); box-shadow: var(--elev-side, -16px 0 48px color-mix(in srgb, var(--c-ink) 16%, transparent)); z-index: 201; display:flex; flex-direction:column; animation: kb-drawer-in .2s cubic-bezier(0.32,0.72,0,1); }
-.kbm-drawer-head { padding: 18px 20px; border-bottom: var(--rule-w, 1px) solid var(--c-line); display:flex; align-items:flex-start; gap: 10px; }
 .kbm-drawer-body { padding: 18px 20px; overflow-y: auto; flex: 1; }
 
 /* scope radio cards (M5) */
@@ -189,7 +181,7 @@ button.kb-scope-card .title, button.kb-scope-card .desc { display: block; }
 .kb-up-row .nm { font-size: 0.78125rem; color: var(--c-ink); font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kb-up-row .reason { font-size: 0.6875rem; color: var(--c-ink-3); font-weight: 400; }
 .kb-up-state { font-size: 0.71875rem; font-weight: 500; display:inline-flex; align-items:center; gap: 5px; white-space:nowrap; }
-.kb-up-state.ingesting, .kb-up-state.parsing { color: var(--c-ink-3); }
+.kb-up-state.parsing { color: var(--c-ink-3); }
 .kb-up-state.ok { color: var(--c-pos-ink); }
 .kb-up-state.skip { color: var(--c-warn); }
 .kb-up-state.failed { color: var(--c-err); }
@@ -198,10 +190,6 @@ button.kb-scope-card .title, button.kb-scope-card .desc { display: block; }
 /* Knowledge base UX cleanup P1 · Files view and details drawer (design 02 / 03 / 06) */
 /* Copy design kb.css class names; semantic color tokens only, with dark mode on the token axis. */
 /* ===================================================================== */
-
-/* Scope chips (spaces show space names) + scope notice */
-.kb-scope-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; min-width: 0; }
-.kb-scope-bar .kb-scope-chips { min-width: 0; }
 .kb-deep-count { font-size: 0.75rem; color: var(--c-ink-3); }
 
 /* Five status-label states (§4) */
@@ -247,7 +235,6 @@ button.kb-scope-card .title, button.kb-scope-card .desc { display: block; }
 /* Details drawer (width 420; outlines distinguish layers in dark mode) */
 .kb-drawer-overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--c-ink) 34%, transparent); z-index: 9998; display: flex; justify-content: flex-end; animation: kb-fade-up .14s ease; }
 .kb-drawer-panel { width: 420px; max-width: 92vw; height: 100%; background: var(--c-surface); border-left: var(--rule-w, 1px) solid var(--c-line); box-shadow: var(--elev-side, -16px 0 48px color-mix(in srgb, var(--c-ink) 16%, transparent)); display: flex; flex-direction: column; animation: kb-drawer-in .2s cubic-bezier(0.32,0.72,0,1); }
-.kb-drawer-panel .dr-hd { border-bottom: var(--rule-w, 1px) solid var(--c-line); display: flex; align-items: flex-start; gap: 10px; }
 .kb-drawer-panel .dr-title { flex: 1; min-width: 0; }
 .kb-drawer-panel .dr-name { font-size: 0.9375rem; font-weight: 600; margin: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .kb-drawer-panel .dr-state { display: flex; align-items: center; gap: 8px; margin-top: 7px; flex-wrap: wrap; }
@@ -290,8 +277,6 @@ button.kb-scope-card .title, button.kb-scope-card .desc { display: block; }
 .mrow .st { margin-left: auto; flex: none; }
 
 @media (max-width: 640px) {
-  .kb-scope-chips { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-  .kb-scope-bar { flex-direction: column; align-items: stretch; }
   .kb-controls .kb-search input { min-height: 44px; }
   .kb-controls .kb-filterchip, .kb-controls .kb-btn { min-height: 44px; }
   .kb-drawer-panel { width: 100%; max-width: 100%; border-left: none; }

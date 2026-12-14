@@ -58,8 +58,8 @@ export interface GridLabels {
    * not localized; G-P3-10 mapping occurs in renderer here). */
   boolTrue: string;
   boolFalse: string;
-  /** multi_select overflow badge +{n} hover tooltip “全部 {n} 项：{list}” (wave-2). */
-  moreTip: (n: number, list: string) => string;
+  /** multi_select overflow badge +{n} hover tooltip listing every choice (wave-2), joined in the interface language. */
+  moreTip: (choices: string[]) => string;
 }
 
 /** Boolean tokens → Yes/No (other types pass through unchanged). */
@@ -94,7 +94,7 @@ function renderChoiceCell(cell: MatrixCellVM, col: MatrixColumnVM, labels: GridL
           <span key={i} className="mx-chipval">{c}</span>
         ))}
         {extra > 0 && (
-          <span className="mx-more" title={labels.moreTip(chips.length, chips.join("、"))}>+{extra}</span>
+          <span className="mx-more" title={labels.moreTip(chips)}>+{extra}</span>
         )}
       </span>
     );
@@ -435,6 +435,7 @@ export const MatrixGrid = forwardRef<MatrixGridHandle, MatrixGridProps>(function
   ref,
 ) {
   const t = useTranslations("kbMatrix");
+  const tCommon = useTranslations("common");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const rowVirtualizer = useVirtualizer({
@@ -470,9 +471,10 @@ export const MatrixGrid = forwardRef<MatrixGridHandle, MatrixGridProps>(function
       runCell: t("run_cell"),
       boolTrue: t("bool_true"),
       boolFalse: t("bool_false"),
-      moreTip: (n: number, list: string) => t("more_tooltip", { n, list }),
+      moreTip: (choices: string[]) =>
+        t("more_tooltip", { n: choices.length, list: choices.join(tCommon("list_separator")) }),
     }),
-    [t],
+    [t, tCommon],
   );
 
   return (

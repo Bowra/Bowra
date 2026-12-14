@@ -334,6 +334,17 @@ describe("TurnContainer clarification orchestration", () => {
     expect(screen.getByTestId("clarification-answered")).not.toHaveTextContent("project_retail");
   });
 
+  it("words a coded connector picker heading from the clarification messages", () => {
+    // english-run-audit S4: the heading arrives as a code (the mocked translator echoes the message key).
+    render(<TurnContainer runner={runner({ turnId: "t_coded", clarificationPending: {
+      clarificationId: "c_coded", kind: "tool_context_select", candidates: [], fallbackText: null,
+      fallbackKind: "datarc_workspace_select", fallbackParams: { count: 2 },
+      options: [{ label: "Retail", value: "project_retail" }, { label: "Orders", value: "project_orders" }],
+    } })} />);
+    expect(screen.getByText("heading.datarc_workspace_select")).toBeTruthy();
+    expect(screen.queryByText("clarification_fallback_question")).toBeNull();
+  });
+
   it("keeps a rehydrated legacy native card candidate-only while ordinary questions retain text answers", () => {
     const { unmount } = render(<TurnContainer runner={runner({ turnId: "t_old_native", clarificationPending: {
       clarificationId: "c_old_native", kind: "tool_context_select", options: [], candidates: ["Retail", "Orders"], fallbackText: "Which workspace?",

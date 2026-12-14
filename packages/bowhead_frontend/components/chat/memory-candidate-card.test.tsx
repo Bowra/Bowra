@@ -75,6 +75,15 @@ describe("MemoryCandidateCard", () => {
     expect(screen.getByText("user said so")).toBeTruthy();
   });
 
+  it("words a reason the server sends as a code in the interface language", () => {
+    const found = _cand({ reason: null, display_reason: null, reason_code: "nl_intent", reason_confidence: 0.85 });
+    renderIntl(<MemoryCandidateCard items={[found]} actingId={null} decide={vi.fn()} />);
+    expect(screen.getByText("AI 从对话中识别（置信度 85%）")).toBeTruthy();
+    cleanup();
+    renderIntl(<MemoryCandidateCard items={[found]} actingId={null} decide={vi.fn()} />, { locale: "en-US" });
+    expect(screen.getByText("Found in your message (confidence 85%)")).toBeTruthy();
+  });
+
   it("renders the server-provided source and effective target", () => {
     renderIntl(
       <MemoryCandidateCard

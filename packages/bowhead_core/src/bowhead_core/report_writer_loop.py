@@ -12,6 +12,7 @@ from bowhead_core.canvas_composer import _event
 from bowhead_core.canvas_rank import canonical_order
 from bowhead_core.canvas_store import MACHINE_REORDER_TURN_ID
 from bowhead_core.events import raise_if_terminal_bus_failed
+from bowhead_core.magnitude_words import iter_word_amounts, magnitude_word_at
 from bowhead_core.number_verifier import MINUS_IF_NOT_RANGE
 from bowhead_core.sources_resolver import (
     get_turn_sources_registry,
@@ -460,8 +461,8 @@ def _apply_header_units(row_line: str, col_units: list[str | None]) -> str:
 
             def _suffix(m: re.Match[str], _u: str = unit, _cell: str = cell) -> str:
                 tail = _cell[m.end() :].lstrip()
-                if any(tail.startswith(u) for u in _HEADER_UNITS):
-                    return m.group(0)  # This number already has a unit; do not add it twice.
+                if any(tail.startswith(u) for u in _HEADER_UNITS) or magnitude_word_at(_cell, m.end()):
+                    return m.group(0)  # This number already has a unit (or a magnitude word); do not add it twice.
                 return f"{m.group(1)}{_u}"
 
             cell = _BARE_NUM_RE.sub(_suffix, cell)
@@ -551,6 +552,16 @@ def _collect_unverified(content: str, authorized: set[float], *, trace: str = ""
             if num.replace(",", "") not in norm:
                 continue
             token = f"{num}{unit}"
+            if token in seen:
+                continue
+            seen.add(token)
+            (table_out if in_table else prose_out).append(token)
+        # Magnitude words of the answer language (`967 million`, `5,96 Mrd.`) are units like 亿 here as in
+        # `verify_numbers_in_text`; listed with their word, so the reader finds the amount as written.
+        for amount in iter_word_amounts(line):
+            if amount.number_text.replace(",", "") not in norm:
+                continue
+            token = f"{amount.number_text} {amount.word}"
             if token in seen:
                 continue
             seen.add(token)

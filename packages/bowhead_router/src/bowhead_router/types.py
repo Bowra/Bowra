@@ -156,6 +156,8 @@ class LLMResponseDiagnostics:
     # Responses surface only: the `phase` of each assistant message item in output order
     # (`commentary`, `final_answer`, or `unlabeled` when the provider sent none). Absent on other surfaces.
     output_phases: tuple[str, ...] | None = None
+    # Only the accepted response's adapter supplies this reference, never the provider.
+    selected_request_id: str | None = field(default=None, repr=False, compare=False)
 
     def trace_fields(self) -> dict[str, Any]:
         """Project a fixed, bounded shape without model-controlled strings."""

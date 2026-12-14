@@ -4,9 +4,13 @@ export interface PersonalMcpTool {
   id: string;
   remote_name: string;
   description: string;
+  /** The filter hid the service's description; `description` is empty. Older servers omit it. */
+  description_hidden?: boolean;
   risk: "unknown" | "write" | "read";
   selected: number;
   schema_digest: string;
+  /** One of the service's core tools that Bowhead has reviewed (Zapier); checked when nothing is chosen yet. */
+  recommended?: boolean;
 }
 export interface PersonalMcpConnection {
   id: string;
@@ -39,6 +43,8 @@ export interface PersonalMcpConfirmation {
   connection_name: string;
   tool_name: string;
   description: string;
+  /** The filter hid the service's description; `description` is empty. Older servers omit it. */
+  description_hidden?: boolean;
   agent_name: string;
   expires_at: string;
   arguments: Record<string, unknown>;

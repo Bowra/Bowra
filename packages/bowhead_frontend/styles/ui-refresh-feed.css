@@ -1,0 +1,147 @@
+/*
+ * 动态 (/feed/, FEATURE_HOME_FEED; home-feed tech design §6 and §9.7): the card list grouped by day, with the summary
+ * column beside it on wide screens and below it on narrow ones. Tokens only.
+ */
+
+:root:root .feed-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  align-items: start;
+  gap: 24px;
+}
+:root:root .feed-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+:root:root .feed-day {
+  display: grid;
+  gap: 4px;
+}
+:root:root .feed-day-title {
+  margin: 0 2px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+:root:root .feed-day-cards {
+  display: grid;
+}
+:root:root .feed-card {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 8px;
+  border-top: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+  transition: background-color 0.4s ease;
+}
+:root:root .feed-day-cards > .feed-card:first-child {
+  border-top: 0;
+}
+:root:root .feed-card[data-highlighted] {
+  background: var(--c-accent-soft);
+}
+:root:root .feed-card-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+:root:root .feed-card-sentence {
+  margin: 0;
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+:root:root .feed-card-meta,
+:root:root .feed-card-followed {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+/* 已接着做 · 打开会话 (FR28): the conversation link reads as a link, underlined on hover. */
+:root:root .feed-card-followed a {
+  color: var(--c-accent-text);
+  text-decoration: none;
+}
+:root:root .feed-card-followed a:hover {
+  text-decoration: underline;
+}
+:root:root .feed-card-action {
+  padding-top: 2px;
+}
+:root:root .feed-thin {
+  margin: 0 2px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+:root:root .feed-rail {
+  display: grid;
+  gap: 20px;
+  padding: 16px;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+  background: var(--c-surface);
+}
+:root:root .feed-rail-section {
+  display: grid;
+  gap: 6px;
+}
+:root:root .feed-rail-title {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+:root:root .feed-rail-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root:root .feed-rail-row {
+  justify-content: space-between;
+  width: 100%;
+}
+:root:root .feed-rail-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+:root:root .feed-rail-count {
+  color: var(--c-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+:root:root .feed-rail-note {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+@media (max-width: 960px) {
+  :root:root .feed-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .feed-card {
+    transition: none;
+  }
+}

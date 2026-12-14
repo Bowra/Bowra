@@ -94,18 +94,6 @@
   justify-content: space-between;
 }
 
-.copyValue {
-  display: grid;
-  gap: 4px;
-}
-
-.copyRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 8px;
-}
-
 .status {
   margin: 0;
   padding: 3px 8px;

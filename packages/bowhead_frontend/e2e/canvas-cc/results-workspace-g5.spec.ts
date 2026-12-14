@@ -21,9 +21,6 @@ async function enableResultsWorkspace(page: import("@playwright/test").Page) {
       });
     },
   );
-  await page.addInitScript(() => {
-    window.localStorage.setItem("bowhead.feature.results_workspace", "1");
-  });
 }
 
 async function sendMessage(page: import("@playwright/test").Page, message: string) {
@@ -509,7 +506,9 @@ test("G5 Safe HTML full view keeps the sandbox frame inside the focus loop", asy
   const navigator = await openNavigator(page);
   await navigator.locator(".results-nav-item", { hasText: "executive-brief.html" }).click();
   await expect(page.locator('iframe[title="executive-brief.html"]')).toBeVisible();
-  await page.getByRole("button", { name: "全屏查看", exact: true }).click();
+  // A result with its own actions keeps Full view in the viewer's More menu.
+  await page.locator(".result-object-actions-menu").getByRole("button", { name: "更多操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "全屏查看", exact: true }).click();
 
   const fullView = page.getByRole("dialog", { name: "executive-brief.html" });
   await expect(fullView).toBeVisible();

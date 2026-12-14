@@ -241,6 +241,7 @@ async def test_server_chosen_calls_run_before_the_first_model_call(migrated_lega
     db_path = await _db(migrated_legacy_core_db)
     router = _Router(reads=0)
     forced = [ToolCall(id="call_continue_0", name="read", arguments={"key": "forced"})]
+    bus = _Bus()
     monkeypatch.setitem(PROFILES, PROFILE.name, PROFILE)
     deadline_token = set_turn_deadline(time.monotonic() + 1800)
     try:
@@ -248,12 +249,15 @@ async def test_server_chosen_calls_run_before_the_first_model_call(migrated_lega
             profile_name=PROFILE.name,
             task="继续",
             parent_turn_id="t_2",
-            parent_bus=_Bus(),
+            parent_bus=bus,
             parent_ctx=_ctx(db_path, "t_2"),
             forced_tool_calls=forced,
         )
     finally:
         reset_turn_deadline(deadline_token)
+    forced_events = [event.payload for event in bus.seen if event.payload.get("call_id") == "call_continue_0" and event.payload.get("action_id")]
+    assert len(forced_events) == 3 and len({event["action_id"] for event in forced_events}) == 1
+    assert all(event["action_origin"] == "server" and "trace_call_id" not in event and "proposal_index" not in event for event in forced_events)
     first = router.requests[0].messages
     [at] = [i for i, m in enumerate(first) if m.tool_calls == forced]
     assert first[at + 1].role == "tool" and first[at + 1].tool_call_id == "call_continue_0" and '"forced"' in first[at + 1].content

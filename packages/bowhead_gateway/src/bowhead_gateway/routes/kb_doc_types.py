@@ -29,12 +29,15 @@ from bowhead_core.kb.doc_type_store import (
     is_frozen_snapshot,
     validate_options,
 )
+from bowhead_core.language_directive import language_name_in_english
+from bowhead_core.presentation_locale import resolve_presentation_locale
 from bowhead_core.space_governance import SpaceOperation
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from bowhead_gateway._entitlement_gate import require_not_readonly
 from bowhead_gateway.access_context import build_access_context_from_request, has_workspace_access_source
+from bowhead_gateway.error_handler import _resolve_ui_language
 from bowhead_gateway.routes.auth import _current_user
 
 if TYPE_CHECKING:
@@ -425,6 +428,12 @@ async def draft_extract_schema(
         "7. extraction_hint 提示 LLM 该字段从文档哪找 (e.g. '通常在合同首页 第一/二条')\n"
         f"8. fields 数 ≤ {MAX_FIELDS_PER_SCHEMA}\n"
         "9. 仅输出 JSON, 不解释\n"
+    )
+    # English run audit: the user previews each field's description as written; field names keep the user's wording.
+    language = language_name_in_english(resolve_presentation_locale(await _resolve_ui_language(request)))
+    sys_prompt += (
+        f"\nInterface language: {language}. The user previews each field's description as written; write descriptions in {language}. "
+        "Field names keep the user's own wording.\n"
     )
     user_prompt = f"用户描述: {body.user_query}\n"
     if body.sample_text:

@@ -4,7 +4,7 @@ import { capabilityResourceNavigation, centerActiveForRoute, navigationContextFo
 import { SCHEDULED_TASKS_PATH } from "./scheduled-tasks-path";
 
 export type SidebarActionId = "new_work";
-export type SidebarDirectId = "reports" | "scheduled" | "agents";
+export type SidebarDirectId = "feed" | "reports" | "scheduled" | "agents";
 export type SidebarGroupId = "library" | "capabilities" | "agents";
 export type SidebarPrimaryId =
   | SidebarActionId
@@ -21,6 +21,8 @@ export type SidebarLeafId =
   | CenterDestinationId;
 export type SidebarActiveId = SidebarActionId | SidebarLeafId;
 export type SidebarTeamRole = NonNullable<MeUser["team_role"]>;
+/** The page a browser tab opens first (home-feed PRD FR1): the sidebar pins one of the two. */
+export type HomeLandingPage = "home" | "feed";
 
 export interface SidebarDestination {
   id: SidebarLeafId;
@@ -33,6 +35,8 @@ export interface SidebarDestination {
 export interface SidebarDirectItem extends SidebarDestination {
   kind: "direct";
   id: SidebarDirectId;
+  /** The row carries the start-page pin (动态, with FEATURE_HOME_FEED). */
+  pin?: HomeLandingPage;
 }
 
 export interface SidebarActionItem {
@@ -41,6 +45,8 @@ export interface SidebarActionItem {
   labelKey: string;
   action: "new-session";
   activeRoute: string;
+  /** The row carries the start-page pin (首页, with FEATURE_HOME_FEED). */
+  pin?: HomeLandingPage;
 }
 
 interface SidebarGroupBase {
@@ -151,8 +157,18 @@ export const UNIFIED_SIDEBAR_NAV: readonly SidebarPrimaryItem[] = [
   },
 ];
 
+/** 动态 (`/feed/`): with FEATURE_HOME_FEED it follows 首页, which replaces 新工作 with the same action. */
+export const FEED_ROUTE = "/feed/";
+const FEED_ITEM: SidebarDirectItem = { kind: "direct", id: "feed", labelKey: "feed", route: FEED_ROUTE, pin: "feed" };
+
 export function visibleSidebarNavigation(access: SidebarAccessContext): SidebarPrimaryItem[] {
   return UNIFIED_SIDEBAR_NAV.flatMap<SidebarPrimaryItem>((item) => {
+    if (item.kind === "action" && item.id === "new_work" && access.capabilities?.home_feed === true) {
+      return [{ ...item, labelKey: "home", pin: "home" }, FEED_ITEM];
+    }
+    if (item.kind === "direct" && item.id === "reports" && access.capabilities?.my_results) {
+      return [{ ...item, labelKey: "my_results", route: "/results/" }];
+    }
     if (item.kind === "group" && item.id === "capabilities") {
       return [{ ...item, children: capabilityResourceNavigation(access.capabilities, access.teamRole).map((resource) => ({
         id: resource.destination.id as CenterDestinationId,
@@ -262,6 +278,7 @@ function resolveRouteDestination(
 ): ActiveSidebarDestination | null {
   if (!pathname) return null;
   const internalPathname = stripBasePath(pathname, appBasePath);
+  if (normalizePath(internalPathname) === normalizePath("/results/")) return { primaryId: "reports", leafId: "reports" };
   if (isAgentNavigationRoute(internalPathname, search)) {
     const query = new URLSearchParams(search);
     // The Agents group name only expands, so a page without its own child (built-in Agent settings, the dashboard)
@@ -275,6 +292,7 @@ function resolveRouteDestination(
     else if (internalPathname.startsWith("/agents/detail") && query.get("return_page") !== "dashboard") leafId = "agent_marketplace";
     return { primaryId: "agents", leafId };
   }
+  if (normalizePath(internalPathname) === FEED_ROUTE) return { primaryId: "feed", leafId: "feed" };
   if (navigationContextForRoute(internalPathname, search) === "capabilities") {
     const resource = centerActiveForRoute(internalPathname, search);
     return { primaryId: "capabilities", leafId: resource ?? "overview" };

@@ -133,14 +133,10 @@ describe("集成页：页头、按钮、卡片、分组标题", () => {
     expect(rulesFor(".ui-integ-section-label")).toMatchObject({ "font-size": "var(--fs-lg)", "font-weight": "650", "text-transform": "none" });
     expect(rulesFor(".ui-integ-section-label::after")).toMatchObject({ display: "none" });
     expect(rulesFor(".ui-integ-provider-title")).toMatchObject({ "font-family": "var(--font-control)", "font-weight": "650" });
-    expect(rulesFor(".ui-integ-stage-summary-copy strong")).toMatchObject({ "font-family": "var(--font-control)", "font-weight": "650" });
     expect(rulesFor(".ui-integ-teams-card-header h2")).toMatchObject({ "font-family": "var(--font-control)", "font-size": "var(--fs-lg)" });
   });
 
   it("小字提档：侧栏标题不再大写，说明与提示不小于 11.5px", () => {
-    expect(rulesFor(".ui-integ-side-card")).toBeDefined();
-    const sideHead = RULES.find((r) => splitSelectors(r.selector).some((s) => s.includes(":is(.ui-integ-side-card, .ui-integ-stage-nav) h2")));
-    expect(decls(sideHead!.body)).toMatchObject({ "text-transform": "none", "font-size": "var(--fs-md)" });
     const sizes = RULES.flatMap((r) => {
       const size = decls(r.body)["font-size"];
       return size && /^\d+(\.\d+)?px$/.test(size) ? [Number.parseFloat(size)] : [];

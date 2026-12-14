@@ -119,6 +119,26 @@ describe("CreateToolCard on My Connections", () => {
     expect(onCreated).toHaveBeenCalledWith("Docs", 1);
   });
 
+  it("checks the service's reviewed core tools on a long list, and nothing else", async () => {
+    // Zapier lists 42 tools: past 12 nothing would be checked, so its reviewed core tools are checked instead.
+    const tools = Array.from({ length: 14 }, (_, index) => ({ remote_name: `tool_${index}`, description: "", risk: "unknown" }));
+    tools[0] = { remote_name: "inspect_zapier_actions", description: "", risk: "read", recommended: true } as (typeof tools)[number];
+    tools[1] = { remote_name: "execute_zapier_write_action", description: "", risk: "write", recommended: true } as (typeof tools)[number];
+    personalMcpApi.mockImplementation(async (path: string) => {
+      if (path === "/preview") return { endpoint: ENDPOINT, tools };
+      throw new Error(`unexpected ${path}`);
+    });
+    renderIntl(<CreateToolCard backend={personalCreateToolBackend} onClose={() => {}} />);
+    readTools("tok");
+    parse();
+    await screen.findByLabelText("连接名称");
+    const checked = screen.getAllByRole("checkbox").filter((box) => box.getAttribute("aria-checked") === "true");
+    expect(checked.map((box) => box.getAttribute("aria-label") ?? box.textContent)).toHaveLength(2);
+    expect(screen.getByRole("checkbox", { name: /inspect_zapier_actions/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("checkbox", { name: /execute_zapier_write_action/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("checkbox", { name: /tool_5/ }).getAttribute("aria-checked")).toBe("false");
+  });
+
   it("sends an API key in the header the member names, from step 1 through saving", async () => {
     api({ post: () => saved([["pmt_s", "search"], ["pmt_f", "fetch"]], "api_key") });
     renderIntl(<CreateToolCard backend={personalCreateToolBackend} onClose={() => {}} />);
@@ -249,7 +269,7 @@ describe("CreateToolCard step 1 credential type on the team page", () => {
       expect(teamPreview).toHaveBeenCalledWith({ kind: "mcp", mcp_url: ENDPOINT, auth_type: "api_key", auth: { value: "team-key" } }),
     );
     expect(personalMcpApi).not.toHaveBeenCalled();
-    await screen.findByLabelText("来源名称");
+    await screen.findByLabelText("连接名称");
     expect((screen.getByLabelText("认证方式") as HTMLSelectElement).value).toBe("api_key");
   });
 });

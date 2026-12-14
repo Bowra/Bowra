@@ -295,6 +295,7 @@ async def test_terminal_argument_parse_failure_uses_admission_or_legacy_handler(
         assert "could not be parsed as a JSON object" in inv.result["error"]
     else:
         assert "args 解析失败" in inv.result["error"]
+        assert inv.result["error_code"] == "return_format_invalid"
     assert consume_returned_payload(ctx) is None
 
 
@@ -1117,6 +1118,7 @@ async def test_missing_question_text_gives_model_a_specific_repair_shape() -> No
     assert '"question"' in invocation.result["error"]
     assert '"type":"free_text"' in invocation.result["error"]
     assert invocation.result["error_message"] == "澄清问题未写完整，正在重新整理。"
+    assert invocation.result["error_code"] == "clarification_incomplete"
     assert consume_returned_payload(ctx) is None
 
 

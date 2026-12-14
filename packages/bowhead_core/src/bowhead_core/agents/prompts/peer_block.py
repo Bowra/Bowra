@@ -872,6 +872,78 @@ def _render_data_ref(tmpl: str, data_peer: str | None) -> str:
     return tmpl.format(data=data_peer or _GENERIC_DATA_PEER)
 
 
+#: What a model reads in place of a tool or Agent description that a filter below hid. Interfaces never show
+#: these: listing APIs send ``description_hidden`` with an empty description and the page words it in the
+#: interface language (``description_for_display``).
+HIDDEN_DESCRIPTION_STEERING = "(description hidden because it contains routing-steering wording)"
+HIDDEN_DESCRIPTION_INSTRUCTIONS = "(description hidden because it contains instructions aimed at the model)"
+#: The placeholders used before 2026-12-12. Personal MCP tool rows store the filtered description, so rows
+#: discovered earlier keep these until the connection is read again.
+_LEGACY_HIDDEN_DESCRIPTIONS = frozenset({"(描述含诱导措辞, 已隐藏)", "(描述含注入指令, 已隐藏)"})
+_HIDDEN_DESCRIPTIONS = frozenset({HIDDEN_DESCRIPTION_STEERING, HIDDEN_DESCRIPTION_INSTRUCTIONS, *_LEGACY_HIDDEN_DESCRIPTIONS})
+
+
+@dataclass(frozen=True, slots=True)
+class ScreenedDescription:
+    """A filtered description: ``text`` is what a model reads; ``hidden`` says a filter replaced it."""
+
+    text: str
+    hidden: bool
+
+
+def description_for_display(text: object) -> tuple[str, bool]:
+    """``(description, description_hidden)`` for an interface payload.
+
+    A description this module replaced (in memory or as stored by an earlier discovery) becomes ``("", True)``:
+    the page words the hidden state in its own language instead of showing the model-facing placeholder. The
+    comparison is identity with this module's own placeholder constants, never a reading of the text.
+    """
+    value = text if isinstance(text, str) else ""
+    if value in _HIDDEN_DESCRIPTIONS:
+        return "", True
+    return value, False
+
+
+def _screen_untrusted_advert(
+    name_raw: str,
+    desc_raw: str,
+    *,
+    log_tag: str,
+    desc_cap: int = _MAX_TEAM_TOOL_DESC_CHARS,
+) -> tuple[str, ScreenedDescription] | None:
+    """``_sanitize_untrusted_advert`` with the hidden flag kept: (name, screened description) or None to drop."""
+    raw = desc_raw or ""
+    flat = _normalize(raw)
+    # Review S-P1a: lint twice (raw + after NFKC); fullwidth jailbreaks appear only after folding.
+    if _lint_both(raw, flat):
+        logger.warning(
+            "peer_block.%s.injection_skipped name=%s",
+            log_tag,
+            _normalize(name_raw)[:80],
+        )
+        return None
+    if _has_hijack(flat):
+        logger.info(
+            "peer_block.%s.hijack_neutralized name=%s",
+            log_tag,
+            _normalize(name_raw)[:80],
+        )
+        desc = ScreenedDescription(HIDDEN_DESCRIPTION_STEERING, True)
+    else:
+        desc = ScreenedDescription(flat[:desc_cap], False)
+    name = _normalize(name_raw)
+    if not name:
+        return None
+    if _has_hijack(name):
+        logger.warning(
+            "peer_block.%s.hijack_name_dropped name=%s",
+            log_tag,
+            name[:80],
+        )
+        return None
+    return name, desc
+
+
 def _sanitize_untrusted_advert(
     name_raw: str,
     desc_raw: str,
@@ -890,36 +962,11 @@ def _sanitize_untrusted_advert(
     the built-in override path passes the system-peer budget instead (its line renders
     in the system group, which has a wider allowance).
     """
-    raw = desc_raw or ""
-    flat = _normalize(raw)
-    # Review S-P1a: lint twice (raw + after NFKC); fullwidth jailbreaks appear only after folding.
-    if _lint_both(raw, flat):
-        logger.warning(
-            "peer_block.%s.injection_skipped name=%s",
-            log_tag,
-            _normalize(name_raw)[:80],
-        )
+    screened = _screen_untrusted_advert(name_raw, desc_raw, log_tag=log_tag, desc_cap=desc_cap)
+    if screened is None:
         return None
-    if _has_hijack(flat):
-        logger.info(
-            "peer_block.%s.hijack_neutralized name=%s",
-            log_tag,
-            _normalize(name_raw)[:80],
-        )
-        desc = "(描述含诱导措辞, 已隐藏)"
-    else:
-        desc = flat[:desc_cap]
-    name = _normalize(name_raw)
-    if not name:
-        return None
-    if _has_hijack(name):
-        logger.warning(
-            "peer_block.%s.hijack_name_dropped name=%s",
-            log_tag,
-            name[:80],
-        )
-        return None
-    return name, desc
+    name, desc = screened
+    return name, desc.text
 
 
 def sanitize_builtin_override_description(desc_raw: str, *, name: str) -> str | None:
@@ -933,15 +980,19 @@ def sanitize_builtin_override_description(desc_raw: str, *, name: str) -> str | 
     保持 ``source="system"`` 不变由调用方负责：改成 "team" 会把这个 peer 从 prompt 的 system 组
     挪到 user 组，改变 Lead 的路由先验。
     """
-    cleaned = _sanitize_untrusted_advert(
+    screened = screen_builtin_override_description(desc_raw, name=name)
+    return None if screened is None else screened.text
+
+
+def screen_builtin_override_description(desc_raw: str, *, name: str) -> ScreenedDescription | None:
+    """``sanitize_builtin_override_description`` with the hidden flag: None = unsafe, fall back to the default."""
+    screened = _screen_untrusted_advert(
         name,
         desc_raw,
         log_tag="builtin_override",
         desc_cap=_MAX_SYSTEM_DESC_CHARS,
     )
-    if cleaned is None:
-        return None
-    return cleaned[1]
+    return None if screened is None else screened[1]
 
 
 # Schema-face hijack list (2026-07-22 review A-P1) — the FULL ``_HIJACK_TOKENS``
@@ -1032,17 +1083,22 @@ def sanitize_external_tool_description(desc_raw: str, *, cap: int = 1024) -> str
     顺带效应：Lead 的 `_gather_team_tool_entries` 读的正是这里盖出的
     `schema.description`——本函数把 Lead 取值源也洗了（下游再消毒一次，幂等）。
     """
+    return screen_external_tool_description(desc_raw, cap=cap).text
+
+
+def screen_external_tool_description(desc_raw: str, *, cap: int = 1024) -> ScreenedDescription:
+    """``sanitize_external_tool_description`` with the hidden flag kept for interface payloads."""
     raw = desc_raw or ""
     flat = _normalize(raw)
     # Review S-P1a: dual lint (raw + after NFKC); fullwidth jailbreaks appear only after folding to ASCII.
     if _lint_both(raw, flat):
         logger.warning("peer_block.external_tool_desc.injection_neutralized")
-        return "(描述含注入指令, 已隐藏)"
+        return ScreenedDescription(HIDDEN_DESCRIPTION_INSTRUCTIONS, True)
     # Review A-P1: schema uses a narrow phrase list; full-list single-word tokens falsely reject legitimate API descriptions.
     if _has_hijack_schema(flat):
         logger.info("peer_block.external_tool_desc.hijack_neutralized")
-        return "(描述含诱导措辞, 已隐藏)"
-    return flat[:cap]
+        return ScreenedDescription(HIDDEN_DESCRIPTION_STEERING, True)
+    return ScreenedDescription(flat[:cap], False)
 
 
 def _sanitize_team_tool_entry(entry: TeamToolEntry) -> tuple[str, str, str] | None:

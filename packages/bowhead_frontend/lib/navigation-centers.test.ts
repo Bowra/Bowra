@@ -45,7 +45,7 @@ describe("navigation ownership and authorization", () => {
   it("keeps personal authoring independent of team administration", () => {
     const groups = centerNavigationGroups(
       "capabilities",
-      user("member", { subagent_creator: true, subagent_management_v2: true, personal_mcp: true }),
+      user("member", { subagent_management_v2: true, personal_mcp: true }),
     );
     expect(groups.map((group) => group.key)).toEqual(["capability_resources"]);
     expect(groups[0].items.map((item) => item.route)).toEqual(["/capabilities/", "/skills/", "/capabilities/tools/", "/capabilities/plugins/", "/connections/"]);

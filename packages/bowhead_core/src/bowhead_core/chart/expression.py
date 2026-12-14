@@ -395,10 +395,16 @@ def _currency_magnitude(unit: str | None) -> tuple[str, int] | None:
         return cjk_codes[match[2]], cjk_powers[match[1] or ""]
     # Billion/trillion have different meanings across English and several
     # European languages. Require an unambiguous numerical magnitude instead.
+    # The German, French and Spanish words the language directive uses for 10^3, 10^6 and 10^9
+    # are unambiguous; Spanish `mil` is not (it is the English shorthand for million too).
     powers = {
         "": 0,
         "k": 3,
         "thousand": 3,
+        "tsd": 3,
+        "tsd.": 3,
+        "tausend": 3,
+        "mille": 3,
         "10k": 4,
         "m": 6,
         "mn": 6,
@@ -408,6 +414,14 @@ def _currency_magnitude(unit: str | None) -> tuple[str, int] | None:
         "millionen": 6,
         "mio": 6,
         "mio.": 6,
+        "millón": 6,
+        "millones": 6,
+        "mrd": 9,
+        "mrd.": 9,
+        "milliarde": 9,
+        "milliarden": 9,
+        "milliard": 9,
+        "milliards": 9,
         "1e9": 9,
         "1e12": 12,
     }

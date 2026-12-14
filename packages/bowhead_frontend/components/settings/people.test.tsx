@@ -333,6 +333,30 @@ describe("SettingsPeople", () => {
     expect(downloadTeamMemberTemplate).toHaveBeenCalledWith(baseMe.team_id, "zh-CN", "xlsx");
   });
 
+  it("manages a child department from Team settings and explains a conflicting name", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue({ ...baseMe, capabilities: { ...baseMe.capabilities, local_directory: true, local_departments: true } } as MeUser);
+    const item = { id: "east", parent_id: null, name: "East", path: "East", depth: 0, member_count: 1 };
+    vi.spyOn(accessApi, "fetchDepartments").mockResolvedValue({ revision: "r1", items: [item] });
+    const write = vi.spyOn(accessApi, "saveDepartment")
+      .mockRejectedValueOnce(new accessApi.AdminAccessError(422, "department_duplicate", ""))
+      .mockResolvedValue({ id: "east_sales" });
+    renderIntl(<PeopleWithHead />);
+    fireEvent.click(await screen.findByRole("tab", { name: "部门" }));
+    fireEvent.click(await screen.findByRole("button", { name: "新建部门" }));
+    fireEvent.change(screen.getByLabelText(/部门名称/), { target: { value: "Sales" } });
+    fireEvent.change(screen.getByLabelText("上级部门"), { target: { value: "east" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByText(/同一上级下已有同名部门/)).toBeTruthy();
+    expect(write).toHaveBeenCalledWith(baseMe.team_id, {
+      name: "Sales", department_id: null, parent_id: "east", retire: false, revision: "r1",
+    });
+    fireEvent.change(screen.getByLabelText(/部门名称/), { target: { value: "Partners" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("opens the Team organization profile from a person's account tab when local directory management is enabled", async () => {
     arrangeCommon();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);

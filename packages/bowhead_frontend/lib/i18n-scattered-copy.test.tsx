@@ -244,7 +244,7 @@ describe("组件：按界面语言渲染", () => {
           busy={false} saveEnabled saveBlocked={null} testEnabled
           capLabel={(c: string) => c}
           onPatch={vi.fn()} onToggleCap={vi.fn()} onTest={vi.fn()} onAutoFill={vi.fn()} discoveringModels={false}
-          onSave={vi.fn()} onCancel={vi.fn()} v2 azureEnabled customHttpEnabled
+          onSave={vi.fn()} onCancel={vi.fn()}
         />
       </NextIntlClientProvider>,
     );

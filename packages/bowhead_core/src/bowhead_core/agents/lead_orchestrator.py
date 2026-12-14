@@ -2843,14 +2843,21 @@ def _peer_handles_bi_plan_steps(peer: Any) -> bool:
     return not primary or primary in {"cap_data_query", "cap_analysis"}
 
 
-_PARTIAL_STEP_REASONS = {
-    "step_limit": "达到了单个任务步数上限",
-    "time_limit": "达到了单轮时长上限",
-    "tool_call_limit": "达到了每轮工具调用上限",
-    "model_call_limit": "达到了每轮模型调用上限",
-    "no_progress": "连续几步没有产生新结果",
-    "budget": "可用额度已用完",
-    "agent_stalled": "本地执行停滞",
+# Report chrome key for each `partial_completion.stop_reason`; other reasons use `plan_stop_default`.
+_PARTIAL_STEP_REASON_KEYS = {
+    "step_limit": "plan_stop_step_limit",
+    "time_limit": "plan_stop_time_limit",
+    "tool_call_limit": "plan_stop_tool_call_limit",
+    "model_call_limit": "plan_stop_model_call_limit",
+    "no_progress": "plan_stop_no_progress",
+    "budget": "plan_stop_budget",
+    "agent_stalled": "plan_stop_agent_stalled",
+}
+# Report chrome key for each unfinished step status; other statuses use `plan_gap_status_unfinished`.
+_GAP_STATUS_KEYS = {
+    "failed": "plan_gap_status_failed",
+    "blocked": "plan_gap_status_blocked",
+    "pending": "plan_gap_status_pending",
 }
 
 
@@ -2875,14 +2882,15 @@ async def _plan_report_chat_text(
     final_steps: list[Any],
     done: int,
     partial: int,
+    files: list[str],
     usage_out: list[tuple[int, int, int]],
 ) -> str:
     """The chat answer of a Plan Turn that saved a report: a model-written reply, then the report pointer.
 
-    The reply is written from this Turn's report sections, each step's result and the saved files
-    (docs/sprints/plan-chat-reply-2026-11-24/design.md). When it cannot be written, the completion
-    is stated in the report's language instead. The canonical pointer is appended as for an
-    ordinary report Turn, so the phantom-pointer reconcile treats both the same way.
+    The reply is written from this Turn's report sections, each step's result and the delivered files
+    (``files``: the names on the answer's file cards; docs/sprints/plan-chat-reply-2026-11-24/design.md).
+    When it cannot be written, the completion is stated in the report's language instead. The canonical
+    pointer is appended as for an ordinary report Turn, so the phantom-pointer reconcile treats both alike.
     """
     from bowhead_core.effective_language import effective_output_language
     from bowhead_core.plan_chat_reply import generate_plan_reply, plan_reply_facts
@@ -2895,12 +2903,6 @@ async def _plan_report_chat_text(
     try:
         canvas_store = getattr(ctx, "canvas_store", None)
         sections = list(await canvas_store.list_sections_appended_by_turn(sctx.turn_id)) if canvas_store is not None else []
-        artifact_store = getattr(ctx, "artifact_store", None)
-        files = (
-            [a.filename for a in await artifact_store.list_result_artifacts_for_turn(sctx.turn_id) if a.filename]
-            if artifact_store is not None
-            else []
-        )
         steps = [
             {
                 "agent": getattr(s, "agent_name", ""),
@@ -2927,19 +2929,47 @@ async def _plan_report_chat_text(
     return reply.rstrip() + "\n\n" + chrome_text("canvas_pointer", lang)
 
 
-def _plan_report_gap_caveats(final_steps: list[Any]) -> list[str]:
+async def _plan_delivered_files(runtime: Any, sctx: Any) -> list[dict[str, Any]]:
+    """The file cards of what a Plan Turn delivered, chosen by the ordinary Turn's file rules.
+
+    An ordinary Turn's answer shows these cards from ``lead.final.payload``. A Plan Turn emitted none,
+    so its delivered files reached Results only and the plan reply was written from every saved file,
+    work files included. Report sections (charts, KPI rows, tables) stay on the report. Best-effort:
+    a failed lookup delivers no cards and leaves the answer as it is.
+    """
+    ctx = runtime.parent_ctx
+    if getattr(ctx, "artifact_store", None) is None:
+        return []
+    try:
+        cards = await _collect_inline_artifacts(ctx, sctx.turn_id)
+    except Exception:
+        logger.warning("plan_exec.delivered_files_failed turn=%s", sctx.turn_id, exc_info=True)
+        return []
+    return [card for card in cards if isinstance(card, dict) and card.get("kind") in ("file", "image")]
+
+
+def _plan_chrome_lang(runtime: Any) -> str:
+    """The language of a Plan Turn's fixed answer and report text: the report chrome language (``chrome_lang``)."""
+    from bowhead_core.report_chrome_text import chrome_lang
+
+    return chrome_lang(getattr(getattr(runtime, "parent_ctx", None), "language_context", None))
+
+
+def _plan_report_gap_caveats(final_steps: list[Any], *, lang: str) -> list[str]:
     """FIX-2 (2026-06-25 prod incident): "data gap" caveats for a PARTIAL plan report.
 
     The report only aggregates DONE steps, so a sibling that
     failed / timed-out / blocked is silently absent → the report looks complete. Flag
     every non-(done|skipped) expert step so the report is honest about what's missing.
     skipped = user explicitly excluded (track A) → NOT a gap. Pure (testable).
+    The caveats are persisted with the report in ``lang`` (the report chrome language).
     """
     import json as _cjson
 
     from bowhead_core.planning_v2 import planning_replan_enabled as _preplan
+    from bowhead_core.report_chrome_text import chrome_text
 
-    _why = {"failed": "执行失败", "blocked": "受阻", "pending": "未执行", "running": "未完成"}
+    _sep = chrome_text("list_sep", lang)
     # canvas-elements §2.3 gap: recognizable prefix for **system-generated** honesty information;
     # rendering distinguishes author-written limitations from gaps authors cannot write (analysis_payload.plan_gap_caveats).
     from bowhead_core.analysis_payload import PLAN_GAP_CAVEAT_PREFIX as _GAP
@@ -2962,20 +2992,27 @@ def _plan_report_gap_caveats(final_steps: list[Any]) -> list[str]:
             if st == "done":
                 _partial = _plan_step_partial(s)
                 if _partial is not None:
-                    _why_partial = _PARTIAL_STEP_REASONS.get(str(_partial.get("stop_reason") or ""), "达到了运行上限")
+                    _why_partial = chrome_text(
+                        _PARTIAL_STEP_REASON_KEYS.get(str(_partial.get("stop_reason") or ""), "plan_stop_default"),
+                        lang,
+                    )
                     _left = str(_partial.get("remaining") or "").strip()[:200]
                     out.append(
                         _GAP
-                        + f"「{getattr(s, 'agent_name', '?')}」这步只完成了一部分（{_why_partial}）"
-                        + (f"，未完成：{_left}" if _left else "")
-                        + "。本报告只包含它已完成的部分。"
+                        + chrome_text(
+                            "plan_gap_partial",
+                            lang,
+                            agent=getattr(s, "agent_name", "?"),
+                            reason=_why_partial,
+                            remaining=chrome_text("plan_gap_remaining", lang, left=_left) if _left else "",
+                        )
                     )
                 from bowhead_core.plan_verify import outcome_from_json as _vfrom
 
                 _vo = _vfrom(getattr(s, "verify_json", None))
                 if _vo is not None and _vo.unmet_texts():
-                    _miss = "、".join(_vo.unmet_texts())[:200]
-                    out.append(_GAP + f"「{getattr(s, 'agent_name', '?')}」这步产出未完全达到验收标准(未满足: {_miss}),相关内容可能不完整。")
+                    _miss = _sep.join(_vo.unmet_texts())[:200]
+                    out.append(_GAP + chrome_text("plan_gap_unmet", lang, agent=getattr(s, "agent_name", "?"), unmet=_miss))
                 # Batch3 D-E: degraded inputs → honest declaration (excluded = user exclusion, not gap;
                 # review R2-F9, same philosophy as skipped short-circuit).
                 _mraw = getattr(s, "input_manifest_json", None) if _manifest_on else None
@@ -2986,14 +3023,19 @@ def _plan_report_gap_caveats(final_steps: list[Any]) -> list[str]:
                         _mv = None
                     _deg = (_mv or {}).get("degraded_inputs") or [] if isinstance(_mv, dict) else []
                     if _deg:
-                        _names = "、".join(dict.fromkeys(_agent_by_id.get(str(x), "?") for x in _deg))[:120]
-                        out.append(
-                            _GAP + f"「{getattr(s, 'agent_name', '?')}」这步执行时缺少上游「{_names}」的输入(该上游未成功),相关内容可能不完整。"
-                        )
+                        _names = _sep.join(dict.fromkeys(_agent_by_id.get(str(x), "?") for x in _deg))[:120]
+                        out.append(_GAP + chrome_text("plan_gap_degraded", lang, agent=getattr(s, "agent_name", "?"), upstream=_names))
             continue
         ek = getattr(s, "error_kind", None) or ""
         out.append(
-            _GAP + f"「{getattr(s, 'agent_name', '?')}」这步{_why.get(st, '未完成')}" + (f"({ek})" if ek else "") + ",本报告未包含其分析结果。"
+            _GAP
+            + chrome_text(
+                "plan_gap_missing",
+                lang,
+                agent=getattr(s, "agent_name", "?"),
+                status=chrome_text(_GAP_STATUS_KEYS.get(st, "plan_gap_status_unfinished"), lang),
+                error=chrome_text("doc_meta_wrap", lang, value=ek) if ek else "",
+            )
         )
     return out
 
@@ -3029,7 +3071,7 @@ def _closing_chapter_header(peer_payloads: list[Any]) -> str:
     return ""
 
 
-def _plan_fallback_report_payload(final_steps: list[Any]) -> dict[str, Any] | None:
+def _plan_fallback_report_payload(final_steps: list[Any], *, lang: str) -> dict[str, Any] | None:
     # ⚠ Deliberately no plan_title parameter (closure review 2026-08-25 removed it):
     # plans.title = first 80 chars of user request; decision #6.6 forbids using it as report title under any circumstance.
     # Parameter invites use; removing it structurally guarantees invariant—read decision before adding back.
@@ -3088,9 +3130,13 @@ def _plan_fallback_report_payload(final_steps: list[Any]) -> dict[str, Any] | No
         return None
     # Batch 2-c (decision #6.6): title **never falls back to plans.title** (=user request first 80 chars,
     # often midsentence). Prefer last DONE leg title—closing chapter written after reading all,
-    # so its title belongs to document; final fallback only "计划执行报告".
+    # so its title belongs to document; final fallback only the localized `plan_report_title`.
     # No plan_title parameter deliberately: no entry point makes invariant structural, not voluntary.
-    _doc_title = (insights[-1]["title"].strip() if insights and str(insights[-1].get("title") or "").strip() else "") or "计划执行报告"
+    from bowhead_core.report_chrome_text import chrome_text as _title_text
+
+    _doc_title = (insights[-1]["title"].strip() if insights and str(insights[-1].get("title") or "").strip() else "") or _title_text(
+        "plan_report_title", lang
+    )
     return {
         "title": _doc_title,
         "exec_summary": "",
@@ -3108,7 +3154,7 @@ async def _put_datarc_picker_card(
     sctx: Any,
     clarification_store: Any,
     accessible: tuple,
-    prompt_prefix: str,
+    heading_kind: str,
     resume_context: dict[str, Any],
     log_tag: str,
     parent_ctx: Any = None,
@@ -3117,6 +3163,8 @@ async def _put_datarc_picker_card(
 
     预检(plan_reapprove 形状)与批2 mid-run 出卡(plan_midrun 形状)共用——两处的
     差异只有 resume_context 标记与文案前缀(graph-mode batch2-hitl-design §1-D1)。
+    ``heading_kind`` is the card heading's code (clarification_tool.CLARIFICATION_HEADINGS): the stored
+    rationale keeps its English text, and the event carries the code for display surfaces to word.
     返回 clar_id;store 不可用/无选项/写失败 → ""(caller 出兜底文案, 不发无主卡:
     FE 契约=clarification_required 需要 clarification_id 才建卡)。
     """
@@ -3135,7 +3183,10 @@ async def _put_datarc_picker_card(
         return str((w.get("name") if isinstance(w, dict) else getattr(w, "name", "")) or "") or _wid(w)
 
     _pairs = [{"value": _wid(w), "label": _wname(w)} for w in accessible if _wid(w)]
-    _prompt = f"{prompt_prefix} {len(_pairs)} 个可访问的工作区，执行该计划需要先选择用哪个。"
+    from bowhead_core.agents.clarification_tool import clarification_heading
+
+    _heading = clarification_heading(heading_kind, count=len(_pairs))
+    _prompt = _heading["text"]
     if clarification_store is None or not _pairs:
         return ""
     from bowhead_core.clarification_store import ClarificationCandidate
@@ -3164,7 +3215,9 @@ async def _put_datarc_picker_card(
         "clarification_required",
         {
             "candidates": [p["label"] for p in _pairs],
-            "fallback_text": _prompt,
+            "fallback_text": None,
+            "fallback_kind": _heading["fallback_kind"],
+            "fallback_params": _heading["fallback_params"],
             "clarification_id": clar_id,
             "multi_select": False,
             "questions": [],
@@ -3325,15 +3378,14 @@ async def _plan_context_preflight(
         sctx=sctx,
         clarification_store=getattr(ctx, "clarification_store", None),
         accessible=_accessible,
-        prompt_prefix="你在北极九章有",
+        heading_kind="datarc_workspace_plan",
         resume_context={"plan_reapprove_plan_id": plan_id, "session_id": getattr(sctx, "session_id", None) or ""},
         log_tag=f"plan_preflight plan={plan_id}",
         parent_ctx=ctx,
     )
-    if _clar_id:
-        _text = f"执行前需要先选择北极九章工作区({len(_bi)} 步依赖 BI 数据)——请在上方选择,选择后计划会自动继续。"
-    else:
-        _text = f"执行前需要先选择北极九章工作区({len(_bi)} 步依赖 BI 数据)。请在对话里选择工作区后,回到计划卡点重试。"
+    from bowhead_core.report_chrome_text import chrome_text
+
+    _text = chrome_text("plan_needs_workspace_above" if _clar_id else "plan_needs_workspace_in_chat", _plan_chrome_lang(runtime), n=len(_bi))
 
     _duration_ms = int((_time.monotonic() - _start) * 1000)
     try:  # noqa: SIM105
@@ -3668,7 +3720,7 @@ async def _run_plan_execution_turn(
                     sctx=sctx,
                     clarification_store=_mr_clar_store,
                     accessible=_mr_accessible,
-                    prompt_prefix="计划执行中发现需要选择:你在北极九章有",
+                    heading_kind="datarc_workspace_plan_running",
                     resume_context={"plan_midrun_plan_id": plan_id, "session_id": getattr(sctx, "session_id", None) or ""},
                     log_tag=f"plan_midrun plan={plan_id}",
                     parent_ctx=runtime.parent_ctx,
@@ -3895,9 +3947,13 @@ async def _run_plan_execution_turn(
                     # this way, truncated midsentence
                     # ("…联网检索 2025-2026 年中国商超行业宏观数据（市场规模、").
                     # Fallback: closing chapter own title (last-level step payload, conclusion written after reading all)
-                    # → aggregate primary title → "计划执行报告".
+                    # → aggregate primary title → the localized `plan_report_title`.
+                    from bowhead_core.report_chrome_text import chrome_text as _title_text
+
                     _tail_title = _closing_chapter_header(_peer_payloads)
-                    _cw_payload["title"] = _tail_title or str(_cw_payload.get("title") or "").strip() or "计划执行报告"
+                    _cw_payload["title"] = (
+                        _tail_title or str(_cw_payload.get("title") or "").strip() or _title_text("plan_report_title", _plan_chrome_lang(runtime))
+                    )
                     # KPI cards follow their author (docs/sprints/report-kpi-authorship-2026-11-24): the cover takes no
                     # step's KPIs. With several steps the aggregate carries none; each step's own KPIs stay with its
                     # chapter (eager chapter band, or the finisher's author band for a written chapter).
@@ -3913,7 +3969,7 @@ async def _run_plan_execution_turn(
                             _ins.append({"title": str(_p_leg.get("title") or _e.get("profile") or ""), "narrative": _s_leg})
                     _cw_payload["insights"] = _ins
                 else:
-                    _cw_payload = _plan_fallback_report_payload(_final)
+                    _cw_payload = _plan_fallback_report_payload(_final, lang=_plan_chrome_lang(runtime))
                 _used_fallback = True
         if _cw_payload is not None and _canvas_store is not None:
             # ── G2 (decision #6.6 implemented, 2026-08-25): Lead generates document title ─
@@ -3964,7 +4020,7 @@ async def _run_plan_execution_turn(
             # FIX-2 (prod incident): a PARTIAL report must be honest about missing legs.
             # Flag every non-done, non-skipped expert step in caveats (P1-a empty-output/
             # bail steps now FAILED, covered automatically). skipped=user explicit exclusion, not gap.
-            _gap_caveats = _plan_report_gap_caveats(_final)
+            _gap_caveats = _plan_report_gap_caveats(_final, lang=_plan_chrome_lang(runtime))
             if _gap_caveats:
                 _cw_payload["caveats"] = list(_cw_payload.get("caveats") or []) + _gap_caveats
                 logger.info("plan_exec.report_gaps plan=%s turn=%s n=%d", plan_id, sctx.turn_id, len(_gap_caveats))
@@ -4080,7 +4136,13 @@ async def _run_plan_execution_turn(
 
     # Done steps that kept only part of their work (a helper stopped at a run limit); never presented as complete.
     _partial_steps = [_s for _s in _final if str(getattr(_s, "status", "")) == "done" and _plan_step_partial(_s) is not None]
+    _delivered: list[dict[str, Any]] = []
+    # The fixed completion texts below are answer copy: the report chrome language, as in _plan_report_chat_text.
+    from bowhead_core.report_chrome_text import chrome_text as _plan_text
+
+    _plan_text_lang = _plan_chrome_lang(runtime)
     if outcome.status == "completed":
+        _delivered = await _plan_delivered_files(runtime, sctx)
         if _plan_answer_mode and not _content_kinds:
             # delivery-surface C3: ANSWER plan delivers chat answer; zero canvas sections is
             # **success**, not failure. Never enter plan_report_empty below (demotes successful
@@ -4104,12 +4166,16 @@ async def _run_plan_execution_turn(
             if _leg_answers and not _extra_has_answer:
                 text = "\n\n".join(_leg_answers)
             else:
-                text = _extra or f"计划执行完成:{outcome.done} 步成功。"
+                text = _extra or _plan_text("plan_done_succeeded", _plan_text_lang, n=outcome.done)
             if _partial_steps:
                 from bowhead_core.analysis_payload import PLAN_GAP_CAVEAT_PREFIX
 
                 # An answer plan has no report to carry the gap caveats; state them in the answer.
-                text = text.rstrip() + "\n\n" + "\n".join(c.removeprefix(PLAN_GAP_CAVEAT_PREFIX) for c in _plan_report_gap_caveats(_partial_steps))
+                text = (
+                    text.rstrip()
+                    + "\n\n"
+                    + "\n".join(c.removeprefix(PLAN_GAP_CAVEAT_PREFIX) for c in _plan_report_gap_caveats(_partial_steps, lang=_plan_text_lang))
+                )
             done_status, resp_kind, ts, err, ek = ("completed", "chat", TurnStatus.COMPLETED, None, None)
         elif (not _pv2()) or _content_kinds:
             _reply_usage: list[tuple[int, int, int]] = []
@@ -4121,6 +4187,7 @@ async def _run_plan_execution_turn(
                     final_steps=_final,
                     done=outcome.done,
                     partial=len(_partial_steps),
+                    files=[str(_card["filename"]) for _card in _delivered if _card.get("filename")],
                     usage_out=_reply_usage,
                 )
             finally:
@@ -4131,14 +4198,21 @@ async def _run_plan_execution_turn(
         elif _prior_report_exists:
             # review P2 (WP-5): retry/fallback already rendered—report on canvas from prior turn;
             # no new content this turn does not mean not generated; avoid contradiction.
-            text = f"计划执行完成:{outcome.done} 步成功。报告已在先前生成,见画布(本轮无新增内容)。"
+            # The canonical pointer closes the text, as on an ordinary report Turn, so the phantom-pointer
+            # reconcile reads it the same way in every language.
+            text = _plan_text(
+                "plan_done_prior_report",
+                _plan_text_lang,
+                n=outcome.done,
+                pointer=_plan_text("canvas_pointer", _plan_text_lang),
+            )
             done_status, resp_kind, ts, err, ek = ("completed", "canvas", TurnStatus.COMPLETED, None, None)
         else:
             # planning-mode-audit WP-5 (P2-c): success depends on deliverable—no non-meta
             # canvas content forbids report-generated claim (discovery P0-2: 4/5 production completed
             # falsely claimed it). Main prose chain exposes fallback reason to user at least.
             # Completed card has no retry button → plan back to BLOCKED, enabling real retry.
-            text = f"计划执行完成,但报告内容未能生成({outcome.done} 步成功)。可在计划卡重试。"
+            text = _plan_text("plan_report_not_generated", _plan_text_lang, n=outcome.done)
             if _plan_chat_extra:
                 text += "\n\n" + _plan_chat_extra[:800]
             done_status, resp_kind, ts, err, ek = ("completed", "chat", TurnStatus.COMPLETED, None, "plan_report_empty")
@@ -4176,9 +4250,11 @@ async def _run_plan_execution_turn(
             except Exception:
                 _mr_pending = []
         if _mr_pending:
-            text = "计划部分受阻:请在上方选择北极九章工作区——选择后将自动重新执行剩余步骤。" + (
-                "已完成部分的报告见 canvas。" if _report_rendered else ""
-            )
+            text = _plan_text(
+                "plan_blocked_pick_workspace",
+                _plan_text_lang,
+                pointer=_plan_text("canvas_pointer", _plan_text_lang) if _report_rendered else "",
+            ).rstrip()
             done_status, resp_kind, ts, err, ek = (
                 "clarification_pending",
                 ("canvas" if _report_rendered else "chat"),
@@ -4202,7 +4278,7 @@ async def _run_plan_execution_turn(
     elif outcome.status == "cancelled":
         # review-fix: a user cancel is a clean abort, NOT an error turn (no error
         # card). done status "cancelled" → FE preserves trace, doesn't archive.
-        text = "计划已取消。"
+        text = _plan_text("plan_cancelled", _plan_text_lang)
         done_status, resp_kind, ts, err, ek = ("cancelled", "chat", TurnStatus.CANCELLED, None, None)
     else:
         # Chat turn feedback D3: no generic failure prose; the failure card states
@@ -4308,6 +4384,15 @@ async def _run_plan_execution_turn(
             await plan_store.demote_completed_to_blocked(plan_id)
             raise
     await _flush_citations(runtime, sctx)
+    # The answer's file cards, just before its text as in an ordinary Turn. Only a plan that completed
+    # without an error kind delivers them; the payload carries the cards only (the report keeps its pointer).
+    if _delivered and done_status == "completed" and ek is None:
+        await _emit_event(
+            bus,
+            sctx.turn_id,
+            "lead.final.payload",
+            {**build_lookup_minimal_payload(text_for_chat=text, sources=[]), "inline_artifacts": _delivered},
+        )
     if text:
         await _emit_event(bus, sctx.turn_id, "final_answer", {"text": text})
     await _emit_event(
@@ -7131,12 +7216,12 @@ async def _lead_loop(
         from bowhead_core.analysis_payload import build_observed_numbers_from_texts as _pool_from_texts
 
         _grounding: list[str] = [t for t in _zero_ev_texts if t]
-        for _m in _history_msgs or []:
-            _c = getattr(_m, "content", None)
+        for _hist_msg in _history_msgs or []:
+            _c = getattr(_hist_msg, "content", None)
             if isinstance(_c, str) and _c:
                 _grounding.append(_c)
             # Spawn tool_call args (rationale/task) also pooled, Lead-authored framing within session.
-            for _tc in getattr(_m, "tool_calls", None) or []:
+            for _tc in getattr(_hist_msg, "tool_calls", None) or []:
                 _args = getattr(_tc, "arguments", None)
                 if isinstance(_args, dict):
                     _grounding.extend(str(_v) for _v in _args.values())
@@ -7809,6 +7894,9 @@ async def _lead_loop(
             _seen_labels: set[str] = set()
             _merged_questions: list[dict[str, Any]] = []
             _merged_fallback: str | None = None
+            # A product-written heading's code (clarification_tool.CLARIFICATION_HEADINGS) from the same
+            # sentinel as `_merged_fallback`: the event carries the code, stored copies keep the English text.
+            _merged_fallback_code: dict[str, Any] = {}
             _merged_clar_id: str | None = None
             # Batch2 (PRD §3.3b): tool_context_select-specific (value,label) pairs +
             # remember toggle passed via sentinel (generic always empty/False, zero change).
@@ -7852,6 +7940,7 @@ async def _lead_loop(
                     _merged_remember_default = False
                 if _merged_fallback is None and _payload.get("fallback_text"):
                     _merged_fallback = _payload.get("fallback_text")
+                    _merged_fallback_code = {k: _payload[k] for k in ("fallback_kind", "fallback_params") if k in _payload}
                 if _merged_clar_id is None and _payload.get("clarification_id"):
                     _merged_clar_id = _payload.get("clarification_id")
             if _membership_question is not None:
@@ -8015,7 +8104,9 @@ async def _lead_loop(
                 _localized_questions = await _localize_clarification_options(_merged_questions, runtime.parent_ctx)
             _clarification_event_payload = {
                 "candidates": _merged_candidates,
-                "fallback_text": _merged_fallback,
+                # A coded heading is worded by each display surface in its own language (fallback_kind/params).
+                "fallback_text": None if _merged_fallback_code else _merged_fallback,
+                **_merged_fallback_code,
                 "clarification_id": _merged_clar_id,
                 "multi_select": _multi_select,
                 "questions": _localized_questions,
@@ -8076,8 +8167,21 @@ async def _lead_loop(
                     _q_opts = _q.get("option_labels") or _q.get("options") or []
                     _fallback_lines.extend(f"- {_o}" for _o in _q_opts)
                 if not _fallback_lines:
-                    if _merged_fallback:
-                        _fallback_lines.append(str(_merged_fallback).strip())
+                    _heading_line = str(_merged_fallback or "").strip()
+                    if _merged_fallback_code:
+                        from bowhead_core.report_chrome_text import chrome_text
+
+                        # A coded heading's prose stand-in in the answer language; the stored text is English.
+                        try:
+                            _heading_line = chrome_text(
+                                "clarification_heading_" + str(_merged_fallback_code.get("fallback_kind")),
+                                _effective_lang(bus=runtime.parent_bus, language_context=getattr(runtime.parent_ctx, "language_context", None)),
+                                **(_merged_fallback_code.get("fallback_params") or {}),
+                            )
+                        except (KeyError, IndexError, ValueError):
+                            logger.warning("lead_loop clarification_heading_prose_unworded turn=%s", sctx.turn_id)
+                    if _heading_line:
+                        _fallback_lines.append(_heading_line)
                     _fallback_lines.extend(f"- {_c}" for _c in _merged_candidates)
                 if _fallback_lines:
                     result.final_answer = "\n".join(_fallback_lines)
@@ -8502,7 +8606,14 @@ async def _lead_loop(
     )
     if isinstance(bail_envelope, dict) and bail_envelope.get("kind"):
         bail_kind = str(bail_envelope.get("kind", ""))
-        bail_message = str(bail_envelope.get("message") or "未提供详情").strip()
+        bail_message = str(bail_envelope.get("message") or "").strip()
+        if not bail_message:
+            from bowhead_core.report_chrome_text import chrome_text as _bail_text
+
+            bail_message = _bail_text(
+                "peer_bail_no_details",
+                _effective_lang(bus=runtime.parent_bus, language_context=getattr(runtime.parent_ctx, "language_context", None)),
+            )
         logger.info(
             "lead.peer_bail kind=%s turn=%s msg=%s",
             bail_kind,
@@ -8914,12 +9025,17 @@ async def _lead_loop(
         _had_final_answer_event = True
     elif _silent_done_fallback_enabled:
         # Emit honest fallback instead of empty bubble. 0.40.1: include card_id.
+        from bowhead_core.report_chrome_text import chrome_text as _empty_text
+
         await _emit_event(
             runtime.parent_bus,
             sctx.turn_id,
             "final_answer",
             {
-                "text": ("本次没有产出可展示的内容. 试试更具体地问, 例如指定时间范围或维度."),
+                "text": _empty_text(
+                    "turn_empty_hint",
+                    _effective_lang(bus=runtime.parent_bus, language_context=getattr(runtime.parent_ctx, "language_context", None)),
+                ),
                 "reason_code": "lead_self_no_text",
                 "card_id": sctx.turn_id,
             },
@@ -9296,13 +9412,18 @@ def _aggregate_subagent_payloads(parent_ctx: Any, *, bag: list[dict[str, Any]] |
             # vocabulary belongs to peer_dispatch_failed events; caveat is user deliverable). Machine profile
             # name/Chinese wording known presentation limits (same debt as hardcoded settings,
             # report i18n separate); _kind/_msg only has_fallback routing/debug above.
-            _label = _prof or "子任务"
             # Review finding2: machine-generated honesty disclosure must use unified marker entry,
             # or new criterion drops it as author-written limitation, making failed-peer report
             # appear complete, exactly original caveat purpose.
             from bowhead_core.analysis_payload import append_system_caveat as _append_sys_cav
+            from bowhead_core.report_chrome_text import chrome_lang as _cav_lang
+            from bowhead_core.report_chrome_text import chrome_text as _cav_text
 
-            _append_sys_cav(merged, f"「{_label}」子任务执行失败，其负责的部分未纳入本报告。")
+            _lang = _cav_lang(getattr(parent_ctx, "language_context", None))
+            _append_sys_cav(
+                merged,
+                _cav_text("subtask_failed_caveat", _lang, label=_prof) if _prof else _cav_text("subtask_failed_caveat_unnamed", _lang),
+            )
 
     if kpi_authors > 1:
         merged["kpis"] = []

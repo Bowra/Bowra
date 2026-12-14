@@ -726,6 +726,39 @@ describe("choosing a connection's Tools", () => {
     );
   });
 
+  it("starts from the service's reviewed core tools while none is chosen, and keeps a member's own choice", async () => {
+    const zapier = {
+      ...connection,
+      name: "Zapier",
+      tools: [
+        { id: "tool_inspect", remote_name: "inspect_zapier_actions", description: "", risk: "read", selected: 0, schema_digest: "d1", recommended: true },
+        { id: "tool_write", remote_name: "execute_zapier_write_action", description: "", risk: "write", selected: 0, schema_digest: "d2", recommended: true },
+        { id: "tool_workflow", remote_name: "create_workflow", description: "", risk: "unknown", selected: 0, schema_digest: "d3" },
+      ],
+    };
+    catalog([zapier]);
+    render(<PersonalMcpSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "chooseTools" }));
+    await screen.findByRole("dialog");
+    expect((screen.getByRole("checkbox", { name: /inspect_zapier_actions/ }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: /execute_zapier_write_action/ }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: /create_workflow/ }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith("/pmc_crm", "PATCH", { version: 4, status: "ready", selected_tool_ids: ["tool_inspect", "tool_write"] }),
+    );
+    cleanup();
+
+    // A member who already chose tools gets their own choice back, not the recommendation.
+    catalog([{ ...zapier, tools: [zapier.tools[0], { ...zapier.tools[2], selected: 1 }, zapier.tools[1]] }]);
+    render(<PersonalMcpSettings />);
+    await screen.findByText("Zapier");
+    await chooseFromMenu("Zapier", "chooseTools");
+    await screen.findByRole("dialog");
+    expect((screen.getByRole("checkbox", { name: /create_workflow/ }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: /inspect_zapier_actions/ }) as HTMLInputElement).checked).toBe(false);
+  });
+
   it("lists the selected Tools when the row is opened", async () => {
     catalog([{ ...connection, tools: [{ ...connection.tools[0], selected: 1 }, connection.tools[1]] }]);
     render(<PersonalMcpSettings />);

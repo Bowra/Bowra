@@ -44,7 +44,6 @@
 .mx-filecell .fmeta { min-width: 0; flex: 1 1 auto; overflow: hidden; }
 .mx-filecell .fname { display: block; font-size: 0.78125rem; color: var(--c-ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mx-filecell .fname.missing { color: var(--c-ink-3); }
-.mx-filecell .fpages { display: block; font-size: 0.65625rem; color: var(--c-ink-3); font-variant-numeric: tabular-nums; margin-top: 1px; white-space: nowrap; }
 
 /* ---------- data cell ---------- */
 .mx-cell { position: relative; padding: 0 12px; min-height: 44px; height: 100%; display: flex; align-items: center; font-size: 0.78125rem; color: var(--c-ink); cursor: pointer; }
@@ -237,9 +236,6 @@
 .mx-ta::placeholder { color: var(--c-ink-4); }
 .mx-suggest { background: var(--c-bg); border: 1px solid var(--c-line); border-radius: 11px; padding: 14px; margin-top: 14px; animation: kb-fade-up 0.16s ease; }
 .mx-suggest .lab { font-family: var(--font-v2-mono, ui-monospace, monospace); font-size: 0.625rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--c-ink-4); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
-.mx-seg { display: flex; gap: 4px; background: var(--c-surface-2); border: 1px solid var(--c-line); border-radius: 8px; padding: 3px; margin-top: 8px; }
-.mx-seg button { flex: 1; border: none; background: transparent; font-family: inherit; font-size: 0.71875rem; font-weight: 500; color: var(--c-ink-3); padding: 6px 4px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
-.mx-seg button.on { background: var(--c-surface); color: var(--c-accent-hover); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--c-ink) 10%, transparent); }
 .mx-suggest .hint { font-size: 0.71875rem; color: var(--c-ink-3); line-height: 1.5; margin-top: 10px; }
 .mx-addcol-reason { flex-basis: 100%; margin: 2px 0 0; text-align: end; font-size: 0.71875rem; line-height: 1.5; color: var(--c-ink-3); }
 .mx-spinline { display: inline-flex; align-items: center; gap: 7px; font-size: 0.78125rem; color: var(--c-ink-3); padding: 6px 0; }
@@ -325,14 +321,6 @@
 /* `var(--font-v2-mono, …)` (same as the M1 translation of .mx-colh .tico). */
 /* ===================================================================== */
 
-/* ---------- filter chip (screen A) ---------- */
-.mx-filterbar { display:flex; align-items:center; gap: 10px; padding: 9px 18px; background: color-mix(in srgb, var(--c-err-soft) 60%, var(--c-bg)); border-bottom: 1px solid var(--c-line); flex: 0 0 auto; animation: kb-fade-up .18s ease; }
-.mx-fchip { display:inline-flex; align-items:center; gap: 8px; padding: 0 6px 0 11px; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.mx-fchip .ic { display:inline-flex; }
-.mx-fchip .close { width: 18px; height: 18px; display:grid; place-items:center; border-radius: 50%; border: none; background: transparent; color: inherit; cursor: pointer; }
-.mx-fchip .close:hover, .mx-fchip .close:focus-visible { background: color-mix(in srgb, var(--c-err) 22%, transparent); outline: none; }
-.mx-filterbar .hint { font-size: 0.71875rem; color: var(--c-ink-3); }
-
 /* Filter or failed-only view with no rows: the shared EmptyState (plain) centred where the grid would be. */
 .mx-gridstate { flex: 1; display: grid; place-items: center; padding: 40px; background: var(--c-surface); }
 
@@ -396,9 +384,6 @@
 .mx-clearval { margin-top: 8px; background: transparent; border: none; font-family: inherit; font-size: 0.75rem; color: var(--c-ink-3); cursor: pointer; padding: 4px 0; display:inline-flex; align-items:center; gap: 5px; }
 .mx-clearval:hover { color: var(--c-err); }
 .mx-nullval { font-size: 0.8125rem; color: var(--c-ink-3); }
-
-/* narrow-viewport frame helper */
-.mx-narrow { width: 1120px; max-width: 100%; }
 
 /* ===================================================================== */
 /* M4 — graduate dialog + template management（design-m4 matrix-m4.css    */

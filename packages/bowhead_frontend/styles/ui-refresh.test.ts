@@ -525,7 +525,7 @@ describe("refreshed rules inside CSS Modules", () => {
 
   it("batch 2 badge families (Feishu stage status, email service status) are mapped inside their modules", () => {
     const names = modules.map(({ file }) => file.split("/").pop());
-    expect(names).toEqual(expect.arrayContaining(["integration-pages.module.css", "email-service.module.css"]));
+    expect(names).toEqual(expect.arrayContaining(["email-service.module.css"]));
   });
 
   it("every selector of a rule that uses the prefix starts with :global(:root:root), without literal colors", () => {
@@ -580,7 +580,6 @@ describe("第四批：页面结构与数据表格", () => {
       ".ui-row-more",
       ".ui-pagination__btn",
       ".f-tools",
-      ".ui-empty",
       ".ui-dropzone",
     ]) {
       expect(all, family).toContain(family);
@@ -693,7 +692,6 @@ describe("第四批：页面结构与数据表格", () => {
     const over = ruleFor(`${PREFIX} .ui-dropzone.is-active`);
     has(over, "border-color", "var(--c-accent)");
     has(over, "background", "var(--c-accent-soft)");
-    has(ruleFor(`${PREFIX} :is(.ui-empty, .people-pending-empty)`), "text-align", "center");
   });
 
   it("every legacy- class used in TSX is defined in a stylesheet", () => {

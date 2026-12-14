@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+from collections.abc import Iterator
 from dataclasses import asdict
 
 import httpx2
@@ -13,7 +14,10 @@ from bowhead_core.events import OrchestratorEvent, TurnEventBus
 from bowhead_core.subagent import PROFILES, SubagentProfile, SubagentRunner
 from bowhead_core.tool_registry import ToolExecutionContext, ToolRegistry, ToolSpec, build_default_registry
 from bowhead_router.adapters.anthropic_compat import AnthropicCompatibleAdapter
+from bowhead_router.request_record import RequestRecordEntry, set_request_recorder
+from bowhead_router.usage import usage_context
 
+from bowhead_core import trace_capture
 from bowhead_router import (
     AgentBinding,
     LLMResponse,
@@ -25,6 +29,42 @@ from bowhead_router import (
     ToolCall,
     ToolSchema,
 )
+
+
+@pytest.fixture
+def captures() -> Iterator[list[trace_capture.Fact]]:
+    facts: list[trace_capture.Fact] = []
+    trace_capture.install(facts.append)
+    try:
+        yield facts
+    finally:
+        trace_capture.install(None)
+
+
+@pytest.fixture
+def physical_sends() -> Iterator[list[RequestRecordEntry]]:
+    sends: list[RequestRecordEntry] = []
+    previous = set_request_recorder(sends.append)
+    try:
+        with usage_context(team_id="team", workspace_id="w", user_id="u", turn_id="t", reason="turn"):
+            yield sends
+    finally:
+        set_request_recorder(previous)
+
+
+def _assert_selected_sends(timings: list[dict], sends: list[RequestRecordEntry], bodies: list[dict]) -> None:
+    assert [json.loads(send.canonical_body) for send in sends] == bodies
+    assert len({send.record_id for send in sends}) == len(sends)
+    for timing in timings:
+        payload = timing["payload"]
+        attempts = [send for send in sends if send.trace_call_id == payload["trace_call_id"]]
+        assert attempts and all(send.purpose == "decision" for send in attempts)
+        if payload["ok"]:
+            # These providers reject every earlier send for the same decision.
+            assert payload["selected_request_id"] == attempts[-1].record_id
+            assert attempts[-1].record_id and attempts[-1].mode == payload["mode"]
+        else:
+            assert not payload.get("selected_request_id")
 
 
 @pytest.mark.unit
@@ -80,7 +120,7 @@ async def test_invoke_and_stream_timing_are_persisted_with_distinct_first_chunk_
 @pytest.mark.parametrize("mode", ["invoke", "stream"])
 @pytest.mark.parametrize("native", [True, False], ids=["native", "text-salvage"])
 @respx.mock
-async def test_anthropic_call_observations_match_saved_live_events_before_salvage(mode, native, monkeypatch):
+async def test_anthropic_call_observations_match_saved_live_events_before_salvage(mode, native, monkeypatch, physical_sends, captures):
     secret = "private-response-and-argument-sentinel"
     model_calls = 0
     bodies = []
@@ -172,6 +212,20 @@ async def test_anthropic_call_observations_match_saved_live_events_before_salvag
     assert result.ok, result.error
     assert model_calls == 2 and executed == [{"private": secret}]
     first = timings[0]["payload"]
+    _assert_selected_sends(timings, physical_sends, bodies)
+    accepted = [f for f in captures if not f.action]
+    assert [f.record_id for f in accepted] == [e["payload"]["selected_request_id"] for e in timings if e["payload"]["ok"]]
+    events = [event for event in saved if event["payload"].get("action_id")]
+    assert [event["event_type"] for event in events] == ["step_started", "tool_result", "step_done"]
+    assert events == [event for event in live if event["payload"].get("action_id")]
+    assert len({event["payload"]["action_id"] for event in events}) == 1
+    for event in events:
+        assert event["payload"]["trace_call_id"] == first["trace_call_id"]
+        assert event["payload"]["action_origin"] == ("model" if native else "model_text")
+        assert event["payload"]["proposal_index"] == 0
+    proposed = json.loads(dict(accepted[0].parts)["response"].data)["tool_calls"]
+    assert len(proposed) == int(native)
+    assert physical_sends[-1].observations[0].action_id == events[0]["payload"]["action_id"]
     assert first["mode"] == mode
     assert first["upstream_tool_call_count"] == first["tool_call_count"] == int(native)
     assert first["upstream_finish_reason"] == ("tool_use" if native else "end_turn")
@@ -193,7 +247,9 @@ async def test_anthropic_call_observations_match_saved_live_events_before_salvag
     ],
 )
 @respx.mock
-async def test_native_call_diagnostics_preserve_tools_and_match_live_replay(mode: str, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_native_call_diagnostics_preserve_tools_and_match_live_replay(
+    mode: str, monkeypatch: pytest.MonkeyPatch, physical_sends: list[RequestRecordEntry], captures: list[trace_capture.Fact]
+) -> None:
     """Exercise the real adapter, Router fallback and runner with synthetic HTTP."""
     base = "https://private-model.example.com/v1"
     bodies: list[dict] = []
@@ -302,6 +358,11 @@ async def test_native_call_diagnostics_preserve_tools_and_match_live_replay(mode
     assert secret not in json.dumps(timings)
     assert "sk-private-test-key" not in json.dumps(timings)
     first_timing = timings[0]["payload"]
+    _assert_selected_sends(timings, physical_sends, bodies)
+    accepted = [f for f in captures if not f.action]
+    assert [f.record_id for f in accepted] == [e["payload"]["selected_request_id"] for e in timings if e["payload"]["ok"]]
+    if mode == "stream":
+        assert accepted[0].state == "incomplete"
     assert first_timing["requested_mode"] == ("invoke" if mode == "invoke" else "stream")
     assert first_timing["mode"] == ("stream" if mode == "stream" else "invoke")
     if mode != "fallback_failure":
@@ -424,7 +485,7 @@ _FAILURE_KEYS = ("unknown_reason", "unknown_cause", "upstream_status", "upstream
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", list(_FAILED_CALLS))
 @respx.mock
-async def test_failed_call_timing_keeps_status_provider_ids_and_unknown_cause_without_text(case: str, monkeypatch) -> None:
+async def test_failed_call_timing_keeps_status_provider_ids_and_unknown_cause_without_text(case: str, monkeypatch, captures, physical_sends) -> None:
     from bowhead_router import physical_invocation_scope
 
     mode, physical, reply, expected = _FAILED_CALLS[case]
@@ -461,6 +522,7 @@ async def test_failed_call_timing_keeps_status_provider_ids_and_unknown_cause_wi
     timings = [event["payload"] for event in saved if event["event_type"] == "llm.call_timing"]
     assert timings and timings[0]["ok"] is False
     first = timings[0]
+    assert not captures
     assert first["mode"] == mode
     assert first["failure_kind"] == ("unknown" if physical else "request_rejected")
     assert {key: first[key] for key in _FAILURE_KEYS if key in first} == expected

@@ -139,12 +139,6 @@ export function formatSourceValue(value: number | string | null | undefined, uni
   return includeUnit ? withLocalizedUnit(digits, unit) : digits;
 }
 
-/** Preserve the supplied percentage observation while honoring its declared storage scale. */
-export function formatSourcePercent(value: number | null | undefined, scale: PercentScale): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return withLocalizedUnit(formatExactSourceNumber(value, scale === "fraction" ? 2 : 0, getCurrentLocale()), "%");
-}
-
 /** Short month ticks require an explicitly supplied, single-year scope; readouts keep full labels. */
 export function monthlyAxisTickLabels(labels: readonly unknown[], scope: string, locale = "zh-CN"): string[] | null {
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -475,6 +469,46 @@ export function observedFractionDigits(
   return ordinaryFraction(value, magnitude?.exponent ?? 0, decimals, explicit, fixed);
 }
 
+/** Chart hover readout: rounds like a Table cell (money to the cent, other decimals to four, a declared display
+ *  wins, `minFraction` pads to the column's decimals) but keeps the unit the value was supplied in. A scaled money
+ *  unit (万元, 亿元) is not converted to its base unit; it rounds to two decimals like other money, and a value
+ *  under 1 keeps up to four so 0.0167 亿元 does not read as 0.02. Padding never passes a value's own cap, so a
+ *  fitted 17,542.3285 亿元 in the column does not turn 2,900 亿元 into 2,900.0000. */
+export function formatHoverValue(
+  value: number | string | null | undefined, unit?: string, format?: ChartColumnFormat, display?: NumericDisplay, currencyCode?: string,
+  minFraction = 0,
+): string {
+  const scaled = scaledHoverRounding(value, unit, display);
+  if (!scaled) return formatObservedValue(value, unit, format, true, display, currencyCode, minFraction);
+  const { precision, decimals, fixed } = scaled;
+  if (isUnsafeIntegerCell(value)) {
+    return withLocalizedUnit(readoutFormatter(paddedOptions(precision, decimals, minFraction)).format(BigInt(value as string)), unit);
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  // 0.00000025 亿元 is 25 元: the small number comes from the unit, so it never turns scientific.
+  return withLocalizedUnit(ordinaryDigits(value, 0, decimals, !!precision, fixed, minFraction, false), unit);
+}
+
+/** Fraction digits `formatHoverValue` writes for one value before padding (see `observedFractionDigits`). */
+export function hoverFractionDigits(
+  value: number | string | null | undefined, unit?: string, format?: ChartColumnFormat, display?: NumericDisplay,
+): number | null {
+  const scaled = scaledHoverRounding(value, unit, display);
+  if (!scaled) return observedFractionDigits(value, unit, format, display);
+  const { precision, decimals, fixed } = scaled;
+  if (isUnsafeIntegerCell(value)) return precision && fixed ? decimals : 0;
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return ordinaryFraction(value, 0, decimals, !!precision, fixed);
+}
+
+/** Rounding for a hover value written in a scaled money unit; null for every other unit. */
+function scaledHoverRounding(value: unknown, unit?: string, display?: NumericDisplay) {
+  if (!monetaryMagnitude(unit)?.exponent) return null;
+  const precision = validNumericDisplay(display);
+  const belowOne = typeof value === "number" && Math.abs(value) < 1;
+  return { precision, decimals: precision?.decimal_places ?? (belowOne ? 4 : 2), fixed: precision?.decimal_mode === "fixed" };
+}
+
 /** Fraction digits `ordinaryDigits` writes, with the same rounding; null for a small value it keeps to significant digits. */
 function ordinaryFraction(value: number, shift: number, decimals: number, explicit: boolean, fixed: boolean): number | null {
   const scaled = Number(formatExactSourceNumber(value, shift).replaceAll(",", ""));
@@ -490,13 +524,14 @@ function ordinaryFraction(value: number, shift: number, decimals: number, explic
 }
 const fractionProbes = new Map<number, Intl.NumberFormat>();
 
-/** Intl uses half-expand ties. Shift decimal text before rounding to avoid arithmetic tails. */
-function ordinaryDigits(value: number, shift: number, decimals: number, explicit = false, fixed = false, minFraction = 0): string {
+/** Intl uses half-expand ties. Shift decimal text before rounding to avoid arithmetic tails.
+ *  `scientific: false` writes a tiny value's two significant digits as plain decimals. */
+function ordinaryDigits(value: number, shift: number, decimals: number, explicit = false, fixed = false, minFraction = 0, scientific = true): string {
   const scaled = Number(formatExactSourceNumber(value, shift).replaceAll(",", ""));
   if (!Number.isFinite(scaled)) return "—";
   const tiny = !explicit && scaled !== 0 && Math.abs(scaled) < 0.5 * 10 ** -decimals;
   const formatter = readoutFormatter(tiny
-    ? { maximumSignificantDigits: 2, ...(Math.abs(scaled) < 1e-6 ? { notation: "scientific" as const } : {}) }
+    ? { maximumSignificantDigits: 2, ...(scientific && Math.abs(scaled) < 1e-6 ? { notation: "scientific" as const } : {}) }
     : { maximumFractionDigits: decimals, minimumFractionDigits: fixed ? decimals : Math.min(Math.max(minFraction, 0), decimals) });
   if (scaled >= 0) return formatter.format(scaled === 0 ? 0 : scaled);
   // A rounded zero must not retain a negative sign.
@@ -712,7 +747,14 @@ export function tableHeaderWithUnit(header: string, unit?: string, preserveSourc
     }
   }
   if (!trimmed || !isDisplayableUnit(trimmed) || inlineCellUnit(trimmed) || header.includes(trimmed)) return header;
-  return /[㐀-鿿豈-﫿]/.test(header) ? `${header}（${trimmed}）` : `${header} (${trimmed})`;
+  return withUnitSuffix(header, trimmed);
+}
+
+/** `name（unit）` after a CJK name, `name (unit)` otherwise. The bracket matches the script of the name, which is data
+ *  written in its own language; table headers and chart axis titles share this rule (2026-12-11 English run:
+ *  axis titles read "Revenue（USD）"). */
+export function withUnitSuffix(name: string, unit: string): string {
+  return /[㐀-鿿豈-﫿]/.test(name) ? `${name}（${unit}）` : `${name} (${unit})`;
 }
 
 /** Preserve declared units where base-unit headers would collapse distinct columns. */

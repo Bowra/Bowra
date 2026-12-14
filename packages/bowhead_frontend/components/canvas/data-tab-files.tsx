@@ -257,7 +257,6 @@ export function DataTabFiles({
   sessionId,
   scope = "session",
   focusArtifactId = null,
-  onFocusedArtifactChange,
   onRegenerateExport,
   viewerMode,
   onViewerModeChange,
@@ -281,7 +280,6 @@ export function DataTabFiles({
   sessionId: string | null;
   scope?: ArtifactScope;
   focusArtifactId?: string | null;
-  onFocusedArtifactChange?: (artifactId: string | null) => void;
   onRegenerateExport?: (fmt: ExportFmt) => void;
   viewerMode?: ResultsViewerMode;
   onViewerModeChange?: (
@@ -461,9 +459,6 @@ export function DataTabFiles({
         onOpenHistory={onOpenArtifactHistory}
         onOpenFailed={onOpenFailed}
         presentationEdit={presentationEdit}
-        onClose={onFocusedArtifactChange
-          ? () => onFocusedArtifactChange(null)
-          : undefined}
       />
     );
   }
@@ -525,10 +520,7 @@ export function DataTabFiles({
                 key={it.id}
                 data-artifact-id={it.id}
                 type="button"
-                onClick={() => {
-                  setSelected(it);
-                  onFocusedArtifactChange?.(it.id);
-                }}
+                onClick={() => setSelected(it)}
                 style={{
                   textAlign: "left",
                   padding: "10px 12px",

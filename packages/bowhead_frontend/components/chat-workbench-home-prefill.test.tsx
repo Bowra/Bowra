@@ -29,7 +29,6 @@ vi.mock("@/lib/use-media-query", () => ({ useMediaQuery: () => true }));
 vi.mock("@/lib/use-results-capabilities", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useResultsCapabilities: () => ({
-    workspace: false,
     completeList: false,
     scaleNav: false,
     resolved: true,

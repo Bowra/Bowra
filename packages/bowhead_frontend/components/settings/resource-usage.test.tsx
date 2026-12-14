@@ -64,6 +64,15 @@ describe("resource usage visibility", () => {
     expect(screen.getByText(/1 个运行中任务/)).toBeTruthy();
   });
 
+  // 2026-12-11 English run: the accessible name joined label and summary with a Chinese colon.
+  it("names the summary button with the interface language's colon", () => {
+    const { unmount } = renderIntl(<UsageSummaryInline summary={USAGE.summary} onOpen={vi.fn()} />, { locale: "en-US" });
+    expect(screen.getByRole("button").getAttribute("aria-label")).toMatch(/^Used in: /);
+    unmount();
+    renderIntl(<UsageSummaryInline summary={USAGE.summary} onOpen={vi.fn()} />);
+    expect(screen.getByRole("button").getAttribute("aria-label")).toMatch(/^应用位置：/);
+  });
+
   it("does not present an incomplete zero-count summary as unused", () => {
     renderIntl(
       <UsageSummaryInline

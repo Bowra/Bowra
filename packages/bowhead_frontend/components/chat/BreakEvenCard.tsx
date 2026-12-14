@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useId, useState } from "react";
+import { Component, createContext, lazy, Suspense, useContext, useId, useState, type ReactNode } from "react";
 import { Quote, RotateCcw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -46,7 +46,26 @@ export function readBreakEvenInitial(payload: unknown, generation: number): Init
   return initial;
 }
 
-export function ChatAnswerCard({ payload, generation }: { payload: unknown; generation?: number | null }) {
+const InteractiveAnswer = lazy(() => import("./InteractiveAnswer"));
+
+class AnswerBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
+function CardFallback() {
+  const t = useTranslations("interactive_answer");
+  return <Notice tone="muted" announce="off">{t("unavailable")}</Notice>;
+}
+
+export function ChatAnswerCard({ payload, generation, turnId }: { payload: unknown; generation?: number | null; turnId?: string | null }) {
+  if (record(payload) && payload.execution_generation === (generation ?? 1) && turnId && record(payload.answer_card) && payload.answer_card.kind === "a2ui") {
+    const surfaceId = turnId + "-g" + (generation ?? 1);
+    return <AnswerBoundary key={surfaceId} fallback={<CardFallback />}>
+      <Suspense fallback={null}><InteractiveAnswer card={payload.answer_card} surfaceId={surfaceId} /></Suspense>
+    </AnswerBoundary>;
+  }
   const initial = readBreakEvenInitial(payload, generation ?? 1);
   return initial ? <BreakEvenCard initial={initial} /> : null;
 }

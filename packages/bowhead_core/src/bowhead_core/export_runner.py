@@ -36,17 +36,18 @@ class ExportAttemptStale(Exception):
 
 
 class ExportProcessingError(Exception):
-    """Bounded public failure emitted by a format processor."""
+    """Bounded public failure emitted by a format processor.
+
+    The job stores only ``code``; the frontend words it in the reader's interface language.
+    """
 
     def __init__(
         self,
         code: str,
-        public_message: str,
         *,
         quality_status: str = "pending",
     ) -> None:
         self.code = code
-        self.public_message = public_message
         self.quality_status = quality_status
         super().__init__(code)
 
@@ -162,10 +163,7 @@ class ExportProcessorRegistry:
     ) -> ExportCompletion:
         handler = self._handlers.get((job.fmt, job.profile))
         if handler is None:
-            raise ExportProcessingError(
-                "export_runner_unavailable",
-                "该导出格式暂不可用，请稍后重试",
-            )
+            raise ExportProcessingError("export_runner_unavailable")
         return await handler(job, context)
 
 
@@ -367,7 +365,6 @@ class DurableLocalExportRunner:
                 worker_id=self.worker_id,
                 attempt=job.attempt,
                 error_code=exc.code,
-                public_error=exc.public_message,
                 quality_status=exc.quality_status,
             )
         except ExportStoreError:
@@ -377,7 +374,6 @@ class DurableLocalExportRunner:
                 worker_id=self.worker_id,
                 attempt=job.attempt,
                 error_code="processor_protocol_error",
-                public_error="导出处理失败，请重新导出",
             )
         except asyncio.CancelledError:
             raise
@@ -388,7 +384,6 @@ class DurableLocalExportRunner:
                 worker_id=self.worker_id,
                 attempt=job.attempt,
                 error_code="renderer_failed",
-                public_error="导出处理失败，请重新导出",
             )
         finally:
             process_task.cancel()
@@ -407,10 +402,7 @@ class DurableLocalExportRunner:
             except ExportAttemptStale:
                 raise
             except Exception as exc:
-                raise ExportProcessingError(
-                    "export_runner_unavailable",
-                    "导出执行器暂时不可用，请重新导出",
-                ) from exc
+                raise ExportProcessingError("export_runner_unavailable") from exc
 
 
 __all__ = [

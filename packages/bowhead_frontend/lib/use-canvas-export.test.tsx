@@ -295,6 +295,47 @@ describe("export task toast: a failed job", () => {
     expect(buttonNames(failed)).toEqual([zh.export_ui.retry, "关闭"]);
   });
 
+  it.each([
+    ["en-US", en.export_ui.job_failed_interrupted],
+    ["zh-CN", zh.export_ui.job_failed_interrupted],
+  ] as const)("words a failure code in the interface language (%s)", async (locale, message) => {
+    // 116 (English UI): the server stored Chinese failure text and the toast showed it verbatim.
+    apiMocks.startExportJob.mockResolvedValueOnce(
+      job({ status: "failed", url: null, artifactId: null, error: null, errorCode: "worker_lost" }),
+    );
+    renderExport({ locale });
+
+    await startExport("cv_1", "pdf");
+
+    expect(descriptionOf(toastOf("error"))).toBe(message);
+  });
+
+  it.each([
+    ["en-US", en.export_ui.job_failed_empty],
+    ["zh-CN", zh.export_ui.job_failed_empty],
+  ] as const)("words a legacy job's failure code instead of raw runtime text (%s)", async (locale, message) => {
+    // English run audit follow-up: legacy jobs stored "canvas is empty" and similar raw text, shown verbatim.
+    apiMocks.startExportJob.mockResolvedValueOnce(
+      job({ status: "failed", url: null, artifactId: null, error: null, errorCode: "report_empty" }),
+    );
+    renderExport({ locale });
+
+    await startExport("cv_1", "pdf");
+
+    expect(descriptionOf(toastOf("error"))).toBe(message);
+  });
+
+  it("a code without a specific cause uses the generic failure", async () => {
+    apiMocks.startExportJob.mockResolvedValueOnce(
+      job({ status: "failed", url: null, artifactId: null, error: null, errorCode: "renderer_failed" }),
+    );
+    renderExport({ locale: "en-US" });
+
+    await startExport("cv_1", "pdf");
+
+    expect(descriptionOf(toastOf("error"))).toBe(en.export_ui.failed_generic);
+  });
+
   it("an unrecognized job status shows the generic localized failure", async () => {
     const paused = normalizeExportJobDTO({ job_id: "job_1", canvas_id: "cv_1", fmt: "pdf", status: "paused" });
     apiMocks.startExportJob.mockResolvedValueOnce(paused);

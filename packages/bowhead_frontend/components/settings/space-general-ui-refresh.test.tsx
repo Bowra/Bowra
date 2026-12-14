@@ -11,7 +11,7 @@ import messages from "@/messages/zh-CN.json";
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push }) }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ me: { id: "u_owner", team_id: "team_original", capabilities: { settings_pages_canvas: true } } }),
+  useOptionalAuthSession: () => ({ me: { id: "u_owner", team_id: "team_original", capabilities: {} } }),
 }));
 
 vi.mock("@/lib/use-space", () => ({

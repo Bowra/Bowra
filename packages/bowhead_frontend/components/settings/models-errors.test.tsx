@@ -42,13 +42,11 @@ import {
   hasBillableImageProbe,
   legacyConnectionTestCapabilities,
   modelCapabilityTestState,
-  modelCapabilityTestSummary,
   nextDraftModelCapability,
   projectedVerificationSteps,
   providerDraftMatchesApplied,
   providerSignature,
   ModelSettingsValidationIssueText,
-  providerTestAllowsAdd,
   regularProviderRows,
   SettingsModels,
   uniqueCapabilitySteps,
@@ -288,7 +286,7 @@ describe.each(locales)("model settings errors — $locale", (entry) => {
       },
     });
 
-    renderLocalized(entry, <SettingsModels />);
+    renderLocalized(entry, <SettingsModels section="assignments" />);
 
     const failures = await screen.findAllByText(entry.reindexFailed);
     expect(failures.length).toBeGreaterThan(0);
@@ -524,23 +522,7 @@ describe("model capability test status", () => {
     expect(modelCapabilityTestState("chat-1", ["vision"], "vision", true, steps)).toBe("testing");
   });
 
-  it("does not report a failed connection as verified capabilities", () => {
-    expect(modelCapabilityTestSummary({ ok: true, code: "ok", steps })).toEqual({
-      state: "capability_failed", failed: 1, degraded: 0, total: 2,
-    });
-    expect(modelCapabilityTestSummary({
-      ok: false, code: "unauthorized",
-      steps: [{ step: "connection", ok: false, code: "unauthorized" }],
-    })).toEqual({ state: "connection_failed", failed: 0, degraded: 0, total: 0 });
-  });
-
-  it("keeps a successful connection summary when a capability fails", () => {
-    expect(modelCapabilityTestSummary({ ok: false, code: "capability_failed", steps })).toEqual({
-      state: "capability_failed", failed: 1, degraded: 0, total: 2,
-    });
-  });
-
-  it("keeps streaming-only failures visible as degraded while allowing save", () => {
+  it("keeps streaming-only failures visible as degraded", () => {
     const degradedSteps = [
       {
         step: "capability" as const,
@@ -553,18 +535,6 @@ describe("model capability test status", () => {
       },
     ];
     expect(modelCapabilityTestState("chat-1", ["chat"], "chat", false, degradedSteps)).toBe("degraded");
-    expect(modelCapabilityTestSummary({
-      ok: false,
-      code: "capability_degraded",
-      steps: degradedSteps,
-    })).toEqual({
-      state: "capability_degraded",
-      failed: 0,
-      degraded: 1,
-      total: 1,
-    });
-    expect(providerTestAllowsAdd({ ok: false, code: "capability_degraded" })).toBe(true);
-    expect(providerTestAllowsAdd({ ok: false, code: "capability_failed" })).toBe(false);
   });
 
   it("keeps only the latest result for each model capability", () => {

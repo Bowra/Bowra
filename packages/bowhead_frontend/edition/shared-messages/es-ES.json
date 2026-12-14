@@ -115,7 +115,14 @@
     "fields_need_fix": "{count, plural, one {# campo necesita} other {# campos necesitan}} cambios: {fields}",
     "list_separator": ", ",
     "saved": "Guardado",
-    "clear_selection": "Quitar selección"
+    "clear_selection": "Quitar selección",
+    "expandable_text": {
+      "expand": "Mostrar todo",
+      "count": "· {count, number} caracteres",
+      "collapse": "Mostrar menos"
+    },
+    "clause_separator": "; ",
+    "label_separator": ": "
   },
   "welcome": {
     "title": "¿Qué le gustaría analizar hoy?",
@@ -287,6 +294,13 @@
       "oauth_provider_unsupported": "Este proveedor de identidad no es compatible. Elija otro método de inicio de sesión.",
       "oauth_not_configured": "El inicio de sesión con {provider} no está configurado. Elija otro método o póngase en contacto con el administrador del sistema.",
       "oauth_state_invalid": "Esta autorización de inicio de sesión ha caducado o ya se ha utilizado. Empiece de nuevo desde esta página.",
+      "feishu_login_access": "La cuenta vinculada está inactiva, requiere verificar su correo o perdió acceso al equipo. Contacte con la administración del equipo.",
+      "feishu_login_binding_conflict": "La vinculación de Feishu entra en conflicto o ha sido revocada. Vincule la cuenta manualmente mediante el bot o contacte con la administración.",
+      "feishu_login_directory": "Feishu no pudo leer su correo del directorio. Solicite que se revisen los permisos y la visibilidad.",
+      "feishu_login_email_missing": "Feishu no proporcionó un correo utilizable. Solicite que se complete el directorio o vincule la cuenta manualmente mediante el bot.",
+      "feishu_login_email_unmatched": "El correo de Feishu no coincide con ningún miembro activo de este equipo con correo verificado. Solicite que se comprueben el correo y la pertenencia.",
+      "feishu_login_provider": "Feishu no pudo confirmar su identidad. Vuelva a intentarlo o contacte con la administración del equipo.",
+      "feishu_login_unavailable": "El inicio de sesión con Feishu no está disponible en esta dirección. Utilice el acceso HTTPS del equipo o solicite que se revise la configuración.",
       "oauth_authorization_incomplete": "No se ha completado la autorización de {provider}. Si la ha cancelado, puede volver a intentarlo.",
       "oauth_token_exchange_failed": "{provider} no ha podido completar el intercambio de credenciales. Vuelva a intentarlo más tarde.",
       "oauth_userinfo_failed": "No se ha podido leer la información de su cuenta desde {provider}. Vuelva a intentarlo más tarde.",
@@ -692,6 +706,7 @@
     "compact_context_rejected": "No se ha aceptado la solicitud de contexto. Puede volver a usar Compactar contexto."
   },
   "sidebar": {
+    "my_results": "Mis resultados",
     "chat": "Conversación",
     "reports": "Mis informes",
     "files": "Archivos",
@@ -1117,7 +1132,7 @@
           "account_none": "Qué cuenta usa: no requiere inicio de sesión",
           "account_credential": "Qué cuenta usa: una credencial compartida por el equipo",
           "account_oauth": "Qué cuenta usa: una cuenta compartida por el equipo",
-          "account_oauth_workspace": "Qué cuenta usa: una cuenta compartida por el equipo (espacio de trabajo: {workspace})",
+          "account_oauth_workspace": "Qué cuenta usa: una cuenta compartida por el equipo (espacio de trabajo de Notion: {workspace})",
           "from_plugin_copy": "Añadida por el Plugin «{plugin}»; usa la misma cuenta que la conexión.",
           "from_plugin": "Plugin integrado «{plugin}»",
           "from_other": "Una Tool integrada que no pertenece a ningún Plugin integrado.",
@@ -1426,6 +1441,17 @@
         "mine_none_member_body": "Para conectar un servicio externo con su propia cuenta, consulte a un propietario o administrador del equipo.",
         "open_team": "Abrir Conexiones del equipo"
       }
+    },
+    "home": "Inicio",
+    "feed": "Novedades",
+    "pin": "Abrir {product} en la página «{page}»",
+    "pinned": "{product} se abre en esta página",
+    "pinFailed": "No se guardó su página de inicio.",
+    "landingIntro": {
+      "title": "Elija su página de inicio",
+      "body": "¿Quiere que {product} se abra en Inicio o en Novedades? Elija una con la chincheta de al lado; puede cambiarlo cuando quiera.",
+      "dismiss": "Entendido",
+      "dismissFailed": "Este consejo no se guardó como leído, así que volverá a aparecer la próxima vez."
     }
   },
   "settings": {
@@ -1710,7 +1736,29 @@
       "mk_ai": "IA",
       "mk_warn": "Revisar",
       "mk_kept": "Editado",
-      "mk_done": "Aceptado"
+      "mk_done": "Aceptado",
+      "notes": {
+        "name_renamed": "Ya existe una tarea con este nombre; se ha renombrado como «{name}».",
+        "workspace_selected": "Se eligió el espacio «{space}» según su descripción.",
+        "provider_name_normalized": "Normalizado como {name}.",
+        "base_url_tail_removed": "Se quitó el {tail} final; base_url termina en /v1.",
+        "workspace_intent_unresolved": "Ningún espacio único se llama «{space}»; se mantiene el espacio actual.",
+        "team_locked": "La política del equipo bloquea este campo; un ajuste personal no tiene efecto.",
+        "protocol_unknown": "protocol debe ser uno de estos valores: {options}.",
+        "name_invalid": "name debe empezar por una letra o un dígito y contener solo letras, dígitos, _ . y -.",
+        "runtime_key_taken": "Un proveedor existente ya usa este nombre. Elija otro.",
+        "base_url_required": "Introduzca una base_url.",
+        "base_url_invalid": "base_url debe empezar por http:// o https://.",
+        "api_version_required": "azure_openai necesita una api_version.",
+        "auth_type_unknown": "auth_type debe ser bearer, api_key, secret_header o none.",
+        "auth_header_required": "Este tipo de autenticación necesita un nombre de encabezado.",
+        "model_required": "custom_http necesita al menos un modelo.",
+        "model_id_required": "El modelo {position} no tiene id.",
+        "cap_unsupported": "{protocol, select, none {Este protocolo} other {{protocol}}} no admite estas capacidades: {caps}.",
+        "override_key_invalid": "Las claves de request_body_overrides deben ser nombres de capacidades. Recibido: {keys}.",
+        "secret_value_withheld": "Introduzca este valor usted mismo. La IA no puede ver los valores secretos.",
+        "redacted_placeholder": "La IA copió un marcador de ocultación. Rellene este campo usted mismo."
+      }
     },
     "reference_retention": {
       "title": "Conservación de material de referencia",
@@ -1820,10 +1868,20 @@
       "group_answers": "Permitir respuestas públicas cuando se mencione al bot",
       "save_first": "Primero guarda las credenciales de la aplicación.",
       "webhook_help": "Solo necesitas las dos URL de abajo si usas Webhook. En la consola de desarrolladores de Feishu, abre «Eventos y devoluciones de llamada». En la configuración de eventos y en la de devoluciones de llamada, elige el envío al servidor del desarrollador y pega cada URL en su campo «URL de solicitud».",
-      "socket_help": "Con una conexión persistente, puedes dejar vacíos los campos de URL de solicitud. En la consola de desarrolladores de Feishu, elige la conexión persistente para ambas suscripciones y publica la aplicación.",
+      "socket_help": "En la consola de desarrollo de Feishu, seleccione la conexión persistente para las suscripciones a eventos y devoluciones de llamada. Estas dos suscripciones no requieren URL de solicitud. Guarde y publique la aplicación.",
       "event_url": "Configuración de eventos → URL de solicitud",
       "card_url": "Configuración de devoluciones de llamada → URL de solicitud",
-      "binding_url": "URL de redirección de miembros",
+      "login_section": "Inicio de sesión con Feishu",
+      "login_entry": "Acceso HTTPS del equipo",
+      "login_allow": "Permitir el inicio de sesión con Feishu",
+      "login_setup_help": "En la misma aplicación de Feishu, añada la URL completa de abajo en Configuración de seguridad → URL de redirección. Sirve para el acceso web, la vinculación y el acceso desde tarjetas. Para la primera coincidencia, la aplicación necesita acceso a los correos del directorio.",
+      "login_help": "Los miembros pueden iniciar sesión con Feishu desde el acceso del equipo. La primera vez se vincula una cuenta existente si coincide su correo verificado.",
+      "login_application_required": "Verifique y active la aplicación en «Verificar configuración» antes de permitir el inicio de sesión.",
+      "login_settings_changed": "Cambió la configuración de inicio de sesión con Feishu. Actualice la página y guarde de nuevo.",
+      "login_save_failed": "No se pudo guardar la configuración de Feishu. Actualice la página o póngase en contacto con la administración del sistema.",
+      "oauth_section": "Autorización OAuth de Feishu",
+      "oauth_https_hint": "Para habilitar el inicio de sesión desde las tarjetas, configure una dirección HTTPS accesible desde el cliente de Feishu en «Acceso público», en la configuración del equipo. Después, vuelva a guardar la configuración de la conexión.",
+      "binding_url": "URL de redirección OAuth de Feishu",
       "verified": "Verificado",
       "waiting": "Verificación de Feishu pendiente",
       "starting": "Conectando",
@@ -1839,8 +1897,6 @@
       "enabled": "Activado",
       "disabled": "Desactivado",
       "retry": "Reintentar conexión",
-      "copy": "Copiar",
-      "copied": "Copiado",
       "bindings_help": "Los miembros vinculan su cuenta desde el bot de Feishu.",
       "no_bindings": "No hay cuentas vinculadas a esta aplicación de Feishu.",
       "unbind": "Desvincular cuenta",
@@ -2801,7 +2857,8 @@
         "judge_same_warn": "Igual que el modelo principal; la evaluación pierde sentido",
         "adv_summary_follow_pending": "El modelo ligero sigue al principal · La evaluación se selecciona automáticamente",
         "adv_summary_follow_same": "El modelo ligero sigue al principal · La evaluación solo puede usar el modelo principal {model}",
-        "primary_required": "Conversación obligatoria"
+        "primary_required": "Conversación obligatoria",
+        "primary_effect_separator": " — "
       },
       "kb": {
         "title": "Modelos de la base de conocimientos",
@@ -2832,8 +2889,6 @@
         "dim_label": "Dimensión",
         "dim_hint": "Dimensión del vector de embeddings de este modelo (debe coincidir con el modelo).",
         "dim_required": "Introduzca una dimensión de embeddings válida (> 0).",
-        "rebuild_confirm_check": "Confirmo la reconstrucción del índice",
-        "rebuild_confirm": "Confirmar y reconstruir",
         "source_description": "Descripciones de fuentes",
         "source_description_opt": "Opcional; desactivado por defecto. Solo se aplica a nuevas publicaciones y a la generación explícita. Guardar no procesa retroactivamente los archivos existentes."
       },
@@ -2880,7 +2935,6 @@
         "proto_hint_azure": "Para Azure OpenAI y puertas de enlace compatibles con Azure. Siga la documentación del servicio para introducir el endpoint, API Version, las credenciales y Deployment.",
         "proto_hint_custom": "Para servicios de modelos que necesitan solicitudes personalizadas. Siga la documentación del servicio para rellenar las plantillas de solicitud y elegir el formato de respuesta correspondiente.",
         "name": "Nombre",
-        "name_ph": "p. ej., nuestro proxy de OpenAI",
         "base_url_hint": "Introduzca la raíz del endpoint compatible, incluido cualquier prefijo del proveedor, como /v1 o /openai. No añada /chat/completions.",
         "custom_base_url_hint": "Obligatorio cuando la plantilla de URL hace referencia al endpoint; déjelo vacío cuando la plantilla contenga la URL HTTPS completa.",
         "azure_endpoint_hint": "Introduzca solo el endpoint raíz. No incluya /openai/deployments/.../chat/completions; configure Deployment en cada modelo.",
@@ -2924,7 +2978,6 @@
         "messages_path_hint": "Endpoint personalizado compatible con Anthropic (p. ej., /messages para DeepSeek); déjelo vacío para usar el predeterminado.",
         "catalog": "Catálogo de modelos",
         "catalog_hint": "Añada los modelos ofrecidos por este servicio y seleccione las capacidades que necesita.",
-        "auto_fill": "Rellenar modelos automáticamente",
         "add_row": "Añadir un modelo",
         "catalog_empty_title": "El catálogo está vacío",
         "catalog_empty_body": "Elija un protocolo y una dirección y después añada los modelos que desea usar.",
@@ -2942,7 +2995,6 @@
         "image_probe_action": "Ejecutar prueba",
         "pure_image_title": "Se puede guardar una fuente solo de imágenes",
         "pure_image_note": ": esta fuente solo tiene un modelo de imagen y ningún modelo de conversación; aun así se puede guardar.",
-        "test": "Probar conexión",
         "protocol_hint_search": "Las API de búsqueda se llaman de distintas maneras; elegir la incorrecta provoca un fallo en ejecución. DashScope (Qwen) usa por defecto la compatibilidad con OpenAI; elija la generación nativa cuando necesite una lista estructurada de fuentes.",
         "protocol_hint_rerank": "Use openai_compat para endpoints de reclasificación compatibles con OpenAI y dashscope_native para endpoints de reclasificación nativos de DashScope.",
         "pure_search_title": "Se puede guardar una fuente solo de búsqueda",
@@ -2958,7 +3010,6 @@
         "blocked_runtime_parameters_invalid": "Un parámetro de solicitud requiere atención. Compruebe su tipo, valor JSON o reglas de razonamiento incompatibles.",
         "blocked_credit_rates_invalid": "Compruebe los tres multiplicadores de crédito de cada modelo.",
         "blocked_overrides_invalid": "Los parámetros originales de la solicitud no son un objeto JSON válido.",
-        "blocked_test_required": "Pruebe primero la conexión; para guardar se requiere una prueba satisfactoria.",
         "base_url_scope_local": "Funcionan los dominios públicos, las direcciones locales y las direcciones IP; también se admite http.",
         "base_url_scope_saas": "Esta instalación solo acepta direcciones https públicas; para direcciones locales, el operador debe cambiar el modo de instalación.",
         "context_window_hint_unknown": "Mantenga el valor predeterminado si no está seguro; cámbielo al valor exacto de la documentación del proveedor si lo conoce.",
@@ -3198,7 +3249,6 @@
         "validation": "Comprobación de configuración",
         "validating": "Comprobando la configuración y el impacto de sus cambios…",
         "validation_ok": "No hay problemas bloqueantes. Este borrador se puede aplicar.",
-        "connection_evidence": "Resultados de las pruebas de conexión",
         "reindex_title": "Impacto en el índice de la base de conocimientos",
         "reindex_body": "El modelo vectorial ha cambiado. Al aplicar se creará un índice nuevo para {count} archivos activos; el índice anterior seguirá funcionando hasta que termine el nuevo.",
         "reindex_confirm": "Confirmo la reconstrucción del índice de la base de conocimientos después de aplicar",
@@ -3407,7 +3457,6 @@
       },
       "eyebrow": "Equipo · Modelos",
       "title": "Modelos",
-      "subtitle": "Conecte sus proveedores de modelos, seleccione un modelo predeterminado para todo el producto y elija un modelo vectorial para la base de conocimiento. Todo funciona con sus propias claves.",
       "loading": "Cargando…",
       "configuration_proposal_unsaved": "Guarde o descarte los cambios actuales antes de cargar esta sugerencia.",
       "configuration_proposal_stale": "Esta sugerencia utiliza una configuración de modelos anterior. Pida al Configuration Agent que lea la configuración y prepare una nueva sugerencia.",
@@ -3570,7 +3619,8 @@
         "selection_body_connection": "Se han seleccionado las capacidades de esta conexión que necesitan verificación; puedes cambiar la selección. Revisa el número de solicitudes y el aviso de costes y confirma para iniciar la verificación.",
         "selection_title_connection": "Verificar {name}",
         "readiness_settled_all": "{count, plural, one {# elemento no necesita nada} other {# elementos no necesitan nada}}"
-      }
+      },
+      "model_option": "{model} · {provider}"
     },
     "title": "Configuración",
     "subtitle": "Administre su cuenta, apariencia y Skills personales. La configuración del equipo y del espacio se encuentra en sus respectivas áreas.",
@@ -5690,6 +5740,7 @@
       "space_instructions_no_undo": "Para deshacerlo, restaure la versión anterior desde el historial de versiones de las instrucciones de trabajo para la IA.",
       "space_instructions_forbidden": "Esta sugerencia no se puede aplicar con su acceso actual: solo los administradores del espacio y del equipo pueden cambiar las instrucciones de trabajo para la IA, y solo mientras el espacio no esté archivado. Pida a un administrador del espacio que la aplique.",
       "reset_value": "Restaurar valor predeterminado ({value})",
+      "field_in_space": "{label} ({space})",
       "review_models": "Revisar en configuración de modelos",
       "team_forbidden": "Solo un propietario o administrador del equipo puede aplicar esta sugerencia. Pida a un administrador del equipo que revise la configuración actual.",
       "form_unavailable": "La asistencia de configuración para este ajuste no está disponible. Abra su página de configuración original para revisarlo o cambiarlo con sus permisos actuales."
@@ -7079,7 +7130,8 @@
         "unbound": "Se han quitado <b>{n}</b> archivos de la tabla",
         "bound": "Se han añadido <b>{n}</b> archivos a {label} y se ha puesto la extracción en cola",
         "bind_failed": "Ha fallado la extracción a la tabla: {error}"
-      }
+      },
+      "table_label": "«{name}»"
     },
     "title": "Base de conocimientos",
     "loading": "Cargando…",
@@ -7519,6 +7571,7 @@
     "tab_action": "Acciones",
     "tab_updates": "Actualizaciones",
     "tab_all": "Todas",
+    "row_action_required": "Requiere acción",
     "mark_read_failed": "No se ha podido marcar como leída",
     "archive_failed": "No se ha podido archivar",
     "bell_title": "Notificaciones",
@@ -8500,6 +8553,7 @@
     "capability_desc_team_write": "Puede escribir en sistemas aprobados del equipo; cada cambio concreto puede seguir requiriendo confirmación o aprobación.",
     "capability_desc_visualize": "Convierte datos en gráficos diseñados para comparar y explicar; las visualizaciones solo reflejan los datos consultados o proporcionados.",
     "capability_desc_web_research": "Investiga fuentes web públicas con citas; señala en el resultado las páginas inaccesibles, la actualidad y las limitaciones de las fuentes.",
+    "capability_desc_web_fetch": "Lee las páginas web públicas indicadas y trabaja con su contenido; las páginas que no se pueden abrir se señalan en el resultado.",
     "cap_analysis": "Analizar y realizar trabajo de negocio",
     "cap_compute": "Ejecutar cálculos aislados",
     "cap_data_discovery": "Descubrir datos",
@@ -8514,6 +8568,7 @@
     "cap_team_write": "Actuar en sistemas del equipo",
     "cap_visualize": "Crear gráficos",
     "cap_web_research": "Investigar en la web pública",
+    "cap_web_fetch": "Leer páginas web indicadas",
     "system_business_analyst_name": "Analista de crecimiento de negocio",
     "system_business_analyst_summary": "Encuentre información práctica sobre clientes, canales, crecimiento, embudos y retención en los datos de negocio.",
     "system_compliance_analyst_name": "Analista de cumplimiento",
@@ -11572,7 +11627,18 @@
     },
     "hint_select": "Seleccionar",
     "hint_confirm": "Confirmar",
-    "hint_close": "Cerrar"
+    "hint_close": "Cerrar",
+    "paste_block": {
+      "label": "Texto pegado",
+      "label_numbered": "Texto pegado {number}",
+      "meta": "{lines, plural, one {# línea} other {# líneas}} · {characters, number} caracteres",
+      "name": "{label}, {lines, plural, one {# línea} other {# líneas}}, {characters, number} caracteres. Pulsa Intro para verlo.",
+      "preview_meta": "{lines, plural, one {# línea} other {# líneas}} · {characters, number} caracteres · Se envía tal cual, en este lugar del mensaje",
+      "preview_text": "Contenido del texto pegado",
+      "remove": "Quitar del mensaje",
+      "convert": "Convertir en texto normal",
+      "done": "Listo"
+    }
   },
   "documents": {
     "canvas_revision_action": "Revisar en el chat",
@@ -11964,7 +12030,71 @@
     "guide_text_shell": "Los cambios permanecen aquí y no se guardan automáticamente; cuando termine, pulse «{save}» arriba a la derecha. Con teclado o lector de pantalla, «En esta página» en la barra de iconos de la derecha enumera lo editable en el orden del tabulador.",
     "side_edit_label": "Texto de {name}"
   },
+  "my_results": {
+    "more_loaded": "Se cargaron {count} resultados más. Se muestran {shown}.",
+    "short_deliverables": "Entregas",
+    "short_shared": "Compartido",
+    "delivered_at": "Entregado {date}",
+    "created_at": "Guardado {date}",
+    "versions_error": "No se pudo cargar el historial de versiones. Vuelve a intentarlo o cierra la ventana para seguir leyendo.",
+    "more_error": "No se pudieron cargar más resultados. Vuelve a intentarlo desde esta página.",
+    "edit_in_session": "Editar en la conversación",
+    "related": "Informe relacionado",
+    "search_files": "Buscar en todos los archivos",
+    "error_reference": "{message} ID de solicitud {reference}",
+    "title": "Mis resultados",
+    "all": "Todo",
+    "reports": "Informes",
+    "deliverables": "Archivos entregados",
+    "shared": "Compartidos conmigo",
+    "search_all": "Buscar en mis resultados",
+    "search_reports": "Buscar informes",
+    "search_deliverables": "Buscar archivos entregados",
+    "search_shared": "Buscar informes compartidos",
+    "loading": "Cargando resultados",
+    "filters": "Filtros",
+    "scope": "Espacio",
+    "current": "Espacio actual",
+    "all_spaces": "Todos los espacios",
+    "order": "Orden",
+    "newest": "Más recientes",
+    "oldest": "Más antiguos",
+    "state": "Estado del informe",
+    "active": "Sin archivar",
+    "archived": "Archivados",
+    "content": "Contenido del informe",
+    "body": "Informes con contenido",
+    "include": "Incluir informes vacíos",
+    "empty_all": "Aquí aparecerán tus informes y archivos entregados",
+    "empty_reports": "Aún no hay informes",
+    "empty_deliverables": "Aún no hay archivos entregados",
+    "empty_shared": "Aún no han compartido informes contigo",
+    "empty_report": "Este informe aún está vacío",
+    "no_match": "No hay resultados coincidentes",
+    "clear": "Borrar búsqueda y filtros",
+    "new": "Nuevo trabajo",
+    "back": "Volver a la lista",
+    "retry": "Reintentar",
+    "file": "Archivo",
+    "version": "Versión {number}",
+    "versions": "Historial de versiones",
+    "download": "Descargar",
+    "export": "Exportar",
+    "manage": "Gestionar en Archivos",
+    "open": "Abrir en la conversación",
+    "source": "Conversación de origen",
+    "view_all": "Ver todo",
+    "preview_error": "No se pudo leer el resultado. Reintenta o vuelve a la lista.",
+    "unavailable": "Este resultado se eliminó o ya no tienes acceso.",
+    "configuration": "Configuración incompleta. Pide al administrador que revise archivos, uso compartido y paginación.",
+    "scope_error": "No se pudo confirmar el acceso. Inicia sesión o cambia de espacio.",
+    "share_error": "No se pudieron verificar los permisos. Reintenta.",
+    "load_error": "Resultados no disponibles temporalmente. Reintenta.",
+    "partial_reports": "No se cargaron los informes. Solo se muestran los archivos entregados.",
+    "partial_deliverables": "No se cargaron los archivos entregados. Solo se muestran los informes."
+  },
   "results_workspace": {
+    "delivery_unavailable": "Historial no disponible. Los grupos pueden estar incompletos. Actualiza la página.",
     "choose_result_title": "Elija un resultado",
     "choose_result_hint": "Abra un borrador de documento para revisarlo o seleccione un archivo de esta conversación.",
     "title": "Resultados",
@@ -12136,10 +12266,6 @@
     "last_run": "Última ejecución",
     "run_failed": "Falló la ejecución",
     "tab_chat": "Chat",
-    "tabs_aria": "Vistas del informe",
-    "tab_report": "Informe",
-    "tab_data": "Datos",
-    "tab_code": "Código",
     "tab_results": "Resultados",
     "max_exit": "Salir de pantalla completa",
     "max_enter": "Maximizar Resultados (ocultar chat)",
@@ -12254,7 +12380,6 @@
     "design_align_right_short": "D",
     "design_align_center_short": "C",
     "hdr_export": "Exportar",
-    "hdr_close_to_chat_aria": "Cerrar informe y volver a solo chat",
     "hdr_more_aria": "Más acciones",
     "report_wide_width": "Usar márgenes más estrechos y texto más ancho",
     "report_standard_width": "Restaurar márgenes y ancho de texto estándar",
@@ -12985,6 +13110,16 @@
       "configure": "Configurar"
     }
   },
+  "interactive_answer": {
+    "unavailable": "No se pudo cargar la vista interactiva. Usa las cifras de la respuesta para continuar.",
+    "details": "Detalles del cálculo",
+    "invalid": "Introduce hasta 15 dígitos y 6 decimales.",
+    "count": "Introduce un entero igual o superior a cero.",
+    "zero_divisor": "División por cero. Cambia los valores del divisor.",
+    "overflow": "El cálculo es demasiado grande. Prueba valores menores.",
+    "dependency": "Corrige los valores relacionados.",
+    "correct": "Corrige los valores marcados antes de citar."
+  },
   "break_even": {
     "quote": "Citar el resultado actual",
     "quote_text": "Cálculo del punto de equilibrio{currency}. Precio unitario {price}, coste variable por unidad {cost}, costes fijos {fixed}. {result}",
@@ -13180,7 +13315,13 @@
       "opening": "Abriendo {name}…",
       "copy_hint": "Se adjuntará a su borrador una copia de la versión seleccionada.",
       "limit": "Quite un adjunto de su borrador antes de añadir otro."
-    }
+    },
+    "message_counter": "{length, number} / {limit, number}",
+    "message_counter_label": "{length, number} de {limit, number} caracteres",
+    "message_too_long": "Este mensaje supera el límite de {limit, number} caracteres. Elimina parte del texto o envíalo en dos partes.",
+    "drop_announcement": "{title}. {hint}",
+    "originChip": "Desde Novedades: {title}",
+    "originChipRemove": "Quitar el origen"
   },
   "plan_card": {
     "aria_card": "Tarjeta de plan",
@@ -13325,7 +13466,8 @@
       "preview_conflict": "El plan cambió después de crear esta vista previa, por lo que no se puede aplicar. Descártela, actualice la página y genere una nueva.",
       "agent_choice_required": "Más de un Agent puede ejecutar este paso y aún no se ha elegido ninguno. Elija un Agent para el paso y guarde sus cambios.",
       "agent_choice_stale": "El Agent elegido para este paso ha cambiado o ya no está disponible. Actualice la página, vuelva a elegir un Agent para el paso y guarde."
-    }
+    },
+    "gap_line": "{text} — {note}"
   },
   "admin": {
     "access": {
@@ -14303,10 +14445,49 @@
     },
     "proposalNote": "Bowhead confirmará las entradas, permisos y herramientas disponibles necesarios antes de la ejecución.",
     "proposalsReadOnly": "Tiene acceso de solo lectura aquí, por lo que no puede iniciar trabajo nuevo desde estas sugerencias.",
-    "startProposal": "Iniciar: {title}",
+    "startProposal": "Rellenar el cuadro de entrada: {title}",
+    "proposalComposerOccupied": "Se conservó su borrador sin enviar. Envíelo o bórrelo y vuelva a seleccionar esta tarjeta.",
     "footerScope": "«Por gestionar» reúne sus notificaciones de todos los espacios. «En curso» y «Resultados recientes» solo muestran su trabajo en este espacio.",
     "updated": "Actualizado {time}",
     "justNow": "ahora mismo"
+  },
+  "homeTimeline": {
+    "title": "A partir de su trabajo reciente",
+    "fact": {
+      "scheduled_result": "La tarea programada «{job}» ha terminado: {summary}",
+      "agent_new_version": "{publisher} publicó la versión {sequence} de @{agent}. Lo ha usado {count, plural, one {# vez} other {# veces}}; la última, {date}",
+      "agent_new_version_unnamed": "Ya está disponible la versión {sequence} de @{agent}. Lo ha usado {count, plural, one {# vez} other {# veces}}; la última, {date}",
+      "shared_file": "{actor} compartió «{name}» con usted",
+      "shared_report": "{actor} compartió el informe «{name}» con usted",
+      "space_files": "{actor} añadió {count, plural, one {# archivo} other {# archivos}} a «{space}»",
+      "repeat_task": "Hiciste «{title}» a mano {count} veces ({first}–{last})",
+      "continue_output": "Creaste «{name}»"
+    },
+    "fixed": {
+      "scheduled_result": "Preguntar por este resultado",
+      "agent_new_version": "Probar la nueva versión",
+      "shared_file": "Abrir",
+      "shared_report": "Abrir informe"
+    },
+    "fixedPrompt": {
+      "scheduled_result": "Explica esta ejecución de la tarea programada «{job}»: qué cambios merecen atención y cuáles pueden ser sus causas. Resultado: {summary}"
+    },
+    "fillAria": "Rellenar el cuadro de entrada: {label}",
+    "filled": "Añadido al cuadro de entrada",
+    "occupied": "El cuadro de entrada tiene un mensaje sin enviar. Envíelo o bórrelo primero.",
+    "dismiss": "No es necesario",
+    "dismissAria": "No es necesario: {label}",
+    "dismissed": "No se volverá a sugerir",
+    "undo": "Deshacer",
+    "dismissFailed": "No se pudo ocultar esta sugerencia; vuelve a estar en su sitio. Inténtelo de nuevo en un momento.",
+    "undoFailed": "No se pudo deshacer; esta sugerencia sigue oculta. Inténtelo de nuevo en un momento.",
+    "titleWithFeed": "A partir de su trabajo reciente y Novedades",
+    "seeInFeed": "Ver en Novedades",
+    "more": "{count} más en Novedades de los últimos 7 días: <names></names> y otros",
+    "moreAll": "{count} más en Novedades de los últimos 7 días: <names></names>",
+    "moreCount": "{count} más en Novedades de los últimos 7 días",
+    "viewFeed": "Ver Novedades",
+    "feedOccupied": "El cuadro de entrada tiene un mensaje sin enviar, así que el paso de Novedades no se insertó. Envíelo o bórrelo y vuelva a hacer clic en el paso en Novedades."
   },
   "share": {
     "copy_link": "Copiar enlace",
@@ -14466,7 +14647,14 @@
     "document_meta": "Borrador de documento",
     "document_continue": "Continuar generando",
     "document_note": "Después de responder, la solicitud original, la plantilla y los datos se conservan y vuelven a comprobarse.",
-    "draft_save_failed": "No se pudieron guardar sus últimas ediciones en esta pestaña. Elija Continuar para enviarlas antes de actualizar."
+    "draft_save_failed": "No se pudieron guardar sus últimas ediciones en esta pestaña. Elija Continuar para enviarlas antes de actualizar.",
+    "heading": {
+      "rephrase": "No he entendido su pregunta. ¿Puede reformularla?",
+      "datarc_workspace_select": "¿Qué espacio de trabajo de Datarc debe usar esta consulta? Tiene acceso a {count}.",
+      "datarc_workspace_match": "Confirme a qué espacio de trabajo de Datarc se refiere «{query}».",
+      "datarc_workspace_plan": "Elija el espacio de trabajo de Datarc que debe usar este plan. Tiene acceso a {count}.",
+      "datarc_workspace_plan_running": "El plan en curso necesita una elección: elija el espacio de trabajo de Datarc que debe usar. Tiene acceso a {count}."
+    }
   },
   "google_workspace": {
     "copy_value": "Copiar {label}",
@@ -14709,6 +14897,9 @@
     "trust_note_use": "«usa»",
     "trust_note_post": " esta herramienta; nunca ve el secreto.",
     "not_openapi": "Esto no parece un documento OpenAPI.",
+    "route_away_mcp_url": "Parece la dirección de un servidor MCP. Se está conectando como servidor MCP y leyendo sus herramientas.",
+    "route_away_mcp_config": "Parece una configuración de servidor MCP o un mensaje de protocolo, no un documento OpenAPI. Pegue en su lugar la dirección del servidor MCP (por ejemplo, https://…/mcp) y se leerán sus herramientas desde ella.",
+    "route_away_repo": "Parece un enlace a un repositorio de código. Pegue en su lugar la dirección del documento OpenAPI de la API (normalmente …/openapi.json o …/swagger.json), no la página principal del repositorio.",
     "re_enter": "Volver a introducir",
     "tab_url": "Especificación de API (OpenAPI)",
     "tab_mcp": "Servidor MCP",
@@ -14759,6 +14950,16 @@
     "preset_empty_body": "Su equipo aún no tiene conectores predefinidos autorizados. Pegue una dirección OpenAPI / MCP a continuación para conectar uno manualmente.",
     "preset_no_match": "Ningún conector coincide con «{query}»; pruebe la entrada manual a continuación.",
     "preset_card_title": "Rellenar «{name}» y configurar",
+    "preset_blurb": {
+      "github": "Buscar repositorios, issues y PR",
+      "notion": "Buscar páginas y bases de datos",
+      "linear": "Issues y avance de proyectos",
+      "stripe": "Pagos, clientes y facturas",
+      "zapier": "Miles de apps con su cuenta de Zapier",
+      "composio": "Más de 1.000 apps con su cuenta de Composio",
+      "deepwiki": "Preguntas sobre la documentación de repos de GitHub",
+      "context7": "Buscar documentación de API de bibliotecas open source"
+    },
     "preset_oauth_cue": "Al hacer clic se redirigirá para autorizar",
     "preset_pill_auth_oauth": "Autorizar",
     "preset_pill_auth_key": "Clave",
@@ -14898,6 +15099,7 @@
     "load_failed_gone": "Esta conversación ya no existe. Puede que se haya eliminado. Elija otra conversación de la lista.",
     "load_failed_network": "Su conexión se interrumpió, por lo que no se pudo abrir la conversación. Compruebe su red y vuelva a intentarlo.",
     "rail_empty_hint": "Inicie su primer análisis desde Nuevo trabajo.",
+    "rail_empty_hint_home": "Inicie su primer análisis desde Inicio.",
     "rail_load_failed": "No se pudieron cargar las sesiones",
     "rail_load_stalled_spaces": "Sus espacios tardan demasiado en cargarse, por lo que aún no se pueden listar las sesiones. Compruebe su conexión y vuelva a intentarlo.",
     "rail_load_stalled_sessions": "Las sesiones tardan demasiado en cargarse. Compruebe su conexión y vuelva a intentarlo.",
@@ -15101,7 +15303,9 @@
       "memory_write": {
         "name": "Escribir en memoria"
       }
-    }
+    },
+    "team_tool": "Tool del equipo · {operation}",
+    "description_hidden": "Descripción oculta: contiene expresiones que intentan dirigir a la IA."
   },
   "coach_operation": {
     "loading": "Cargando resultado",
@@ -15607,7 +15811,9 @@
     "settled_undone": "<b>Deshecho</b>: eliminado de su memoria",
     "settled_not_remembered": "<b>No guardado</b>: {reason}",
     "undo_failed_row": "<b>No se pudo deshacer</b>. Esto sigue en su memoria.",
-    "settled_disclosed_plain": "<b>Se guardó una preferencia personal</b>"
+    "settled_disclosed_plain": "<b>Se guardó una preferencia personal</b>",
+    "reason_nl_intent": "Detectado en su mensaje",
+    "reason_nl_intent_confidence": "Detectado en su mensaje (confianza {confidence, number, percent})"
   },
   "resource_picker": {
     "plugins": "Plugins",
@@ -16167,7 +16373,17 @@
     "start_failed_changed": "El informe acaba de cambiar, por lo que esta exportación no comenzó. Cuando se guarden sus cambios, vuelva a elegir Exportar.",
     "start_failed_page_stale": "El informe de esta página no coincide con la versión guardada (puede que el informe, el tema o el estilo de gráfico se hayan cambiado en otro lugar), por lo que esta exportación no comenzó. Cuando se guarden sus cambios, actualice la página y vuelva a elegir Exportar.",
     "start_failed_capacity": "Hay demasiadas exportaciones en cola ahora. Vuelva a intentarlo en unos minutos.",
-    "start_retry_hint": "Puede seleccionar Reintentar para volver a intentarlo."
+    "start_retry_hint": "Puede seleccionar Reintentar para volver a intentarlo.",
+    "job_failed_unavailable": "El servicio de exportación no pudo ejecutar esta exportación. Vuelva a exportar; si sigue fallando, pida a un administrador del equipo que revise el servicio de exportación.",
+    "job_failed_interrupted": "La exportación se detuvo antes de terminar. Vuelva a exportar.",
+    "job_failed_snapshot": "La copia del informe guardada para esta exportación ya no está disponible. Vuelva a exportar.",
+    "job_failed_check": "El archivo exportado no superó la comprobación de integridad, así que no se entregó. Vuelva a exportar; si sigue fallando, elija otro formato.",
+    "job_failed_environment": "El servidor no pudo preparar el archivo de esta exportación. Vuelva a intentarlo en unos minutos; si sigue fallando, pida a un administrador del equipo que revise el servicio de exportación.",
+    "job_failed_options": "Las opciones de exportación no eran válidas. Vuelva a elegir Exportar.",
+    "job_failed_timeout": "La exportación tardó demasiado y se detuvo. Vuelva a exportar; si sigue tardando demasiado, quite algunas secciones o elija otro formato.",
+    "job_failed_report_missing": "El informe se eliminó antes de que terminara la exportación, así que no hay nada que exportar.",
+    "job_failed_empty": "El informe está vacío. Añada contenido y vuelva a exportar.",
+    "job_failed_template": "La plantilla de PowerPoint de esta exportación ya no está disponible. Vuelva a elegir la plantilla y exporte."
   },
   "toolConfirmation": {
     "unknownAgent": "Un Agent",
@@ -16383,6 +16599,7 @@
     "pending_count": "{count, plural, one {# pendiente} other {# pendientes}}",
     "refresh": "Actualizar",
     "reason": "Motivo",
+    "reason_write_needs_admin_approval": "Las acciones de escritura requieren la aprobación de un administrador.",
     "arguments": "Argumentos",
     "execution_ok": "Ejecución ✓ correcta",
     "execution_failed": "Ejecución ✗ fallida",
@@ -16485,7 +16702,6 @@
     "generic_title": "Fuente [{index}]",
     "checking_access": "Volviendo a comprobar el acceso a la fuente…",
     "open_in_results": "Abrir en Resultados",
-    "open_in_data": "Abrir en Datos",
     "open_in_files": "Abrir en Archivos",
     "preview_truncated": "…(truncado)",
     "open_code": "Abrir código y ejecuciones",
@@ -16672,6 +16888,11 @@
     "code_outputs_typed": "Ejecución correcta · {count, plural, =1 {{count} salida} other {{count} salidas}} ({types})",
     "type_separator": ", ",
     "arguments_retry": "Argumentos no válidos, reintentando",
+    "return_sent_back": "Resultado devuelto",
+    "return_sent_back_reason": {
+      "return_format_invalid": "Contenido devuelto con formato no válido, en revisión",
+      "clarification_incomplete": "Pregunta de aclaración incompleta, en reescritura"
+    },
     "section": {
       "image": "Imagen",
       "kpi_row": "Fila KPI",
@@ -16692,7 +16913,21 @@
       "invalid_artifact_id_format": "ID de datos incorrecto",
       "not_an_image": "no es una imagen",
       "design_v2a_disabled": "diseño desactivado"
-    }
+    },
+    "image_attachment": "Imagen",
+    "image_input": {
+      "model_reads": "Imagen · leída por el modelo",
+      "model_without_image_input": "Imagen · enviada a un modelo no marcado como capaz de leer imágenes",
+      "format_unsupported": "Imagen · este formato no se envía al modelo"
+    },
+    "query_value": "1 consulta · 1 correcta · {column}: {value}",
+    "value_with_unit": "{value} {unit}",
+    "query_rows": "{count, plural, one {# fila} other {# filas}}",
+    "query_batch_counts": "{queries, plural, one {# consulta} other {# consultas}} · {succeeded, plural, one {# correcta} other {# correctas}}",
+    "query_batch_failed": "{count, plural, one {# con error} other {# con errores}}",
+    "query_batch_no_data": "sin datos",
+    "query_batch_empty_row": "fila vacía",
+    "part_separator": " · "
   },
   "scheduled_job_card": {
     "eyebrow": "Tarea programada configurada",
@@ -19422,6 +19657,54 @@
     }
   },
   "localDirectory": {
+    "deleteRule": "Eliminar grupo basado en reglas",
+    "deleteFor": "¿Eliminar «{name}»?",
+    "deleteHint": "Miembros: {count}. Se eliminarán la regla, los permisos y las restricciones del grupo. Las cuentas, los permisos individuales y otros grupos no cambiarán. Reutilizar el nombre no restaurará el acceso.",
+    "signInAgain": "La sesión ha caducado. Vuelve a iniciar sesión y comprueba el estado actual antes de reintentar.",
+    "actionDenied": "Este cambio requiere acceso de escritura. Pide al propietario o administrador del equipo que revise tus permisos.",
+    "deleteFailed": "No se pudo confirmar la eliminación del grupo. Actualiza la lista antes de reintentar.",
+    "deleteMissing": "El grupo no está disponible o no se basa en una regla local. Actualiza la lista y elige un grupo basado en reglas locales.",
+    "deleteStale": "La regla ha cambiado. Actualiza la lista y revisa los miembros antes de eliminar el grupo.",
+    "groupSubagent": "Un agente usa este grupo. Quítalo de los ajustes de uso compartido del agente antes de eliminarlo.",
+    "retireUnconfirmed": "No se pudo verificar la desactivación del departamento. Comprueba la conexión y vuelve a cargar la lista.",
+    "retireInterrupted": "La conexión se interrumpió y el departamento sigue activo. Comprueba la conexión y vuelve a intentarlo.",
+    "retireFailed": "No se pudo desactivar el departamento. Actualiza la lista y revisa el departamento antes de reintentar.",
+    "joinGroups": "Grupos a los que se unirá ({count})",
+    "leaveGroups": "Grupos de los que saldrá ({count})",
+    "keepGroups": "Siguen coincidiendo por nombre ({count})",
+    "departments": "Departamentos",
+    "unitCreate": "Añadir departamento",
+    "unitName": "Nombre del departamento",
+    "unitEdit": "Cambiar nombre o mover",
+    "unitEditFor": "Editar departamento · {path}",
+    "unitActions": "Acciones de {path}",
+    "parent": "Departamento superior",
+    "root": "Nivel superior",
+    "addChild": "Añadir subdepartamento",
+    "directMembers": "Miembros directos",
+    "directCount": "Miembros directos · {count}",
+    "unitSearch": "Buscar rutas de departamentos",
+    "unitHelp": "Asigna departamentos en el perfil de cada miembro. Las cifras excluyen los subdepartamentos.",
+    "unitEmpty": "Sin departamentos. Añade uno en Equipo y miembros → Departamentos.",
+    "unitNoMatch": "No hay departamentos que coincidan.",
+    "unitDuplicate": "Este nombre ya existe en este nivel. Cambia el nombre o el departamento superior.",
+    "unitNameRequired": "Indica un nombre para guardar.",
+    "unitMissing": "Departamento no disponible. Actualiza y elige uno activo.",
+    "unitCycle": "Un departamento no puede depender de sí mismo. Elige otro superior.",
+    "unitChildren": "Primero mueve o desactiva los subdepartamentos.",
+    "treeStale": "Han cambiado los departamentos. Vuelve a abrir el editor y revisa las rutas.",
+    "treeDisabled": "Gestión de departamentos no disponible. Contacta con el administrador.",
+    "previewStale": "Vista previa desactualizada. Actualiza y revisa los miembros antes de guardar.",
+    "moveHint": "Al mover esta rama se actualizan los grupos con subdepartamentos. Puede cambiar el acceso a los materiales.",
+    "retire": "Desactivar departamento",
+    "retireFor": "¿Desactivar {path}?",
+    "retireHint": "Se elimina la asignación de {count} miembros directos y se actualiza el acceso. Reutilizar el nombre no restaura permisos.",
+    "byName": "Departamento por nombre",
+    "legacyHint": "Los grupos por nombre usan el campo siguiente. Al cambiar de puesto, actualízalo o bórralo para salir de grupos anteriores.",
+    "nameOrTitle": "Por nombre o puesto",
+    "descendants": "Incluir subdepartamentos",
+    "added": "Altas ({count})",
+    "removed": "Bajas ({count})",
     "cancel": "Cancelar",
     "conditionsHint": "Introduzca un departamento, un cargo o ambos. Los miembros deben cumplir todos los campos rellenados.",
     "createRule": "Crear grupo basado en reglas",
@@ -19450,5 +19733,552 @@
     "save": "Guardar",
     "stale": "Otro administrador guardó cambios. Vuelva a abrir el editor para revisar los valores actuales.",
     "title": "Cargo"
+  },
+  "kb_seed": {
+    "template": {
+      "contract_review": {
+        "name": "Revisión de contratos",
+        "description": "Revisar contratos de proveedores en lote: proveedor, importe, fechas, condiciones de pago y cláusulas de no competencia",
+        "fields": {
+          "supplier_name": {
+            "label": "Proveedor",
+            "description": "¿Cuál es el nombre del proveedor o de la otra parte del contrato?"
+          },
+          "contract_amount": {
+            "label": "Importe del contrato",
+            "description": "¿Cuál es el importe total del contrato?"
+          },
+          "signing_date": {
+            "label": "Fecha de firma",
+            "description": "¿En qué fecha se firmó el contrato?"
+          },
+          "expiry_date": {
+            "label": "Fecha de vencimiento",
+            "description": "¿En qué fecha vence o termina el contrato?"
+          },
+          "payment_terms": {
+            "label": "Condiciones de pago",
+            "description": "¿Qué condiciones de pago establece el contrato?"
+          },
+          "non_compete_clause": {
+            "label": "Cláusula de no competencia",
+            "description": "¿Incluye el contrato una cláusula de no competencia o de exclusividad? ¿Qué establece exactamente?"
+          }
+        }
+      },
+      "bank_statement_reconciliation": {
+        "name": "Conciliación bancaria",
+        "description": "Revisar uno por uno los movimientos del extracto bancario: contraparte, importe, fecha, concepto y anomalías",
+        "fields": {
+          "counterparty": {
+            "label": "Contraparte",
+            "description": "¿Quién es la contraparte de este movimiento?"
+          },
+          "amount": {
+            "label": "Importe",
+            "description": "¿Cuál es el importe del movimiento?"
+          },
+          "transaction_date": {
+            "label": "Fecha del movimiento",
+            "description": "¿En qué fecha se realizó el movimiento?"
+          },
+          "memo": {
+            "label": "Concepto",
+            "description": "¿Cuál es el concepto o la finalidad de este movimiento?"
+          },
+          "exception_note": {
+            "label": "Anomalías",
+            "description": "¿Presenta este movimiento alguna anomalía?"
+          }
+        }
+      },
+      "invoice_register": {
+        "name": "Registro de facturas",
+        "description": "Llevar un registro de facturas: vendedor, importe, impuesto, fecha y número de factura",
+        "fields": {
+          "seller": {
+            "label": "Vendedor",
+            "description": "¿Cuál es el nombre del vendedor en la factura?"
+          },
+          "amount": {
+            "label": "Importe",
+            "description": "¿Cuál es el importe de la factura sin impuestos?"
+          },
+          "tax_amount": {
+            "label": "Importe del impuesto",
+            "description": "¿Cuál es el importe del impuesto de la factura?"
+          },
+          "invoice_date": {
+            "label": "Fecha de emisión",
+            "description": "¿En qué fecha se emitió la factura?"
+          },
+          "invoice_number": {
+            "label": "Número de factura",
+            "description": "¿Cuál es el número de la factura?"
+          }
+        }
+      },
+      "competitor_coverage_analysis": {
+        "name": "Análisis de la cobertura de la competencia",
+        "description": "Analizar artículos y reseñas sobre competidores: competidor, canal, argumentos, precio, tono y citas",
+        "fields": {
+          "competitor_name": {
+            "label": "Competidor",
+            "description": "¿De qué competidor o empresa trata este material?"
+          },
+          "channel": {
+            "label": "Canal de publicación",
+            "description": "¿En qué canal o medio se publicó este material?"
+          },
+          "core_claim": {
+            "label": "Argumentos principales",
+            "description": "¿Cuáles son los argumentos principales o puntos fuertes del competidor?"
+          },
+          "mentioned_price": {
+            "label": "Precio mencionado",
+            "description": "¿Qué información de precios menciona el material?"
+          },
+          "sentiment": {
+            "label": "Tono",
+            "description": "¿Cuál es el tono del material hacia el competidor (positivo, neutro o negativo)?"
+          },
+          "representative_quote": {
+            "label": "Cita representativa",
+            "description": "¿Cuál es la cita textual más representativa del material?"
+          }
+        }
+      },
+      "user_interview_synthesis": {
+        "name": "Síntesis de entrevistas con usuarios",
+        "description": "Sintetizar notas de entrevistas: rol, problemas, peticiones, actitud y citas",
+        "fields": {
+          "interviewee_role": {
+            "label": "Rol de la persona entrevistada",
+            "description": "¿Cuál es el rol o cargo de la persona entrevistada?"
+          },
+          "core_pain_point": {
+            "label": "Problemas principales",
+            "description": "¿Qué problemas principales describió la persona entrevistada?"
+          },
+          "feature_requests": {
+            "label": "Funciones solicitadas",
+            "description": "¿Qué funciones pidió la persona entrevistada?"
+          },
+          "sentiment": {
+            "label": "Actitud",
+            "description": "¿Cuál es la actitud general de la persona entrevistada?"
+          },
+          "representative_quote": {
+            "label": "Cita representativa",
+            "description": "¿Cuál es la frase más representativa de la entrevista, citada textualmente?"
+          }
+        }
+      }
+    },
+    "doc_type": {
+      "detail_ledger": {
+        "name": "Libro mayor detallado",
+        "description": "Asientos contables ordenados por fecha y número de comprobante, un comprobante por fila. También llamado libro diario.",
+        "fields": {
+          "date": {
+            "label": "Fecha",
+            "description": "Fecha del comprobante"
+          },
+          "voucher_number": {
+            "label": "Número de comprobante",
+            "description": "Número del comprobante contable"
+          },
+          "summary": {
+            "label": "Concepto",
+            "description": "Concepto del comprobante"
+          },
+          "account_code": {
+            "label": "Código de cuenta",
+            "description": "Código de la cuenta contable"
+          },
+          "account_name": {
+            "label": "Nombre de la cuenta",
+            "description": "Nombre de la cuenta contable"
+          },
+          "debit_amount": {
+            "label": "Importe al debe",
+            "description": "Importe anotado en el debe"
+          },
+          "credit_amount": {
+            "label": "Importe al haber",
+            "description": "Importe anotado en el haber"
+          },
+          "currency": {
+            "label": "Moneda",
+            "description": "Moneda (RMB, USD, …)"
+          },
+          "direction": {
+            "label": "Debe/haber",
+            "description": "Debe o haber"
+          }
+        }
+      },
+      "general_ledger": {
+        "name": "Libro mayor",
+        "description": "Libro mayor resumido por cuenta, con saldos inicial y final y los movimientos del periodo. Una cuenta por fila.",
+        "fields": {
+          "account_code": {
+            "label": "Código de cuenta",
+            "description": "Código de la cuenta contable"
+          },
+          "account_name": {
+            "label": "Nombre de la cuenta",
+            "description": "Nombre de la cuenta contable"
+          },
+          "opening_balance": {
+            "label": "Saldo inicial",
+            "description": "Saldo al inicio del periodo"
+          },
+          "period_debit": {
+            "label": "Debe del periodo",
+            "description": "Movimientos al debe del periodo"
+          },
+          "period_credit": {
+            "label": "Haber del periodo",
+            "description": "Movimientos al haber del periodo"
+          },
+          "closing_balance": {
+            "label": "Saldo final",
+            "description": "Saldo al final del periodo"
+          }
+        }
+      },
+      "trial_balance": {
+        "name": "Balance de sumas y saldos",
+        "description": "Saldos de las cuentas resumidos por periodo contable",
+        "fields": {
+          "accounting_period": {
+            "label": "Periodo contable",
+            "description": "Por ejemplo, 2024-Q1"
+          },
+          "account_code": {
+            "label": "Código de cuenta"
+          },
+          "account_name": {
+            "label": "Nombre de la cuenta"
+          },
+          "opening_debit": {
+            "label": "Saldo inicial deudor"
+          },
+          "opening_credit": {
+            "label": "Saldo inicial acreedor"
+          },
+          "period_debit": {
+            "label": "Debe del periodo"
+          },
+          "period_credit": {
+            "label": "Haber del periodo"
+          },
+          "closing_debit": {
+            "label": "Saldo final deudor"
+          },
+          "closing_credit": {
+            "label": "Saldo final acreedor"
+          }
+        }
+      },
+      "income_statement": {
+        "name": "Cuenta de resultados",
+        "description": "Cuenta de pérdidas y ganancias: ingresos, costes y beneficio del periodo en una sola tabla.",
+        "fields": {
+          "reporting_period": {
+            "label": "Periodo del informe",
+            "description": "Por ejemplo, 2024-01, 2024-Q1 o ejercicio 2024"
+          },
+          "operating_revenue": {
+            "label": "Ingresos de explotación"
+          },
+          "operating_cost": {
+            "label": "Coste de ventas"
+          },
+          "administrative_expenses": {
+            "label": "Gastos de administración"
+          },
+          "selling_expenses": {
+            "label": "Gastos de venta"
+          },
+          "finance_costs": {
+            "label": "Gastos financieros"
+          },
+          "operating_profit": {
+            "label": "Resultado de explotación"
+          },
+          "total_profit": {
+            "label": "Resultado antes de impuestos"
+          },
+          "net_profit": {
+            "label": "Resultado neto"
+          }
+        }
+      },
+      "asset_valuation_report": {
+        "name": "Informe de tasación de activos",
+        "description": "El informe oficial emitido en una tasación de bienes o participaciones",
+        "fields": {
+          "report_number": {
+            "label": "Número de informe"
+          },
+          "valuation_firm": {
+            "label": "Entidad tasadora"
+          },
+          "valuation_date": {
+            "label": "Fecha de referencia de la tasación"
+          },
+          "valuation_subject": {
+            "label": "Objeto de la tasación"
+          },
+          "valued_entity": {
+            "label": "Entidad tasada"
+          },
+          "appraised_value": {
+            "label": "Valor de tasación"
+          },
+          "report_date": {
+            "label": "Fecha del informe"
+          }
+        }
+      },
+      "tax_payment_certificate": {
+        "name": "Justificante de pago de impuestos",
+        "description": "Certificado de pago de impuestos o comprobante de IVA",
+        "fields": {
+          "tax_payment_number": {
+            "label": "Número de justificante"
+          },
+          "taxpayer": {
+            "label": "Contribuyente"
+          },
+          "taxpayer_id": {
+            "label": "Número de identificación fiscal"
+          },
+          "tax_period": {
+            "label": "Periodo impositivo"
+          },
+          "tax_paid": {
+            "label": "Impuesto pagado"
+          },
+          "payment_date": {
+            "label": "Fecha de pago"
+          },
+          "tax_authority": {
+            "label": "Administración tributaria competente"
+          }
+        }
+      },
+      "balance_sheet": {
+        "name": "Balance de situación",
+        "description": "Activos, pasivos y patrimonio neto de una empresa en una fecha determinada. Un periodo por tabla; es habitual comparar cierre y apertura.",
+        "fields": {
+          "reporting_period": {
+            "label": "Periodo del informe",
+            "description": "Por ejemplo, 2024-12-31"
+          },
+          "total_current_assets": {
+            "label": "Total activo corriente"
+          },
+          "total_non_current_assets": {
+            "label": "Total activo no corriente"
+          },
+          "total_assets": {
+            "label": "Total activo"
+          },
+          "total_current_liabilities": {
+            "label": "Total pasivo corriente"
+          },
+          "total_non_current_liabilities": {
+            "label": "Total pasivo no corriente"
+          },
+          "total_liabilities": {
+            "label": "Total pasivo"
+          },
+          "paid_in_capital": {
+            "label": "Capital desembolsado"
+          },
+          "retained_earnings": {
+            "label": "Resultados no distribuidos"
+          },
+          "total_equity": {
+            "label": "Total patrimonio neto"
+          },
+          "total_liabilities_and_equity": {
+            "label": "Total pasivo y patrimonio neto"
+          }
+        }
+      },
+      "cash_flow_statement": {
+        "name": "Estado de flujos de efectivo",
+        "description": "Flujos de efectivo de una empresa en un periodo: cobros, pagos e importes netos de las actividades de explotación, inversión y financiación.",
+        "fields": {
+          "reporting_period": {
+            "label": "Periodo del informe",
+            "description": "Por ejemplo, 2024-Q3"
+          },
+          "operating_cash_inflows": {
+            "label": "Cobros de actividades de explotación"
+          },
+          "operating_cash_outflows": {
+            "label": "Pagos de actividades de explotación"
+          },
+          "net_operating_cash_flow": {
+            "label": "Flujo neto de efectivo de explotación"
+          },
+          "investing_cash_inflows": {
+            "label": "Cobros de actividades de inversión"
+          },
+          "investing_cash_outflows": {
+            "label": "Pagos de actividades de inversión"
+          },
+          "net_investing_cash_flow": {
+            "label": "Flujo neto de efectivo de inversión"
+          },
+          "financing_cash_inflows": {
+            "label": "Cobros de actividades de financiación"
+          },
+          "financing_cash_outflows": {
+            "label": "Pagos de actividades de financiación"
+          },
+          "net_financing_cash_flow": {
+            "label": "Flujo neto de efectivo de financiación"
+          },
+          "net_increase_in_cash": {
+            "label": "Aumento neto del efectivo y equivalentes al efectivo"
+          }
+        }
+      },
+      "government_grant_certificate": {
+        "name": "Certificado de subvención pública",
+        "description": "Certificado de subvención pública o de cualificación (por ejemplo, el reconocimiento como empresa de alta tecnología)",
+        "fields": {
+          "certificate_number": {
+            "label": "Número de certificado"
+          },
+          "company_name": {
+            "label": "Nombre de la empresa"
+          },
+          "approving_authority": {
+            "label": "Autoridad que lo aprueba"
+          },
+          "issue_date": {
+            "label": "Fecha de emisión"
+          },
+          "validity_period": {
+            "label": "Periodo de validez"
+          }
+        }
+      }
+    }
+  },
+  "feed": {
+    "title": "Novedades",
+    "description": "Lo que ha pasado recientemente en sus espacios y su equipo",
+    "newWork": "Nuevo trabajo",
+    "loading": "Cargando novedades",
+    "someone": "Alguien",
+    "listSeparator": ", ",
+    "filter": {
+      "label": "Mostrar",
+      "all": "Todo",
+      "mine": "Sobre mí",
+      "capabilities": "Nuevas capacidades",
+      "files": "Nuevos archivos",
+      "people": "Compañeros"
+    },
+    "day": {
+      "today": "Hoy",
+      "yesterday": "Ayer",
+      "earlier": "Antes esta semana"
+    },
+    "card": {
+      "scheduled_run": "La tarea programada «{job}» terminó: {summary}",
+      "scheduled_alert": "La tarea programada «{job}» le señala algo",
+      "shared_file": "{actor} compartió «{name}» con usted",
+      "shared_report": "{actor} compartió el informe «{name}» con usted",
+      "agent_version": "{actor} publicó la versión {sequence} de @{agent}",
+      "agent_release": "{actor} publicó @{agent}",
+      "skill": "{actor} añadió la Skill «{name}» para el equipo",
+      "tool": "{actor} conectó la herramienta «{name}» para el equipo",
+      "plugin": "{actor} añadió el Plugin «{name}» para el equipo",
+      "space_files": "{actor} añadió {count, plural, one {# archivo} other {# archivos}} a «{space}»",
+      "kb_shared": "{actor} compartió la base de conocimiento «{name}» con «{space}»",
+      "member_joined": "{actor} se unió a «{space}»"
+    },
+    "why": {
+      "label": "Por qué ve esto",
+      "separator": ": ",
+      "your_task": "su tarea programada",
+      "shared_with_you": "compartido con usted",
+      "used_agent": "lo ha usado {count, plural, one {# vez} other {# veces}}",
+      "in_space": "está en «{space}»",
+      "shared_to_space": "compartido con su espacio «{space}»",
+      "team_available": "puede usarlo en su equipo",
+      "in_team": "conectado para su equipo"
+    },
+    "action": {
+      "scheduled_run": "Preguntar por este resultado",
+      "scheduled_alert": "Ver",
+      "shared_file": "Abrir",
+      "shared_report": "Abrir informe",
+      "agent_new_version": "Probar la nueva versión",
+      "try": "Probar",
+      "space_files": "Preguntar por estos archivos",
+      "kb_shared_to_space": "Preguntar a esta base de conocimiento"
+    },
+    "prompt": {
+      "scheduled_run": "Explica esta ejecución de la tarea programada «{job}»: ¿qué cambios merecen atención y qué podría haberlos causado? Resultado: {summary}",
+      "space_files": "Revisa los archivos que {actor} acaba de añadir a «{space}»: {files}. Dime de qué tratan y para qué puedo usarlos.",
+      "kb_shared": "¿Qué contiene la base de conocimiento «{name}»? Dame una visión general y sugiere qué podría preguntarle."
+    },
+    "followed": "Continuado",
+    "openConversation": "Abrir conversación",
+    "loadMore": "Cargar elementos anteriores",
+    "loadMoreFailed": "No se pudieron cargar los elementos anteriores.",
+    "end": "No hay elementos anteriores",
+    "empty": {
+      "title": "Todavía no hay nada",
+      "body": "Aquí aparecerán los resultados de sus tareas programadas, lo que compartan con usted, los nuevos archivos de este espacio, los nuevos Agents y Skills del equipo y los compañeros que se unan."
+    },
+    "emptyFilter": {
+      "title": "Todavía no hay nada con este filtro",
+      "body": "Puede que haya otros elementos en Todo."
+    },
+    "failed": {
+      "title": "No se cargaron las novedades",
+      "body": "No se cargaron las novedades."
+    },
+    "partial": "Algunos elementos no se pueden leer ahora: {kinds}. Todo lo demás se muestra como siempre.",
+    "kind": {
+      "scheduled_run": "resultados programados",
+      "scheduled_alert": "avisos programados",
+      "shared_to_you": "elementos compartidos",
+      "agent_new_version": "nuevas versiones de Agents",
+      "space_files": "archivos del espacio",
+      "kb_shared_to_space": "bases de conocimiento compartidas",
+      "team_agent_or_skill": "Agents y Skills del equipo",
+      "team_tool": "herramientas del equipo",
+      "member_joined": "nuevos compañeros"
+    },
+    "unavailable": {
+      "file_deleted": "Este elemento ya no está disponible: el archivo se eliminó.",
+      "left_space": "Este elemento ya no está disponible: ya no está en «{space}».",
+      "left_space_unnamed": "Este elemento ya no está disponible: ya no está en ese espacio.",
+      "share_revoked": "Este elemento ya no está disponible: se retiró el uso compartido.",
+      "not_found": "Este elemento ya no está disponible: tiene más de 14 días o se eliminó."
+    },
+    "rail": {
+      "label": "Resumen de novedades",
+      "week": "Esta semana en «{space}»",
+      "popular": "Lo más usado en el equipo",
+      "people": "{count, plural, one {# persona} other {# personas}}",
+      "popularEmpty": "Un Agent aparece aquí cuando lo usan al menos 5 personas.",
+      "yours": "Lo que ha creado",
+      "yoursUses": "Otros usaron sus Agents {count, plural, one {# vez} other {# veces}}",
+      "yoursEval": "Evaluaciones terminadas: {count}",
+      "yoursCoach": "Propuestas del Coach pendientes: {count}"
+    }
   }
 }

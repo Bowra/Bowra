@@ -547,6 +547,8 @@
   "submission_store_unavailable": "L’état de l’envoi ne peut pas être enregistré pour le moment. Réessayez plus tard.",
   "suspended": "Cette équipe est suspendue ; cette action est donc indisponible. Contactez votre administrateur système.",
   "tamper": "La vérification de la licence du déploiement a échoué. Contactez votre administrateur système pour vérifier la licence et la configuration du déploiement.",
+  "already_activated": "Cette installation est déjà activée. Connectez-vous avec le compte administrateur.",
+  "invalid_seat_limit": "Cette licence n’autorise aucun utilisateur : le nombre de places doit être d’au moins 1. Demandez une licence corrigée à votre fournisseur, puis relancez l’activation.",
   "target_user_not_found": "Ce membre est introuvable dans l’équipe actuelle. Actualisez la liste des membres et réessayez.",
   "team_membership_required": "Vous n’êtes plus membre de l’équipe actuelle. Actualisez la page ou changez d’équipe, puis réessayez.",
   "team_model_runtime_unavailable": "Le service de modèles de l’équipe est temporairement indisponible. Votre choix a été enregistré ; actualisez la page et réessayez plus tard.",

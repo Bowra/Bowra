@@ -10,7 +10,7 @@
  * **All** input strings below were **copied from actual dev 1.0.77 observations**, not invented.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   _resetAllTurnsForTesting,
@@ -23,13 +23,15 @@ const T = "t_banner";
 
 afterEach(() => {
   _resetAllTurnsForTesting();
+  vi.unstubAllEnvs();
 });
 
-function running(headerZh: string, label: string | null, stepId = "s1") {
+function running(headerZh: string, label: string | null, stepId = "s1", toolName: string | null = null) {
   applyStepStarted({
     turnId: T,
     stepId,
     stepType: "tool_run",
+    toolName: toolName as never,
     headerZh,
     label,
   });
@@ -58,15 +60,12 @@ describe("selectRunningStepLabel —— 一行状态条的 label 收敛", () => 
 
   it("★ 短 label 原样透传——`运行: python_sandbox` 不能被冒号切成「运行」", () => {
     // This colon separates the prefix, not clauses; an earlier implementation cut at the wrong position here.
-    expect(running("跑代码 (Python)", "运行: python_sandbox")).toBe("跑代码 (Python) · 运行: python_sandbox");
+    expect(running("跑代码", "运行: python_sandbox")).toBe("跑代码 · 运行: python_sandbox");
   });
 
   it("既有的正常 label 一个字都不改（真机原串）", () => {
-    expect(running("查询数据 (bi_query)", "2025年 营业额 每月 +1 more", "a")).toBe(
-      "查询数据 (bi_query) · 2025年 营业额 每月 +1 more",
-    );
-    expect(running("子 agent 交付", "2026年1–7月销售表现分析报告", "b")).toBe(
-      "子 agent 交付 · 2026年1–7月销售表现分析报告",
+    expect(running("查询数据", "2025年 营业额 每月 +1 more", "a")).toBe(
+      "查询数据 · 2025年 营业额 每月 +1 more",
     );
     expect(running("解析文件", "sales.xlsx", "c")).toBe("解析文件 · sales.xlsx");
   });
@@ -84,6 +83,40 @@ describe("selectRunningStepLabel —— 一行状态条的 label 收敛", () => 
   });
 
   it("裸英文工具名仍然不上横幅（D3⑧ 既有闸不受本次改动影响）", () => {
-    expect(running("add_image", "whatever")).toBe("");
+    // An unmapped backend heading is the tool's wire name; the step is skipped rather than named by it.
+    expect(running("brand_new_tool", "whatever", "s1", "brand_new_tool")).toBe("");
+  });
+});
+
+/**
+ * The status line names the step in the interface language (2026-12-11 English run: "In progress · 添加图表 / 派出智能体").
+ * This file runs in node, where the locale is the build locale (en-US unless stubbed).
+ */
+describe("selectRunningStepLabel — step name follows the interface language", () => {
+  it("en-US: built-in tools use the English catalog name", () => {
+    // Mutation: read `headerZh` again → these fail with the Chinese heading.
+    expect(running("运行代码", "Rank brands", "a", "python_sandbox")).toBe("Run Code · Rank brands");
+    expect(running("添加图表", null, "b", "add_chart")).toBe("Add Chart");
+  });
+
+  it("en-US: a Team MCP tool reads Team Tool · <op>", () => {
+    expect(running("团队工具 · list_issues", null, "a", "teammcp.ots_70fde3bcbae4.list_issues")).toBe(
+      "Team Tool · list_issues",
+    );
+  });
+
+  it("en-US: an English heading is no longer dropped, and an unknown tool falls back to the earlier active step", () => {
+    // The old Han-only check blanked every non-Chinese heading.
+    expect(running("Attachment", "sales.xlsx", "a")).toBe("Attachment · sales.xlsx");
+    expect(running("brand_new_tool", null, "b", "brand_new_tool")).toBe("Attachment · sales.xlsx");
+  });
+
+  it("zh-CN: built-in tools keep the Chinese heading and Team tools read 团队工具 · <op>", () => {
+    vi.stubEnv("NEXT_PUBLIC_BUILD_LOCALE", "zh-CN");
+    expect(running("运行代码", "品牌排名", "a", "python_sandbox")).toBe("运行代码 · 品牌排名");
+    expect(running("团队工具 · list_issues", null, "b", "teammcp.ots_70fde3bcbae4.list_issues")).toBe(
+      "团队工具 · list_issues",
+    );
+    expect(running("brand_new_tool", null, "c", "brand_new_tool")).toBe("团队工具 · list_issues");
   });
 });

@@ -64,9 +64,6 @@ function renderPanel(
         discoveringModels={false}
         onSave={vi.fn()}
         onCancel={vi.fn()}
-        v2
-        azureEnabled
-        customHttpEnabled
         onTouch={onTouch}
         {...panelProps}
       />
